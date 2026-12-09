@@ -98,5 +98,42 @@ for lang in ("es", "en"):
     d2.close()
     dlg.close()
 
+    # --- USB genérico + lights sin objeto + ORGANIZAR recordado
+    G = tmp / "G"
+    make_fits(G / "s" / "Light_M31_300s_0001.fits")
+    make_fits(G / "s" / "IMG_0002.fits")
+    saved3 = {}
+    d3 = ImportDialog(None, {"import_base": str(base)}, lambda **kw: saved3.update(kw), str(tmp), drives_provider=lambda: [G])
+    d3.show()
+    check(wait(lambda: d3.source_list.count() == 1 and isinstance(d3.source_list.item(0).data(256), im.ImportItem.__class__) or d3.source_list.item(0).data(256) is not None), f"[{lang}] unidad genérica detectada")
+    check(wait(lambda: d3._scan is not None), f"[{lang}] escaneo genérico")
+    check(d3.btn_next.text() in ("Continuar", "Continue"), f"[{lang}] botón Continuar/Continue")
+    check(d3.rb_copy.text() in ("COPIAR ARCHIVOS", "COPY FILES") and d3.rb_move.text() in ("MOVER ARCHIVOS", "MOVE FILES"), f"[{lang}] textos copiar/mover")
+    check(d3.rb_copy.toolTip() == "" and d3.rb_move.toolTip() == "", f"[{lang}] sin explicaciones")
+    check(d3.chk_organize.text() in ("ORGANIZAR", "ORGANIZE") and not d3.chk_organize.isChecked(), f"[{lang}] ORGANIZE desmarcado por defecto")
+    check(len(d3.selected_keys()) == 1, f"[{lang}] lights sin objeto no marcadas hasta escribir nombre")
+    noobj = next(d3.tree.topLevelItem(0).child(j) for j in range(d3.tree.topLevelItem(0).childCount())
+                 if d3.tree.topLevelItem(0).child(j).data(0, 256) == (im.KIND_LIGHT, None))
+    noobj.setText(0, "ic 342")
+    check(d3._noobj_name == "IC342" and len(d3.selected_keys()) == 2, f"[{lang}] nombre escrito normalizado y marcado")
+    if OUT:
+        d3.grab().save(str(OUT / f"import_select_{lang}.png"))
+    d3.chk_organize.setChecked(True)
+    d3.chk_remember.setChecked(True)
+    d3.go_summary()
+    check(wait(lambda: d3.pages.currentIndex() == PAGE_SUMMARY), f"[{lang}] resumen genérico")
+    check("IC342" in d3.summary_view.toPlainText(), f"[{lang}] resumen con el nombre escrito")
+    d3.start_import()
+    check(wait(lambda: not d3.isVisible() or d3.pages.currentIndex() == PAGE_REPORT), f"[{lang}] termina")
+    check(saved3.get("import_organize") is True, f"[{lang}] ORGANIZE recordado")
+    check(sorted(p.name for p in d3.organize_paths) == ["IC342", "M31"], f"[{lang}] objetos a organizar al cerrar")
+    d4 = ImportDialog(None, {"import_organize": True, "import_action": "copy", "import_remember": True}, lambda **kw: None, str(tmp),
+                      drives_provider=lambda: [])
+    check(d4.chk_organize.isChecked(), f"[{lang}] ORGANIZE recordado al reabrir")
+    d5 = ImportDialog(None, {"import_organize": True}, lambda **kw: None, str(tmp), drives_provider=lambda: [])
+    check(not d5.chk_organize.isChecked(), f"[{lang}] sin «recordar» no se restaura")
+    for d in (d4, d5):
+        d.close()
+
 print("\nTODO OK" if not fails else "\nFALLOS: " + "; ".join(fails))
 sys.exit(1 if fails else 0)

@@ -248,6 +248,43 @@ scm = im.scan_paths([tmp / "manual"], tz=TZ)
 check(("Light", "NGC1499") in {(i.kind, i.obj) for i in scm.items}, "manual: objeto por carpeta")
 check(("Flat", None) in {(i.kind, i.obj) for i in scm.items}, "manual: flat por IMAGETYP")
 
+
+# --- USB genérico (sin formato ASIAIR / Stellavita): FITS en cualquier carpeta, objeto por nombre de archivo
+G = tmp / "G"
+make_fits(G / "Sesion1" / "Light_M31_300s_20261209-221500_0001.fits", filt="Ha")
+make_fits(G / "Sesion1" / "IC_342_Ha_300s_002.fit", filt="Ha")
+make_fits(G / "NGC 7000" / "frame001.fit", filt="Ha")                      # objeto por la carpeta
+make_fits(G / "x" / "Light_Rosette_Nebula_300s_001.fts", filt="Ha")
+make_fits(G / "x" / "IMG_0001.fit", filt="Ha", OBJECT="")                  # sin objeto deducible
+make_fits(G / "x" / "Flat_Ha_0001.fits", imagetyp="Flat Field", filt="Ha")
+make_fits(G / "y" / "Dark_300s_01.fits", imagetyp="Dark", filt=None)
+make_fits(G / "$RECYCLE.BIN" / "Light_M1_300s.fits")
+make_fits(G / "System Volume Information" / "Light_M2_300s.fits")
+make_fits(G / ".Trashes" / "Light_M3_300s.fits")
+gs = im.recognize_source(G)
+check(len(gs) == 1 and gs[0].kind == im.SRC_GENERIC, "USB sin formato con FITS → genérico")
+check(im.recognize_source(tmp / "base" / "M 31") == [], "carpeta sin FITS no es unidad genérica")
+found = im.scan_source(gs[0], tz=TZ)
+lights = {i.obj for i in found.items if i.kind == "Light"}
+check(lights == {"M31", "IC342", "NGC7000", "Rosette Nebula", None}, f"objetos por nombre/carpeta, uno sin objeto: {lights}")
+check(not any("M1_" in i.name or "M2_" in i.name or "M3_" in i.name for i in found.items), "carpetas del sistema ignoradas")
+check({i.kind for i in found.items} == {"Light", "Flat", "Dark"}, "tipos por IMAGETYP")
+check(im.creator_mismatch(gs[0], found.creators) is None, "unidad genérica no avisa de CREATOR")
+check(im.object_from_filename("Light_IC 342_Ha_300s.fit") == "IC342" and im.object_from_filename("IMG_0001.fit") is None
+      and im.object_from_filename("Sh2-155_L_120s.fit") == "Sh2-155", "object_from_filename")
+# el usuario nombra el grupo sin objeto
+import dataclasses                                    # noqa: E402
+named = [dataclasses.replace(i, obj="MiObjeto") if i.kind == "Light" and i.obj is None else i for i in found.items]
+bg = tmp / "base_g"
+bg.mkdir()
+pg = im.build_plan(named, bg, move=False)
+check(pg.ok and "MiObjeto" in pg.objects and "M31" in pg.objects, "plan con nombre escrito por el usuario")
+check(im.build_plan(found.items, bg, move=False).no_object == 1, "sin nombre las lights sin objeto no se importan")
+seen = []
+im.scan_paths([G], tz=TZ, progress=lambda d, t, n: seen.append(t), cancelled=lambda: False)
+check(0 in seen, "progreso de la fase de búsqueda (total 0)")
+check(im.scan_paths([G], tz=TZ, cancelled=lambda: True).items == [], "escaneo cancelable")
+
 print()
 print("FALLOS:" if fails else "TODO OK", *fails, sep="\n  " if fails else " ")
 sys.exit(1 if fails else 0)

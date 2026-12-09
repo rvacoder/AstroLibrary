@@ -45,7 +45,7 @@ LIGHT_DIR = "Light"
 PART_SUFFIX = ".part"
 NO_FILTER = "NoFilter"              # carpeta de flats sin FILTER en el encabezado
 
-SRC_ASIAIR, SRC_STELLAVITA = "asiair", "stellavita"
+SRC_ASIAIR, SRC_STELLAVITA, SRC_GENERIC = "asiair", "stellavita", "generic"
 
 ACTION_COPY, ACTION_MOVE = "copy", "move"
 A_COPY, A_SKIP, A_RENAME = "copy", "skip", "rename"
@@ -58,7 +58,8 @@ _KIND_WORDS = {
 }
 # Carpetas que no se importan nunca (vistas previas, vídeo, registros, miniaturas, residuos del sistema)
 IGNORED_DIRS = {"live", "preview", "previews", "video", "videos", "log", "logs", "thin", "livestack",
-                "system volume information", "$recycle.bin", "lost+found"}
+                "system volume information", "$recycle.bin", "recycler", "lost+found", ".trashes", ".spotlight-v100",
+                ".fseventsd", ".temporaryitems", ".documentrevisions-v100", ".trash"}
 # Nombres de carpeta que NO son un objeto
 GENERIC_DIRS = {"light", "lights", "dark", "darks", "flat", "flats", "bias", "biases", "offset", "offsets",
                 "autorun", "plan", "sequence", "flatassistant", "image", "images", "asiair", "stellavita",
@@ -188,7 +189,7 @@ def normalize_object(name: Optional[str]) -> Optional[str]:
     m = _CATALOG_RE.match(text)
     if m:
         return _CATALOGS[m.group(1).upper()] + str(int(m.group(2))) + m.group(3).upper()
-    clean = safe_name(re.sub(r"\s+", " ", text))
+    clean = safe_name(re.sub(r"[\s_]+", " ", text))
     return clean or None
 
 
@@ -291,6 +292,64 @@ def classify_path(dirs: Sequence[str], filename: str) -> tuple[Optional[str], Op
     return kind, normalize_object(obj) if obj else None
 
 
+_NAME_SPLIT = re.compile(r"[_\-\s\.#]+")
+_TECH_TOKEN = re.compile(
+    r"^(?:\d+(?:[.,]\d+)?(?:s|ms|sec|secs)?|\d{4}-?\d{2}-?\d{2}(?:[t_]\d+)?|g(?:ain)?\d+|-?\d+(?:[.,]\d+)?c|bin\d|"
+    r"\d+x\d+|#?\d+|exp\d+|t\d+|e\d+|iso\d+|f\d+(?:\.\d+)?|[a-z]?\d{6})$", re.IGNORECASE)
+_FILTER_TOKENS = {"l", "r", "g", "b", "lum", "luminance", "red", "green", "blue", "ha", "halpha", "oiii", "o3", "sii",
+                  "s2", "nii", "lrgb", "rgb", "sho", "hoo", "uv", "ir", "uvir", "cut", "lpro", "lextreme", "lenhance",
+                  "duoband", "dualband", "nofilter", "nofilt", "clear", "ultimate", "antrgb", "uhc", "cls"}
+_NAME_STOP = _KIND_WORDS.keys() | {"img", "image", "images", "frame", "frames", "capture", "captures", "dsc", "dscn", "file",
+                                   "untitled", "test", "sample", "seq", "sequence", "master", "stack", "stacked", "raw",
+                                   "fit", "fits", "fts", "target", "session", "light", "autosave", "new", "obs", "object"}
+
+
+def object_from_filename(filename: str, catalog_only: bool = False) -> Optional[str]:
+    """Nombre de objeto sacado del nombre de archivo (``Light_M31_300s_…`` → ``M31``; ``IC_342_Ha_…`` → ``IC342``).
+
+    1) el primer catálogo (M, NGC, IC, C, Sh2, LDN…) + número entre los primeros trozos del nombre;
+    2) si no hay, los trozos iniciales hasta el primero «técnico» (exposición, fecha, ganancia, filtro, contador).
+    ``None`` si no se deduce nada razonable.
+    """
+    stem = Path(filename).stem
+    tokens = [t for t in _NAME_SPLIT.split(stem) if t]
+    while tokens and tokens[0].lower() in _NAME_STOP:
+        tokens.pop(0)
+    if not tokens:
+        return None
+    for i, tok in enumerate(tokens[:8]):
+        for width in (2, 1):
+            cand = "".join(tokens[i:i + width])
+            if width == 2 and (len(tokens) < i + 2 or not re.fullmatch(r"[A-Za-z]+[0-9]?", tokens[i]) or not tokens[i + 1].isdigit()
+                               or (len(tokens[i + 1]) >= 3 and tokens[i + 1].startswith("0"))):   # «B_001» = contador
+                continue
+            m = _CATALOG_RE.match(cand)
+            if m:
+                return normalize_object(cand)
+    if catalog_only:
+        return None
+    words = []
+    for tok in tokens:
+        low = tok.lower()
+        if _TECH_TOKEN.match(tok) or low in _FILTER_TOKENS or low in _NAME_STOP                 or low.rstrip("0123456789") in _NAME_STOP:
+            break
+        words.append(tok)
+    if not words or len(" ".join(words)) < 2:
+        return None
+    return normalize_object(" ".join(words))
+
+
+def object_from_folders(dirs: Sequence[str]) -> Optional[str]:
+    """Objeto por el nombre de una carpeta contenedora (de la más interna hacia fuera) que sea de catálogo
+    (``NGC 7000``, ``IC_342``, ``M31``…); las carpetas genéricas (Light, DCIM…) no cuentan."""
+    for d in reversed(list(dirs)):
+        if d.lower() in GENERIC_DIRS:
+            continue
+        if _CATALOG_RE.match(d.strip()):
+            return normalize_object(d)
+    return None
+
+
 # --------------------------------------------------------------------------- #
 # Unidades y reconocimiento de ASIAIR / Stellavita
 # --------------------------------------------------------------------------- #
@@ -363,11 +422,14 @@ class SourceInfo:
 
     @property
     def name(self) -> str:
+        if self.kind == SRC_GENERIC:
+            return tr("USB / disco", "USB / disk")
         return "ASIAIR" if self.kind == SRC_ASIAIR else "Stellavita"
 
     @property
     def expected_creator(self) -> str:
-        return "asiair" if self.kind == SRC_ASIAIR else "stellavita"
+        """Fabricante esperado en CREATOR; vacío = no se comprueba (unidad sin formato conocido)."""
+        return {SRC_ASIAIR: "asiair", SRC_STELLAVITA: "stellavita"}.get(self.kind, "")
 
 
 def _children(path: Path) -> dict[str, Path]:
@@ -378,9 +440,23 @@ def _children(path: Path) -> dict[str, Path]:
         return {}
 
 
-def recognize_source(drive: Path) -> list[SourceInfo]:
+def has_fits(root: Path, max_seconds: float = 3.0, cancelled: CancelCb = _never) -> bool:
+    """¿Hay algún FITS bajo ``root``? Sondeo acotado: se detiene al primero y, si tarda más de ``max_seconds``
+    (disco grande y lento), devuelve ``True`` para que la unidad se ofrezca igualmente."""
+    t0 = time.monotonic()
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".") and d.lower() not in IGNORED_DIRS]
+        if any(is_fits_name(n) for n in filenames):
+            return True
+        if cancelled() or time.monotonic() - t0 > max_seconds:
+            return not cancelled()
+    return False
+
+
+def recognize_source(drive: Path, cancelled: CancelCb = _never) -> list[SourceInfo]:
     """Reconoce por contenido: ASIAIR = ``ASIAIR/`` con alguna de Autorun/, Plan/, log/; Stellavita = ``StellaVita/``
-    con sequence/ o flatassistant/. Una unidad puede traer las dos."""
+    con sequence/ o flatassistant/. Una unidad puede traer las dos. Si no es ninguna de las dos pero contiene FITS
+    (en cualquier carpeta), se ofrece como unidad genérica (``SRC_GENERIC``) que se recorre entera."""
     out: list[SourceInfo] = []
     top = _children(Path(drive))
     root = top.get("asiair")
@@ -394,6 +470,8 @@ def recognize_source(drive: Path) -> list[SourceInfo]:
         if sub.keys() & {"sequence", "flatassistant"}:
             out.append(SourceInfo(SRC_STELLAVITA, Path(drive), root,
                                   [sub[k] for k in ("sequence", "flatassistant") if k in sub]))
+    if not out and has_fits(Path(drive), cancelled=cancelled):
+        out.append(SourceInfo(SRC_GENERIC, Path(drive), Path(drive), [Path(drive)]))
     return out
 
 
@@ -479,13 +557,19 @@ def is_fits_name(name: str) -> bool:
     return Path(name).suffix.lower() in FITS_EXTENSIONS and not name.startswith("._")
 
 
-def list_fits(root: Path, unsafe: Optional[list] = None) -> list[Path]:
-    """FITS bajo ``root`` sin seguir enlaces ni entrar en carpetas ignoradas/ocultas; los enlaces que escapan se anotan."""
+def list_fits(root: Path, unsafe: Optional[list] = None, cancelled: CancelCb = _never,
+              found_cb: Optional[Callable[[int, str], None]] = None) -> list[Path]:
+    """FITS bajo ``root`` sin seguir enlaces ni entrar en carpetas ignoradas/ocultas; los enlaces que escapan se anotan.
+    ``found_cb(n, carpeta)`` avisa del avance (discos grandes) y ``cancelled`` corta el recorrido."""
     root = Path(root)
     found: list[Path] = []
     if root.is_file():
         return [root] if is_fits_name(root.name) else []
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        if cancelled():
+            break
+        if found_cb:
+            found_cb(len(found), dirpath)
         keep = []
         for d in sorted(dirnames):
             full = Path(dirpath) / d
@@ -510,8 +594,11 @@ def list_fits(root: Path, unsafe: Optional[list] = None) -> list[Path]:
 
 
 def scan_paths(paths: Iterable, *, tz: Optional[tzinfo] = None, progress: Callable = None,
-               cancelled: CancelCb = _never) -> ScanResult:
-    """Lee los encabezados de todos los FITS bajo ``paths`` (carpetas y/o archivos) y los clasifica."""
+               cancelled: CancelCb = _never, guess_from_name: bool = True) -> ScanResult:
+    """Lee los encabezados de todos los FITS bajo ``paths`` (carpetas y/o archivos) y los clasifica.
+
+    Objeto de las lights: carpetas → (``guess_from_name``) nombre del archivo → ``OBJECT`` del encabezado.
+    ``progress(hechos, total, nombre)``: con ``total == 0`` es la fase de búsqueda (``hechos`` = FITS encontrados)."""
     result = ScanResult()
     files: list[tuple[Path, Path]] = []
     for p in paths:
@@ -520,7 +607,8 @@ def scan_paths(paths: Iterable, *, tz: Optional[tzinfo] = None, progress: Callab
             continue
         p = Path(os.path.abspath(p))
         root = p if p.is_dir() else p.parent
-        files += [(f, root) for f in list_fits(p, result.unsafe)]
+        cb = (lambda n, d: progress(n, 0, d)) if progress else None
+        files += [(f, root) for f in list_fits(p, result.unsafe, cancelled, cb)]
     total = len(files)
     for n, (f, root) in enumerate(files, 1):
         if cancelled():
@@ -542,6 +630,8 @@ def scan_paths(paths: Iterable, *, tz: Optional[tzinfo] = None, progress: Callab
         if kind is None:
             result.unclassified.append(f)
             continue
+        if kind == KIND_LIGHT and obj is None and guess_from_name:
+            obj = object_from_filename(f.name, catalog_only=True) or object_from_folders(ctx)                 or object_from_filename(f.name)
         if kind == KIND_LIGHT and obj is None:
             obj = normalize_object(hdr.get("OBJECT"))
         naxis = (int(hdr["NAXIS1"]), int(hdr["NAXIS2"])) if isinstance(hdr.get("NAXIS1"), int) \
@@ -560,12 +650,13 @@ def scan_paths(paths: Iterable, *, tz: Optional[tzinfo] = None, progress: Callab
 
 def scan_source(src: SourceInfo, *, tz: Optional[tzinfo] = None, progress: Callable = None,
                 cancelled: CancelCb = _never) -> ScanResult:
-    return scan_paths(src.scan_dirs, tz=tz, progress=progress, cancelled=cancelled)
+    return scan_paths(src.scan_dirs, tz=tz, progress=progress, cancelled=cancelled,
+                      guess_from_name=src.kind == SRC_GENERIC)
 
 
 def creator_mismatch(src: SourceInfo, creators: Counter) -> Optional[str]:
     """Texto del CREATOR encontrado si no coincide con el fabricante esperado (solo aviso); ``None`` si todo cuadra."""
-    if not creators:
+    if not creators or not src.expected_creator:
         return None
     if any(src.expected_creator in c.lower() for c in creators):
         return None

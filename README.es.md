@@ -237,6 +237,12 @@ archivos `.fits`, `.fit` y `.fts`.
   el tamaño y las noches, y permite marcar qué importar. Live, Preview, Video, los logs y las miniaturas se ignoran.
   El objeto sale de la carpeta (ASIAIR) o de la secuencia (Stellavita), porque ninguno escribe `OBJECT` en el FITS;
   `IC342`, `IC_342` e `IC 342` son el mismo objeto (y `M74` = `M_74` = `M 74`).
+  **Cualquier otro USB o disco** (que no sea el del sistema) con archivos FITS también aparece en la lista: se busca en
+  toda la unidad en un hilo aparte (con progreso y botón Cancelar; se saltan carpetas del sistema como `System Volume
+  Information` o `$RECYCLE.BIN`). El tipo sale de `IMAGETYP` (el prefijo Light/Dark/Flat/Bias del nombre es el
+  respaldo) y el objeto del nombre del archivo (`Light_M31_300s_…` → `M31`; catálogos M, NGC, IC, C, Sh2, LDN) o de una
+  carpeta con nombre de catálogo. Las lights cuyo objeto no se deduce quedan como **Sin objeto**: haz doble clic en la
+  fila y escribe el nombre antes de importar.
 - **Manual**: arrastra carpetas o FITS a la zona grande, o haz clic en ella para elegir una carpeta (normalmente la del
   USB). Solo se usan `.fit`/`.fits`/`.fts`; el tipo sale de `IMAGETYP` y el objeto del nombre de la carpeta o del archivo.
 - **Destino**: `<base>/<Objeto>/Light/` para las lights (cada carpeta de objeto es una Carpeta Raíz que puedes abrir) y una
@@ -245,8 +251,13 @@ archivos `.fits`, `.fit` y `.fts`.
   resumen solo avisa si a las lights importadas les falta un filtro de flats (y sugiere el lote de flats más reciente
   de la biblioteca) o si los flats tienen otra medida que las lights.
 - **Noche**: `DATE-OBS` (UTC) convertido a la zona horaria del PC; noche = fecha de (hora local − 12 h).
-- **Copiar o mover**, con la casilla *Recordar mi elección* (se guarda en los ajustes de la app y siempre se puede cambiar).
-  Mover vacía el USB: cada archivo se copia a un `.part`, se verifica (tamaño y encabezado legible), se renombra y solo
+- **COPIAR ARCHIVOS / MOVER ARCHIVOS** y una casilla **ORGANIZAR**, las tres cubiertas por *Recordar mi elección* (se
+  guarda en los ajustes de la app y siempre se puede cambiar). Con ORGANIZAR marcada, al terminar la importación la app
+  abre cada objeto importado, analiza solo sus tomas nuevas (conserva el análisis previo) y ejecuta ORGANIZE FILES con el
+  nivel de rechazo de ese objeto (aceptadas → `organized/`, rechazadas → `rejected/`), con progreso y Cancelar. Si hace
+  falta confirmar un filtro o la pregunta corrector/reductor, se pregunta una vez por objeto. Sin marcar no pasa nada
+  más: puedes abrir el objeto después.
+    MOVER vacía el USB: cada archivo se copia a un `.part`, se verifica (tamaño y encabezado legible), se renombra y solo
   entonces se borra de la unidad. Nunca se sobrescribe: mismo nombre y tamaño se salta (cuenta también un archivo que ya
   esté en el objeto, aunque lo hayas organizado), mismo nombre con otro tamaño recibe el sufijo `_1`. Si algo falla, ese
   archivo se queda en la unidad. Solo se eliminan carpetas vacías dentro de las carpetas de imágenes importadas; los
@@ -259,7 +270,8 @@ archivos `.fits`, `.fit` y `.fts`.
 ![Importar: qué importar](screenshots/en/import_select.png)
 ![Importar: resumen](screenshots/en/import_summary.png)
 
-### 1. Abrir la Carpeta Raíz
+### 1. Abrir carpeta (la Carpeta Raíz)
+**📂 Abrir carpeta** (junto a *Importar* en la barra superior) abre la Carpeta Raíz de un objeto.
 Lee los headers de cada toma: `FILTER`, `BAYERPAT`, `EXPTIME`, `CCD-TEMP`/`SET-TEMP` y, del equipo, `INSTRUME`,
 `FOCALLEN`, `XPIXSZ`, `XBINNING`, `GAIN`, `EGAIN`, `PIERSIDE` y `APTDIA`. Una toma sin `FILTER` (o con `None` /
 `No Filter`) se trata como **OSC**. La app recuerda la última carpeta abierta.

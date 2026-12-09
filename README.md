@@ -237,6 +237,12 @@ working **base folder**. The base folder is shared by both modes and remembered.
   Bias), the number of files, size and nights, and lets you tick what to import. Live, Preview, Video, logs and
   thumbnails are ignored. The object name comes from the folder (ASIAIR) or the sequence (Stellavita), because neither
   writes `OBJECT` in the FITS; `IC342`, `IC_342` and `IC 342` are the same object (also `M74` = `M_74` = `M 74`).
+  **Any other USB drive or disk** (not the system drive) that contains FITS files is listed too: the whole drive is
+  searched in a background thread (with progress and a Cancel button; system folders such as `System Volume
+  Information` or `$RECYCLE.BIN` are skipped). The kind comes from `IMAGETYP` (the name prefix Light/Dark/Flat/Bias is
+  the fallback) and the object from the file name (`Light_M31_300s_…` → `M31`, catalogs M, NGC, IC, C, Sh2, LDN), or
+  from a catalog-named folder. Lights whose object cannot be deduced are grouped as **No object**: double-click the
+  row and type the name before importing.
 - **Manual**: drop folders or FITS files on the big area, or click it to choose a folder (usually the USB drive).
   Only `.fit`/`.fits`/`.fts` are used; the kind comes from `IMAGETYP`, the object from the folder or file name.
 - **Where it goes**: `<base>/<Object>/Light/` for lights (each object folder is a Root Folder you can open), and a shared
@@ -245,8 +251,13 @@ working **base folder**. The base folder is shared by both modes and remembered.
   automatically; the summary only warns when the imported lights have a filter without flats (suggesting the most
   recent flat batch in the library) or when flats have a different size than the lights.
 - **Night**: `DATE-OBS` (UTC) converted to your computer's time zone; night = date of (local time − 12 h).
-- **Copy or Move**, with a *Remember my choice* checkbox (stored in the app settings, you can change it any time).
-  Move empties the USB drive: each file is copied to a `.part`, verified (size and readable header), renamed, and only
+- **COPY FILES / MOVE FILES** and an **ORGANIZE** checkbox, all three covered by *Remember my choice* (stored in the app
+  settings, you can change it any time). With ORGANIZE ticked, when the import ends the app opens each imported object
+  in turn, analyzes only its new frames (keeping the previous analysis) and runs ORGANIZE FILES with that object's
+  rejection level (accepted → `organized/`, rejected → `rejected/`), with progress and Cancel. If a filter or the
+  corrector/reducer question needs confirming, it is asked once per object. Unticked, nothing else happens: you can
+  open the object afterwards.
+    MOVE empties the USB drive: each file is copied to a `.part`, verified (size and readable header), renamed, and only
   then deleted from the drive. Nothing is ever overwritten: same name and size is skipped (a file already in the
   object, even if you organized it, counts), same name with another size gets a `_1` suffix. If anything fails, that
   file stays on the drive. Only empty folders inside the imported image folders are removed; logs and other folders
@@ -259,7 +270,8 @@ working **base folder**. The base folder is shared by both modes and remembered.
 ![Import: choose what to import](screenshots/en/import_select.png)
 ![Import: summary](screenshots/en/import_summary.png)
 
-### 1. Open the Root Folder
+### 1. Open Folder (the Root Folder)
+**📂 Open Folder** (next to *Import* in the top bar) opens the Root Folder of one target.
 It reads the headers of every frame: `FILTER`, `BAYERPAT`, `EXPTIME`, `CCD-TEMP`/`SET-TEMP` and, for the equipment,
 `INSTRUME`, `FOCALLEN`, `XPIXSZ`, `XBINNING`, `GAIN`, `EGAIN`, `PIERSIDE` and `APTDIA`. A frame without `FILTER` (or
 with `None` / `No Filter`) is treated as **OSC**. The app remembers the last folder you opened.

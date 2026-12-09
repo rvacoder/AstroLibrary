@@ -68,7 +68,7 @@ def reanalyze_text() -> str:
 # de los objetos analizados: el nivel de rechazo, el perfil del filtro, la óptica, los estados y las marcas
 # viven en el JSON de sesión de cada Carpeta Raíz (analysis_cache.SESSION_FILENAME).
 SETTINGS_PATH = APP_DIR / "fits_organizer_settings.json"
-APP_SETTINGS_KEYS = ("last_root", "language", "import_base", "import_action", "import_remember")   # language: "es" / "en" (sin clave = idioma del sistema)
+APP_SETTINGS_KEYS = ("last_root", "language", "import_base", "import_action", "import_remember", "import_organize")   # language: "es" / "en" (sin clave = idioma del sistema)
 # Claves de sesión que versiones anteriores guardaban aquí. migrate_app_settings las aparta en
 # "legacy_session": solo se usan para dar configuración a un fits_analysis.json antiguo (que se analizó con
 # ellas) al migrarlo. Nunca se aplican a una carpeta sin JSON. Se pueden borrar a mano.
@@ -1305,6 +1305,7 @@ class MainWindow(QMainWindow):
         self._busy = False
         self._current_uid: Optional[int] = None
         self._pending_path = None             # toma a seleccionar tras recargar (cambio de idioma)
+        self._chain: Optional[dict] = None    # ORGANIZAR tras importar: cola de objetos {queue, cur, stage, done, skipped}
         migrate_app_settings()
         # Configuración de la sesión (del JSON de la Carpeta Raíz; por defecto hasta abrir una):
         # nivel de rechazo + Avanzada, perfil del filtro (opcional) + asignaciones FILTER → filtro,
@@ -1362,11 +1363,11 @@ class MainWindow(QMainWindow):
 
         # Barra superior
         top = QHBoxLayout()
-        self.btn_open = QPushButton("📂 " + tr("Abrir Carpeta Raíz", "Open Root Folder"))
+        self.btn_open = QPushButton("📂 " + tr("Abrir carpeta", "Open Folder"))
         self.btn_open.setObjectName("primary")
         self.btn_import = QPushButton("📥 " + tr("Importar", "Import"))
-        self.btn_import.setToolTip(tr("Trae las tomas nuevas (USB del ASIAIR / Stellavita o una carpeta) a la carpeta base",
-                                      "Brings the new frames (ASIAIR / Stellavita USB or a folder) into the base folder"))
+        self.btn_import.setToolTip(tr("Trae las tomas nuevas (USB del ASIAIR / Stellavita, otro USB o una carpeta) a la carpeta base",
+                                      "Brings the new frames (ASIAIR / Stellavita USB, any other USB or a folder) into the base folder"))
         self.btn_clear = QPushButton("🧹 Clear")
         self.btn_clear.setObjectName("danger")
         self.btn_clear.setToolTip(tr("Limpia la sesión actual (no borra archivos del disco)",
@@ -1418,8 +1419,8 @@ class MainWindow(QMainWindow):
         left_box, right_box = QWidget(), QWidget()
         left_top = QHBoxLayout(left_box)
         left_top.setContentsMargins(0, 0, 0, 0)
-        left_top.addWidget(self.btn_open)
         left_top.addWidget(self.btn_import)
+        left_top.addWidget(self.btn_open)
         left_top.addWidget(self.btn_clear)
         left_top.addWidget(self.root_label, 1)
         right_top = QHBoxLayout(right_box)
@@ -1596,7 +1597,7 @@ class MainWindow(QMainWindow):
 
     def _build_menu(self) -> None:
         m_file = self.menuBar().addMenu(tr("&Archivo", "&File"))
-        act_open = QAction(tr("Abrir Carpeta Raíz…", "Open Root Folder…"), self)
+        act_open = QAction(tr("Abrir carpeta…", "Open Folder…"), self)
         act_open.setShortcut(QKeySequence.Open)
         act_open.triggered.connect(self.open_folder)
         m_file.addAction(act_open)
@@ -1866,6 +1867,7 @@ class MainWindow(QMainWindow):
         worker.start()
 
     def _show_error(self, text: str) -> None:
+        self._chain = None                # un error corta ORGANIZAR tras importar
         QMessageBox.critical(self, APP_NAME, tr("Se produjo un error:", "An error occurred:") + f"\n\n{text[-2000:]}")
 
     def _frames_in_view_order(self) -> list[FrameInfo]:
@@ -1910,8 +1912,111 @@ class MainWindow(QMainWindow):
         start = settings.get("import_base") or dialog_start_dir(str(self.root) if self.root else settings.get("last_root"))
         dlg = ImportDialog(self, settings, save_settings, start)
         dlg.exec()
-        if dlg.open_path is not None:
+        if dlg.organize_paths:
+            self._start_import_chain(dlg.organize_paths)
+        elif dlg.open_path is not None:
             self._load_root(dlg.open_path)
+
+    # --------------------------------- ORGANIZAR tras importar (por objeto) #
+    def _start_import_chain(self, paths: list) -> None:
+        """Para cada objeto importado: abrir → analizar solo las tomas nuevas (conserva el análisis previo) → ORGANIZE
+        FILES con el nivel de rechazo del objeto. Usa los mismos diálogos de progreso (cancelables) y de confirmación de
+        filtros / óptica que el uso manual, una vez por objeto; nada se supone."""
+        self._chain = {"queue": [Path(p) for p in paths], "cur": None, "stage": None, "done": [], "skipped": [],
+                       "total": len(paths)}
+        self._chain_next()
+
+    def _chain_next(self) -> None:
+        ch = self._chain
+        if ch is None:
+            return
+        if not ch["queue"]:
+            self._chain_finish()
+            return
+        ch["cur"] = ch["queue"].pop(0)
+        ch["stage"] = "load"
+        self._chain_when_idle(lambda: self._load_root(ch["cur"]))
+
+    def _chain_when_idle(self, fn: Callable, tries: int = 0) -> None:
+        """Ejecuta ``fn`` cuando no hay ninguna tarea en curso (el hilo anterior termina un instante después de su señal)."""
+        if self._chain is None:
+            return
+        if self._busy and tries < 400:
+            QTimer.singleShot(50, lambda: self._chain_when_idle(fn, tries + 1))
+            return
+        fn()
+
+    def _chain_skip(self, why: str) -> None:
+        ch = self._chain
+        if ch is not None and ch["cur"] is not None:
+            ch["skipped"].append((ch["cur"].name, why))
+        self._chain_next()
+
+    def _chain_abort(self) -> None:
+        ch, self._chain = self._chain, None
+        if ch is not None:
+            self.statusBar().showMessage(tr("ORGANIZAR tras importar interrumpido; quedan sin procesar: {n}",
+                                            "ORGANIZE after import stopped; left unprocessed: {n}",
+                                            n=len(ch["queue"]) + 1))
+
+    def _chain_loaded(self, uids: set) -> None:
+        """Objeto abierto: analiza las tomas sin medir (nuevas o cambiadas) y sigue con ORGANIZE."""
+        ch = self._chain
+        if ch is None or ch["cur"] != self.root:
+            return
+        frames = self.model.frames
+        if not frames:
+            self._chain_skip(tr("sin tomas FITS", "no FITS frames"))
+            return
+        scope = {f.uid for f in frames if self._analyzable(f) and (not f.analyzed or f.uid in uids)}
+        ch["stage"] = "analyze"
+        if scope:
+            self.run_analysis(only_uids=scope)
+            if ch["stage"] == "analyze" and not self._busy:
+                self._chain_skip(tr("filtros sin confirmar", "filters not confirmed"))    # el usuario canceló el diálogo
+        else:
+            self._chain_after_analysis(True)
+
+    def _chain_after_analysis(self, completed: bool) -> None:
+        ch = self._chain
+        if ch is None or ch["stage"] != "analyze":
+            return
+        if not completed:
+            self._chain_abort()
+            return
+        ch["stage"] = "organize"
+
+        def go() -> None:
+            self._maybe_ask_corrector()         # coma sin respuesta: se pregunta antes de decidir qué se rechaza
+            self._chain_organize()
+
+        self._chain_when_idle(go)
+
+    def _chain_organize(self) -> None:
+        ch = self._chain
+        if ch is None or ch["stage"] != "organize":
+            return
+        self._move(fo.MODE_ORGANIZED, tr("Organizando tomas…", "Organizing frames…"), previews=True,
+                   then=self._chain_organized)
+
+    def _chain_organized(self) -> None:
+        ch = self._chain
+        if ch is None:
+            return
+        ch["done"].append(ch["cur"].name)
+        self._chain_next()
+
+    def _chain_finish(self) -> None:
+        ch, self._chain = self._chain, None
+        if ch is None:
+            return
+        msg = tr("ORGANIZAR tras importar: {n} de {t} objetos analizados y organizados",
+                 "ORGANIZE after import: {n} of {t} objects analyzed and organized", n=len(ch["done"]), t=ch["total"])
+        if ch["skipped"]:
+            msg += " · " + tr("sin organizar: {l}", "not organized: {l}",
+                              l=", ".join(f"{n} ({w})" for n, w in ch["skipped"]))
+        self.statusBar().showMessage(msg)
+        self._update_counters()
 
     def reload_folder(self) -> None:
         if self.root:
@@ -2026,7 +2131,11 @@ class MainWindow(QMainWindow):
             self._schedule_cache_save()   # al día (o al formato nuevo, con bloque «session»)
         self._refresh_analysis_button()
         QTimer.singleShot(0, self._maybe_ask_corrector)
-        if auto_uids:
+        chain_here = self._chain is not None and self._chain["stage"] == "load" and self._chain["cur"] == self.root
+        if chain_here:
+            # ORGANIZAR tras importar: la cadena decide qué se analiza (nuevas o sin medir) y luego organiza
+            QTimer.singleShot(0, lambda u=set(auto_uids): self._chain_when_idle(lambda: self._chain_loaded(u)))
+        elif auto_uids:
             # Política: con caché previo, las tomas nuevas o modificadas se miden solas al abrir (solo esas;
             # el resto sale del JSON). Version/e-/ADU distintas NO se disparan solas: quedan para el botón.
             QTimer.singleShot(0, lambda u=auto_uids, r=self.root: self._auto_analyze_changes(u, r))
@@ -2640,7 +2749,10 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(msg)
         self._on_model_data_changed()
         self._refresh_panel()
-        QTimer.singleShot(0, self._maybe_ask_corrector)
+        if self._chain is not None and self._chain["stage"] == "analyze":
+            self._chain_after_analysis(completed)       # la cadena pregunta por la óptica y organiza
+        else:
+            QTimer.singleShot(0, self._maybe_ask_corrector)
 
     # ------------------------------------------------------- rechazo #
     def _apply_rejection(self) -> int:
@@ -2908,7 +3020,7 @@ class MainWindow(QMainWindow):
             else tr("Enviando a carpeta única all/…", "Sending to single folder all/…")
         self._move(target, title)
 
-    def _move(self, mode: str, title: str, previews: bool = False) -> None:
+    def _move(self, mode: str, title: str, previews: bool = False, then: Optional[Callable] = None) -> None:
         """ORGANIZE FILES (``previews=True``: también las vistas previas a previews/), SEND TO SINGLE FOLDER y
         REORGANIZE (estos dos no tocan previews/)."""
         uid = self._current_uid
@@ -2931,6 +3043,8 @@ class MainWindow(QMainWindow):
                                                        "Some files could not be moved:") + "\n\n"
                                     + "\n".join(res.errors[:30]))
             self._select_uid(uid)
+            if then is not None:
+                self._chain_when_idle(then)
 
         self._run_task(worker, title, done, verb=tr("Moviendo", "Moving"))
 

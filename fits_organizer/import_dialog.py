@@ -11,6 +11,7 @@ importar, la carpeta base y copiar / mover → 2) resumen obligatorio → 3) pro
 
 from __future__ import annotations
 
+import dataclasses
 import html
 import threading
 import traceback
@@ -28,6 +29,7 @@ from .i18n import plural, tr
 
 PAGE_SELECT, PAGE_SUMMARY, PAGE_PROGRESS, PAGE_REPORT = range(4)
 KEY_ROLE = Qt.UserRole
+NOOBJ_KEY = (im.KIND_LIGHT, None)       # grupo de lights sin objeto deducible: el usuario escribe el nombre
 
 
 class _Worker(QThread):
@@ -133,10 +135,13 @@ class ImportDialog(QDialog):
         self._plan: Optional[im.ImportPlan] = None
         self._report: Optional[im.ImportReport] = None
         self.open_path: Optional[Path] = None      # objeto que el usuario pidió abrir al terminar
+        self.organize_paths: list = []              # objetos importados que la app debe analizar y organizar al cerrar
+        self._noobj_name: Optional[str] = None      # nombre escrito para las lights sin objeto
         self.base = Path(settings["import_base"]) if settings.get("import_base") else None
         self._remembered = settings.get("import_action") in (im.ACTION_COPY, im.ACTION_MOVE) \
             and bool(settings.get("import_remember"))
         self._action = settings.get("import_action") if self._remembered else im.ACTION_COPY
+        self._organize = bool(settings.get("import_organize")) if self._remembered else False
         self._build()
         self.refresh_sources()
 
@@ -154,7 +159,7 @@ class ImportDialog(QDialog):
         page = QWidget()
         lay = QVBoxLayout(page)
         modes = QHBoxLayout()
-        self.btn_auto = QPushButton(tr("Automático (USB del ASIAIR / Stellavita)", "Automatic (ASIAIR / Stellavita USB)"))
+        self.btn_auto = QPushButton(tr("Automático (USB / discos)", "Automatic (USB / drives)"))
         self.btn_manual = QPushButton(tr("Manual (arrastrar o elegir carpeta)", "Manual (drop or choose a folder)"))
         group = QButtonGroup(self)
         for i, b in enumerate((self.btn_auto, self.btn_manual)):
@@ -173,7 +178,7 @@ class ImportDialog(QDialog):
         al = QVBoxLayout(auto)
         al.setContentsMargins(0, 0, 0, 0)
         row = QHBoxLayout()
-        row.addWidget(QLabel(tr("Unidades con tomas del ASIAIR o Stellavita:", "Drives with ASIAIR or Stellavita frames:")))
+        row.addWidget(QLabel(tr("Unidades con tomas FITS (ASIAIR, Stellavita u otras):", "Drives with FITS frames (ASIAIR, Stellavita or others):")))
         row.addStretch(1)
         self.btn_refresh = QPushButton("⟳ " + tr("Actualizar", "Refresh"))
         self.btn_refresh.clicked.connect(self.refresh_sources)
@@ -195,7 +200,13 @@ class ImportDialog(QDialog):
         self.scan_label = QLabel()
         self.scan_label.setObjectName("muted")
         self.scan_label.setWordWrap(True)
-        lay.addWidget(self.scan_label)
+        self.btn_scan_cancel = QPushButton(tr("Cancelar", "Cancel"))
+        self.btn_scan_cancel.setVisible(False)
+        self.btn_scan_cancel.clicked.connect(self._cancel_scan)
+        srow = QHBoxLayout()
+        srow.addWidget(self.scan_label, 1)
+        srow.addWidget(self.btn_scan_cancel)
+        lay.addLayout(srow)
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels([tr("Qué importar", "What to import"), tr("Archivos", "Files"),
                                    tr("Tamaño", "Size"), tr("Noches", "Nights"), tr("Detalle", "Details")])
@@ -206,7 +217,8 @@ class ImportDialog(QDialog):
         self.tree.setColumnWidth(1, 70)
         self.tree.setColumnWidth(2, 90)
         self.tree.setColumnWidth(3, 200)
-        self.tree.itemChanged.connect(lambda *_a: self._update_next())
+        self.tree.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed)
+        self.tree.itemChanged.connect(self._on_item_changed)
         lay.addWidget(self.tree, 1)
 
         # Zona inferior: carpeta base (compartida por los dos modos) y qué hacer con los archivos
@@ -224,16 +236,17 @@ class ImportDialog(QDialog):
         r1.addWidget(b)
         bl.addLayout(r1)
         r2 = QHBoxLayout()
-        self.rb_copy = QRadioButton(tr("Copiar (el origen no se toca)", "Copy (the source is left untouched)"))
-        self.rb_move = QRadioButton(tr("Mover (borra del origen lo ya verificado: limpia el USB)",
-                                       "Move (deletes verified files from the source: empties the USB)"))
+        self.rb_copy = QRadioButton(tr("COPIAR ARCHIVOS", "COPY FILES"))
+        self.rb_move = QRadioButton(tr("MOVER ARCHIVOS", "MOVE FILES"))
         (self.rb_move if self._action == im.ACTION_MOVE else self.rb_copy).setChecked(True)
+        self.chk_organize = QCheckBox(tr("ORGANIZAR", "ORGANIZE"))
+        self.chk_organize.setChecked(self._organize)
         self.chk_remember = QCheckBox(tr("Recordar mi elección", "Remember my choice"))
         self.chk_remember.setChecked(self._remembered)
-        self.chk_remember.setToolTip(tr("Se guarda en los ajustes de la app y puedes cambiarla aquí cuando quieras.",
-                                        "Saved in the app settings; you can change it here at any time."))
         r2.addWidget(self.rb_copy)
         r2.addWidget(self.rb_move)
+        r2.addSpacing(18)
+        r2.addWidget(self.chk_organize)
         r2.addStretch(1)
         r2.addWidget(self.chk_remember)
         bl.addLayout(r2)
@@ -243,7 +256,7 @@ class ImportDialog(QDialog):
         btns.addStretch(1)
         b_cancel = QPushButton(tr("Cancelar", "Cancel"))
         b_cancel.clicked.connect(self.reject)
-        self.btn_next = QPushButton(tr("Revisar resumen →", "Review summary →"))
+        self.btn_next = QPushButton(tr("Continuar", "Continue"))
         self.btn_next.setObjectName("primary")
         self.btn_next.clicked.connect(self.go_summary)
         btns.addWidget(b_cancel)
@@ -331,7 +344,9 @@ class ImportDialog(QDialog):
         def work(progress, cancelled):
             found = []
             for d in self._drives():
-                for s in im.recognize_source(Path(d)):
+                if cancelled():
+                    break
+                for s in im.recognize_source(Path(d), cancelled=cancelled):
                     found.append((s, im.drive_label(Path(d))))
             return found
 
@@ -343,14 +358,17 @@ class ImportDialog(QDialog):
         self.source_list.clear()
         for src, label in found:
             text = f"{src.drive}  —  {src.name}" + (f"  ({label})" if label else "")
+            if src.kind == im.SRC_GENERIC:
+                text += "  ·  " + tr("formato desconocido: se buscan FITS en toda la unidad",
+                                     "unknown layout: FITS files are searched on the whole drive")
             it = QListWidgetItem(text)
             it.setData(KEY_ROLE, src)
             self.source_list.addItem(it)
         self.source_list.blockSignals(False)
         if not found:
-            it = QListWidgetItem(tr("No se encontró ninguna unidad con tomas del ASIAIR o Stellavita. Conéctala y pulsa Actualizar, "
+            it = QListWidgetItem(tr("No se encontró ninguna unidad con tomas FITS. Conéctala y pulsa Actualizar, "
                                     "o usa el modo Manual.",
-                                    "No drive with ASIAIR or Stellavita frames was found. Plug it in and press Refresh, "
+                                    "No drive with FITS frames was found. Plug it in and press Refresh, "
                                     "or use Manual mode."))
             it.setFlags(Qt.NoItemFlags)
             self.source_list.addItem(it)
@@ -383,15 +401,29 @@ class ImportDialog(QDialog):
         self.tree.clear()
         self._scan = None
         self._source = src
-        self.scan_label.setText(tr("Leyendo encabezados…", "Reading headers…"))
+        self._noobj_name = None
+        self.scan_label.setText(tr("Buscando archivos FITS…", "Looking for FITS files…"))
+        self.btn_scan_cancel.setVisible(True)
         self._update_next()
 
         def on_progress(p):
-            self.scan_label.setText(tr("Leyendo encabezados… {d} de {t}", "Reading headers… {d} of {t}", d=p[0], t=p[1]))
+            if p[1] == 0:
+                self.scan_label.setText(tr("Buscando archivos FITS… {d} encontrados", "Looking for FITS files… {d} found", d=p[0]))
+            else:
+                self.scan_label.setText(tr("Leyendo encabezados… {d} de {t}", "Reading headers… {d} of {t}", d=p[0], t=p[1]))
 
         self._run(fn, self._scan_done, on_progress=on_progress)
 
+    def _cancel_scan(self) -> None:
+        """Cancela la búsqueda / lectura de encabezados (en discos grandes puede tardar): se queda lo ya leído."""
+        if self._worker is not None:
+            self._worker.cancel()
+            self.btn_scan_cancel.setEnabled(False)
+            self.scan_label.setText(tr("Cancelando…", "Cancelling…"))
+
     def _scan_done(self, result: im.ScanResult) -> None:
+        self.btn_scan_cancel.setVisible(False)
+        self.btn_scan_cancel.setEnabled(True)
         self._scan = result
         self.tree.blockSignals(True)
         self.tree.clear()
@@ -412,18 +444,45 @@ class ImportDialog(QDialog):
             detail = ", ".join(f"{k} ×{v}" for k, v in sorted(g.filters.items()))
             if g.naxis:
                 detail += "  ·  " + " / ".join("×".join(map(str, s)) for s in sorted(g.naxis)) + " px"
-            title = g.title if g.title is not None else tr("(sin nombre de objeto)", "(no object name)")
+            title = g.title if g.title is not None else self._noobj_text()
             row = QTreeWidgetItem(parent, [title, str(g.files), im.human_size(g.bytes), ", ".join(g.nights), detail])
             row.setData(0, KEY_ROLE, g.key)
             row.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
             row.setTextAlignment(2, Qt.AlignRight | Qt.AlignVCenter)
+            row.setFlags(row.flags() | Qt.ItemIsUserCheckable)
             if g.selectable:
-                row.setFlags(row.flags() | Qt.ItemIsUserCheckable)
                 row.setCheckState(0, Qt.Checked)
-            else:
-                row.setFlags(row.flags() & ~Qt.ItemIsEnabled)
+            else:       # lights sin objeto: se escribe el nombre con doble clic y entonces se marcan solas
+                row.setFlags(row.flags() | Qt.ItemIsEditable)
+                row.setCheckState(0, Qt.Unchecked)
+                row.setToolTip(0, tr("Doble clic para escribir el nombre del objeto", "Double-click to type the object name"))
+                f = row.font(0)
+                f.setItalic(True)
+                row.setFont(0, f)
         self.tree.blockSignals(False)
         self._describe_scan(result)
+        self._update_next()
+
+    @staticmethod
+    def _noobj_text() -> str:
+        return tr("Sin objeto", "No object")
+
+    def _on_item_changed(self, item: QTreeWidgetItem, col: int) -> None:
+        """Lights sin objeto: normaliza el nombre escrito (``IC 342`` → ``IC342``); sin nombre válido no se importan."""
+        if col == 0 and item.data(0, KEY_ROLE) == NOOBJ_KEY:
+            text = item.text(0).strip()
+            name = None if text in ("", self._noobj_text()) else im.normalize_object(text)
+            self.tree.blockSignals(True)
+            self._noobj_name = name
+            item.setText(0, name or self._noobj_text())
+            f = item.font(0)
+            f.setItalic(name is None)
+            item.setFont(0, f)
+            if name and item.checkState(0) == Qt.Unchecked and text != self._noobj_text():
+                item.setCheckState(0, Qt.Checked)
+            elif name is None:
+                item.setCheckState(0, Qt.Unchecked)
+            self.tree.blockSignals(False)
         self._update_next()
 
     def _describe_scan(self, r: im.ScanResult) -> None:
@@ -448,8 +507,10 @@ class ImportDialog(QDialog):
             parent = self.tree.topLevelItem(i)
             for j in range(parent.childCount()):
                 ch = parent.child(j)
-                if ch.checkState(0) == Qt.Checked and ch.flags() & Qt.ItemIsUserCheckable:
-                    keys.add(ch.data(0, KEY_ROLE))
+                key = ch.data(0, KEY_ROLE)
+                if ch.checkState(0) == Qt.Checked and ch.flags() & Qt.ItemIsUserCheckable \
+                        and (key != NOOBJ_KEY or self._noobj_name):
+                    keys.add(key)
         return keys
 
     def _update_next(self) -> None:
@@ -468,6 +529,9 @@ class ImportDialog(QDialog):
         self._save(import_base=str(self.base))
         self._update_next()
 
+    def organize(self) -> bool:
+        return self.chk_organize.isChecked()
+
     def action(self) -> str:
         return im.ACTION_MOVE if self.rb_move.isChecked() else im.ACTION_COPY
 
@@ -476,7 +540,12 @@ class ImportDialog(QDialog):
         if not (self._scan and self.base):
             return
         keys = self.selected_keys()
-        items = [i for i in self._scan.items if im.group_key(i) in keys]
+        items = []
+        for i in self._scan.items:
+            if i.kind == im.KIND_LIGHT and i.obj is None and NOOBJ_KEY in keys:
+                items.append(dataclasses.replace(i, obj=self._noobj_name))      # nombre escrito por el usuario
+            elif im.group_key(i) in keys:
+                items.append(i)
         move = self.action() == im.ACTION_MOVE
         scan, src, base = self._scan, self._source, self.base
         self.btn_next.setEnabled(False)
@@ -546,6 +615,7 @@ class ImportDialog(QDialog):
         # Ajustes: la elección de copiar/mover solo se recuerda si el usuario lo marca
         remember = self.chk_remember.isChecked()
         self._save(import_remember=remember, import_action=(self.action() if remember else None),
+                   import_organize=(self.chk_organize.isChecked() if remember else None),
                    import_base=str(plan.base))
         self.prog_title.setText(tr("Moviendo…", "Moving…") if plan.move else tr("Copiando…", "Copying…"))
         self.prog_file.setText("")
@@ -591,6 +661,13 @@ class ImportDialog(QDialog):
         self.open_combo.setVisible(has)
         self.btn_open_obj.setVisible(has)
         self.pages.setCurrentIndex(PAGE_REPORT)
+        if self.organize() and has and not rep.cancelled:
+            # ORGANIZAR: la app analiza y organiza cada objeto importado al cerrar (si hubo errores se ve antes el informe)
+            self.organize_paths = [Path(p) for _o, p in sorted(rep.objects.items())]
+            self.btn_open_obj.setVisible(False)
+            self.open_combo.setVisible(False)
+            if not rep.errors:
+                self.accept()
 
     def _open_object(self) -> None:
         if self.open_combo.currentData():
