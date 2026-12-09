@@ -102,6 +102,34 @@ check(any(i.kind == "Dark" for i in ra.items), "ASIAIR: darks en Autorun/Dark")
 check(im.creator_mismatch(src_a[0], ra.creators) is None, "CREATOR ASIAIR coincide")
 check(im.creator_mismatch(src_a[0], rs.creators) is not None, "CREATOR distinto → aviso")
 
+# --- Darks de flats: tipo propio, no son darks
+k = im.kind_from_imagetyp
+check(all(k(v) == "DarkFlat" for v in ("Dark Flat", "DarkFlat", "FlatDark", "Flat Dark", "dark_flat", "FLAT-DARK")),
+      "IMAGETYP de dark flat → DarkFlat")
+check(k("Dark Frame") == "Dark" and k("Flat Field") == "Flat" and k("Master DarkFlat") is None, "Dark y Flat no cambian")
+cp = im.classify_path
+check(all(cp([], n)[0] == "DarkFlat" for n in ("DarkFlat_1s_0001.fits", "FlatDark_1.fit", "Dark_Flat_1.fit",
+                                               "Flat-Darks_2.fit", "darkflats 3.fit")), "prefijo del nombre → DarkFlat")
+check(all(cp([d], "x.fit")[0] == "DarkFlat" for d in ("DarkFlat", "DarkFlats", "Flat Darks", "dark_flat")),
+      "carpeta → DarkFlat")
+check(cp(["Dark"], "DarkFlat_1.fit")[0] == "DarkFlat" and cp(["flatassistant", "s"], "DarkFlat_1.fit")[0] == "DarkFlat"
+      and cp(["Dark"], "Dark_1.fit")[0] == "Dark" and cp([], "Flat_1.fit")[0] == "Flat", "el nombre DarkFlat gana a la carpeta")
+check(cp(["sequence", "M31", "Light"], "DarkFlat_M31.fit")[0] == "Light", "dentro de Light/ sigue siendo light por carpeta")
+dfd = tmp / "df"
+make_fits(dfd / "a" / "x1.fit", imagetyp="Dark Flat", exp=1.5, filt=None)
+make_fits(dfd / "a" / "DarkFlat_2.fit", imagetyp="Dark", exp=1.5, filt=None)          # la cámara escribe «Dark»
+make_fits(dfd / "FlatDarks" / "x3.fit", imagetyp="Flat", exp=1.5, filt=None)
+make_fits(dfd / "a" / "Dark_4.fit", imagetyp="Dark", exp=300.0, filt=None)
+rd = im.scan_paths([dfd], tz=TZ)
+check(sorted(i.kind for i in rd.items) == ["Dark", "DarkFlat", "DarkFlat", "DarkFlat"], f"escaneo {[i.kind for i in rd.items]}")
+dfb = tmp / "base_df"
+dfb.mkdir()
+pd_ = im.build_plan(rd.items, dfb, move=False)
+rd_rep = im.execute_plan(pd_)
+check(rd_rep.copied == 4 and len(list((dfb / "_Calibracion" / "DarkFlat").rglob("*.fit"))) == 3
+      and len(list((dfb / "_Calibracion" / "Dark").rglob("*.fit"))) == 1, "_Calibracion/DarkFlat aparte de Dark")
+check([g.kind for g in im.summarize(rd.items)] == ["Dark", "DarkFlat"], "grupo propio en el resumen")
+
 # --- Plan y ejecución (copiar)
 all_items = rs.items + ra.items
 plan = im.build_plan(all_items, base, move=False, scan=rs)

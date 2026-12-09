@@ -10,6 +10,7 @@ Destino dentro de la **carpeta base**:
     <base>/_Calibracion/Dark/<fecha>_<exp>_<gain>_<temp>/   biblioteca compartida de darks
     <base>/_Calibracion/Bias/<fecha>_<exp>_<gain>_<temp>/   ... de bias
     <base>/_Calibracion/Flat/<fecha>_<filtro>/              ... de flats
+    <base>/_Calibracion/DarkFlat/<fecha>_<exp>_<gain>_<temp>/  ... de darks de flats (tipo propio, no son darks)
 
 La calibración no se copia dentro de cada objeto y no se empareja sola: solo se avisa si faltan flats.
 
@@ -40,7 +41,8 @@ from .fits_processor import FITS_EXTENSIONS
 from .i18n import plural, tr
 
 KIND_LIGHT, KIND_DARK, KIND_FLAT, KIND_BIAS = "Light", "Dark", "Flat", "Bias"
-KINDS = (KIND_LIGHT, KIND_DARK, KIND_FLAT, KIND_BIAS)
+KIND_DARKFLAT = "DarkFlat"
+KINDS = (KIND_LIGHT, KIND_DARK, KIND_FLAT, KIND_DARKFLAT, KIND_BIAS)
 CALIB_DIR = "_Calibracion"          # biblioteca compartida dentro de la base
 LIGHT_DIR = "Light"
 PART_SUFFIX = ".part"
@@ -56,6 +58,8 @@ _KIND_WORDS = {
     "dark": KIND_DARK, "darks": KIND_DARK,
     "flat": KIND_FLAT, "flats": KIND_FLAT,
     "bias": KIND_BIAS, "biases": KIND_BIAS, "offset": KIND_BIAS, "offsets": KIND_BIAS,
+    # «Dark Flat», «Dark_Flats», «Flat-Dark»… se buscan aquí sin espacios ni guiones (``_word_kind``)
+    "darkflat": KIND_DARKFLAT, "darkflats": KIND_DARKFLAT, "flatdark": KIND_DARKFLAT, "flatdarks": KIND_DARKFLAT,
 }
 # Carpetas que no se importan nunca (vistas previas, vídeo, registros, miniaturas, residuos del sistema)
 IGNORED_DIRS = {"live", "preview", "previews", "video", "videos", "log", "logs", "thin", "livestack",
@@ -63,6 +67,7 @@ IGNORED_DIRS = {"live", "preview", "previews", "video", "videos", "log", "logs",
                 ".fseventsd", ".temporaryitems", ".documentrevisions-v100", ".trash"}
 # Nombres de carpeta que NO son un objeto
 GENERIC_DIRS = {"light", "lights", "dark", "darks", "flat", "flats", "bias", "biases", "offset", "offsets",
+                "darkflat", "darkflats", "flatdark", "flatdarks",
                 "autorun", "plan", "sequence", "flatassistant", "image", "images", "asiair", "stellavita",
                 "dcim", "data", "fits", "raw", "capture", "captures", "astro", "new", "nuevas"}
 # Carpetas del origen que nunca se borran al limpiar carpetas vacías tras mover
@@ -146,11 +151,25 @@ def _num(value) -> Optional[float]:
         return None
 
 
+_DARKFLAT = re.compile(r"dark[\s_\-]*flat|flat[\s_\-]*dark")
+
+
+def _word_kind(word: str) -> Optional[str]:
+    """Tipo que indica el nombre de una carpeta (``Darks``, ``Dark Flats``, ``flat_dark``…) o ``None``."""
+    word = word.lower()
+    if _DARKFLAT.fullmatch(word.rstrip("s")):
+        return KIND_DARKFLAT
+    return _KIND_WORDS.get(word)
+
+
 def kind_from_imagetyp(value) -> Optional[str]:
-    """``IMAGETYP`` («Light Frame», «DARK», «Flat Field», «Bias»…) → Light/Dark/Flat/Bias; masters → ``None``."""
+    """``IMAGETYP`` («Light Frame», «DARK», «Flat Field», «Dark Flat», «Bias»…) → Light/Dark/Flat/DarkFlat/Bias;
+    masters → ``None``."""
     text = str(value or "").lower()
     if not text or "master" in text:
         return None
+    if _DARKFLAT.search(text):             # antes que «dark» y «flat»
+        return KIND_DARKFLAT
     for word, kind in (("light", KIND_LIGHT), ("dark", KIND_DARK), ("flat", KIND_FLAT),
                        ("bias", KIND_BIAS), ("offset", KIND_BIAS)):
         if word in text:
@@ -257,7 +276,7 @@ def night_of(date_obs, filename: str = "", mtime: Optional[float] = None, tz: Op
 # --------------------------------------------------------------------------- #
 
 _FILE_OBJ = re.compile(r"^(?:Light|Lights)_(?P<o>.+?)_(?:\d{8}_\d{6}|\d+(?:\.\d+)?s_)", re.IGNORECASE)
-_FILE_KIND = re.compile(r"^(light|dark|flat|bias|offset)s?[_\-\s]", re.IGNORECASE)
+_FILE_KIND = re.compile(r"^(light|dark[\s_\-]*flat|flat[\s_\-]*dark|dark|flat|bias|offset)s?[_\-\s]", re.IGNORECASE)
 
 
 def classify_path(dirs: Sequence[str], filename: str) -> tuple[Optional[str], Optional[str]]:
@@ -269,9 +288,14 @@ def classify_path(dirs: Sequence[str], filename: str) -> tuple[Optional[str], Op
     """
     low = [d.lower() for d in dirs]
     kind = obj = None
-    idx = max((i for i, d in enumerate(low) if d in _KIND_WORDS), default=None)
+    named = _FILE_KIND.match(filename)
+    named_kind = None
+    if named:
+        word = named.group(1).lower()
+        named_kind = KIND_DARKFLAT if _DARKFLAT.fullmatch(word) else _KIND_WORDS[word]
+    idx = max((i for i, d in enumerate(low) if _word_kind(d)), default=None)
     if idx is not None:
-        kind = _KIND_WORDS[low[idx]]
+        kind = _word_kind(low[idx])
         if kind == KIND_LIGHT:
             if idx + 1 < len(dirs):                                        # ASIAIR: Light/<Objeto>/
                 obj = dirs[idx + 1]
@@ -281,11 +305,13 @@ def classify_path(dirs: Sequence[str], filename: str) -> tuple[Optional[str], Op
             if obj is not None and obj.lower() in GENERIC_DIRS:
                 obj = None
     else:
-        m = _FILE_KIND.match(filename)
-        if m:
-            kind = _KIND_WORDS[m.group(1).lower()]
+        if named_kind:
+            kind = named_kind
         elif "flatassistant" in low:
             kind = KIND_FLAT
+    # un «DarkFlat_…» guardado en Dark/, Flat/ o flatassistant/ sigue siendo un dark de flats
+    if named_kind == KIND_DARKFLAT and kind != KIND_LIGHT:
+        kind = KIND_DARKFLAT
     if kind == KIND_LIGHT and obj is None:
         m = _FILE_OBJ.match(filename)
         if m:
@@ -471,7 +497,7 @@ def _fmt_num(value: Optional[float], decimals: int = 2) -> str:
 
 
 def calib_folder(item: ImportItem, library_filter: Optional[str] = None) -> str:
-    """Nombre de la carpeta de un lote de calibración: ``AAAA-MM-DD_300s_g100_-10C`` (dark/bias) o
+    """Nombre de la carpeta de un lote de calibración: ``AAAA-MM-DD_300s_g100_-10C`` (dark/darkflat/bias) o
     ``AAAA-MM-DD_<filtro>`` (flat)."""
     if item.kind == KIND_FLAT:
         filt = safe_name(library_filter if library_filter is not None else item.filter) or NO_FILTER
@@ -591,6 +617,9 @@ def scan_paths(paths: Iterable, *, tz: Optional[tzinfo] = None, progress: Callab
         ctx = [d for d in Path(os.path.abspath(f.parent)).parts[1:]]
         path_kind, obj = classify_path(ctx, f.name)
         kind = kind_from_imagetyp(hdr.get("IMAGETYP") or hdr.get("FRAME")) or path_kind
+        # muchas cámaras escriben IMAGETYP «Dark» (o «Flat») también en los darks de flats: ahí mandan carpeta y nombre
+        if path_kind == KIND_DARKFLAT and kind in (KIND_DARK, KIND_FLAT):
+            kind = KIND_DARKFLAT
         if kind is None:
             result.unclassified.append(f)
             continue

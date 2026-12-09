@@ -254,22 +254,23 @@ y, si lo cancelas, no se importa nada.
   de disco y las unidades cuyo tipo no se pueda determinar nunca se recorren (para esos, modo Manual). Un SSD en carcasa
   USB cuenta como externo; en Windows una carcasa NVMe Thunderbolt se declara como NVMe y necesita el modo Manual. En
   esas unidades reconoce por contenido un **ASIAIR** (`ASIAIR/` con `Autorun/`, `Plan/` o `log/`) o un **Stellavita** (`StellaVita/`
-  con `sequence/` o `flatassistant/`). Muestra los objetos, el tipo de toma (Light, Dark, Flat, Bias), la cantidad,
+  con `sequence/` o `flatassistant/`). Muestra los objetos, el tipo de toma (Light, Dark, Flat, DarkFlat, Bias), la cantidad,
   el tamaño y las noches, y permite marcar qué importar. Live, Preview, Video, los logs y las miniaturas se ignoran.
   El objeto sale de la carpeta (ASIAIR) o de la secuencia (Stellavita), porque ninguno escribe `OBJECT` en el FITS;
   `IC342`, `IC_342` e `IC 342` son el mismo objeto (y `M74` = `M_74` = `M 74`).
   **Cualquier otra unidad externa** con archivos FITS también aparece en la lista: se busca en
   toda la unidad en un hilo aparte (con progreso y botón Cancelar; se saltan carpetas del sistema como `System Volume
-  Information` o `$RECYCLE.BIN`). El tipo sale de `IMAGETYP` (el prefijo Light/Dark/Flat/Bias del nombre es el
+  Information` o `$RECYCLE.BIN`). El tipo sale de `IMAGETYP` (el prefijo Light/Dark/Flat/DarkFlat/Bias del nombre es el
   respaldo) y el objeto del nombre del archivo (`Light_M31_300s_…` → `M31`; catálogos M, NGC, IC, C, Sh2, LDN) o de una
   carpeta con nombre de catálogo. Las lights cuyo objeto no se deduce quedan como **Sin objeto**: haz doble clic en la
   fila y escribe el nombre antes de importar.
 - **Manual**: arrastra carpetas o FITS a la zona grande, o haz clic en ella para elegir una carpeta (normalmente la del
   USB). Solo se usan `.fit`/`.fits`/`.fts`; el tipo sale de `IMAGETYP` y el objeto del nombre de la carpeta o del archivo.
 - **Destino**: `<base>/<Objeto>/Light/` para las lights (cada carpeta de objeto es una Carpeta Raíz que puedes abrir) y una
-  biblioteca de calibración compartida: `<base>/_Calibracion/Dark|Bias/<fecha>_<exposición,gain,temp>/` y
-  `<base>/_Calibracion/Flat/<fecha>_<filtro>/`. La calibración no se copia dentro de cada objeto ni se empareja sola; el
-  resumen solo avisa si a las lights importadas les falta un filtro de flats (y sugiere el lote de flats más reciente
+  biblioteca de calibración compartida: `<base>/_Calibracion/Dark|DarkFlat|Bias/<fecha>_<exposición,gain,temp>/` y
+  `<base>/_Calibracion/Flat/<fecha>_<filtro>/`. La calibración no se copia dentro de cada objeto ni se empareja sola (los
+  darks de flats, escritos como `Dark Flat`, `DarkFlat` o `FlatDark`, son un tipo propio y no se mezclan con los darks);
+  el resumen solo avisa si a las lights importadas les falta un filtro de flats (y sugiere el lote de flats más reciente
   de la biblioteca) o si los flats tienen otra medida que las lights.
 - **Noche**: `DATE-OBS` (UTC) convertido a la zona horaria del PC; noche = fecha de (hora local − 12 h).
 - **COPIAR ARCHIVOS / MOVER ARCHIVOS** y una casilla **ORGANIZAR**, las tres cubiertas por *Recordar mi elección* (se

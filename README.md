@@ -255,21 +255,22 @@ used, and cancelling it imports nothing.
   external; on Windows a Thunderbolt NVMe enclosure reports itself as NVMe, so it needs Manual mode. On those drives it
   recognizes by content an **ASIAIR** (`ASIAIR/` with `Autorun/`, `Plan/` or `log/`) or a **Stellavita**
   (`StellaVita/` with `sequence/` or `flatassistant/`). It shows the targets, the kind of frame (Light, Dark, Flat,
-  Bias), the number of files, size and nights, and lets you tick what to import. Live, Preview, Video, logs and
+  DarkFlat, Bias), the number of files, size and nights, and lets you tick what to import. Live, Preview, Video, logs and
   thumbnails are ignored. The object name comes from the folder (ASIAIR) or the sequence (Stellavita), because neither
   writes `OBJECT` in the FITS; `IC342`, `IC_342` and `IC 342` are the same object (also `M74` = `M_74` = `M 74`).
   **Any other external drive** that contains FITS files is listed too: the whole drive is
   searched in a background thread (with progress and a Cancel button; system folders such as `System Volume
-  Information` or `$RECYCLE.BIN` are skipped). The kind comes from `IMAGETYP` (the name prefix Light/Dark/Flat/Bias is
+  Information` or `$RECYCLE.BIN` are skipped). The kind comes from `IMAGETYP` (the name prefix Light/Dark/Flat/DarkFlat/Bias is
   the fallback) and the object from the file name (`Light_M31_300s_…` → `M31`, catalogs M, NGC, IC, C, Sh2, LDN), or
   from a catalog-named folder. Lights whose object cannot be deduced are grouped as **No object**: double-click the
   row and type the name before importing.
 - **Manual**: drop folders or FITS files on the big area, or click it to choose a folder (usually the USB drive).
   Only `.fit`/`.fits`/`.fts` are used; the kind comes from `IMAGETYP`, the object from the folder or file name.
 - **Where it goes**: `<base>/<Object>/Light/` for lights (each object folder is a Root Folder you can open), and a shared
-  calibration library: `<base>/_Calibracion/Dark|Bias/<date>_<exposure,gain,temp>/` and
+  calibration library: `<base>/_Calibracion/Dark|DarkFlat|Bias/<date>_<exposure,gain,temp>/` and
   `<base>/_Calibracion/Flat/<date>_<filter>/`. Calibration is not copied into each object and is never paired
-  automatically; the summary only warns when the imported lights have a filter without flats (suggesting the most
+  automatically (dark flats, written as `Dark Flat`, `DarkFlat` or `FlatDark`, are their own
+  type and are never mixed with darks); the summary only warns when the imported lights have a filter without flats (suggesting the most
   recent flat batch in the library) or when flats have a different size than the lights.
 - **Night**: `DATE-OBS` (UTC) converted to your computer's time zone; night = date of (local time − 12 h).
 - **COPY FILES / MOVE FILES** and an **ORGANIZE** checkbox, all three covered by *Remember my choice* (stored in the app

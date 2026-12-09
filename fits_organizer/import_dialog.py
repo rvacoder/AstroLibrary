@@ -433,7 +433,8 @@ class ImportDialog(QDialog):
         self.tree.blockSignals(True)
         self.tree.clear()
         groups = im.summarize(result.items)
-        titles = {im.KIND_LIGHT: "Lights", im.KIND_DARK: "Darks", im.KIND_FLAT: "Flats", im.KIND_BIAS: "Bias"}
+        titles = {im.KIND_LIGHT: "Lights", im.KIND_DARK: "Darks", im.KIND_FLAT: "Flats",
+                  im.KIND_DARKFLAT: "DarkFlats", im.KIND_BIAS: "Bias"}
         parents: dict = {}
         for g in groups:
             parent = parents.get(g.kind)
