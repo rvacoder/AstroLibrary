@@ -46,6 +46,7 @@ from .fits_processor import REASONS_IN_REJECTED as fp_REASONS_IN_REJECTED
 from .filter_dialog import FilterConfirmDialog
 from .filter_names import refresh_filter_names
 from .ignored_dialog import IgnoredFilesDialog
+from .import_dialog import ImportDialog
 from .optics_dialog import OpticsDialog, ask_corrector, session_trains, warn_spacing
 from .rejection_panel import RejectionPanel
 from .workers import AnalysisWorker, DisplayCache, PrefetchSignals, PrefetchTask, TaskWorker
@@ -67,7 +68,7 @@ def reanalyze_text() -> str:
 # de los objetos analizados: el nivel de rechazo, el perfil del filtro, la óptica, los estados y las marcas
 # viven en el JSON de sesión de cada Carpeta Raíz (analysis_cache.SESSION_FILENAME).
 SETTINGS_PATH = APP_DIR / "fits_organizer_settings.json"
-APP_SETTINGS_KEYS = ("last_root", "language")   # language: "es" / "en" (sin clave = idioma del sistema)
+APP_SETTINGS_KEYS = ("last_root", "language", "import_base", "import_action", "import_remember")   # language: "es" / "en" (sin clave = idioma del sistema)
 # Claves de sesión que versiones anteriores guardaban aquí. migrate_app_settings las aparta en
 # "legacy_session": solo se usan para dar configuración a un fits_analysis.json antiguo (que se analizó con
 # ellas) al migrarlo. Nunca se aplican a una carpeta sin JSON. Se pueden borrar a mano.
@@ -1363,6 +1364,9 @@ class MainWindow(QMainWindow):
         top = QHBoxLayout()
         self.btn_open = QPushButton("📂 " + tr("Abrir Carpeta Raíz", "Open Root Folder"))
         self.btn_open.setObjectName("primary")
+        self.btn_import = QPushButton("📥 " + tr("Importar", "Import"))
+        self.btn_import.setToolTip(tr("Trae las tomas nuevas (USB del ASIAIR / Stellavita o una carpeta) a la carpeta base",
+                                      "Brings the new frames (ASIAIR / Stellavita USB or a folder) into the base folder"))
         self.btn_clear = QPushButton("🧹 Clear")
         self.btn_clear.setObjectName("danger")
         self.btn_clear.setToolTip(tr("Limpia la sesión actual (no borra archivos del disco)",
@@ -1415,6 +1419,7 @@ class MainWindow(QMainWindow):
         left_top = QHBoxLayout(left_box)
         left_top.setContentsMargins(0, 0, 0, 0)
         left_top.addWidget(self.btn_open)
+        left_top.addWidget(self.btn_import)
         left_top.addWidget(self.btn_clear)
         left_top.addWidget(self.root_label, 1)
         right_top = QHBoxLayout(right_box)
@@ -1521,7 +1526,7 @@ class MainWindow(QMainWindow):
         self.btn_toggle.setObjectName("toggle")
         self.btn_trash = QPushButton("🗑 " + tr("Enviar Rechazadas a la Papelera", "Send Rejected to Trash"))
         self.btn_trash.setObjectName("danger")
-        for b in (self.btn_organize, self.btn_toggle, self.btn_trash, self.btn_open, self.btn_clear,
+        for b in (self.btn_organize, self.btn_toggle, self.btn_trash, self.btn_open, self.btn_import, self.btn_clear,
                   self.btn_analyze, self.btn_reject, self.chk_filter):
             b.setFocusPolicy(Qt.NoFocus)
         act_lay.addWidget(self.btn_organize)
@@ -1595,6 +1600,10 @@ class MainWindow(QMainWindow):
         act_open.setShortcut(QKeySequence.Open)
         act_open.triggered.connect(self.open_folder)
         m_file.addAction(act_open)
+        act_import = QAction(tr("Importar tomas…", "Import frames…"), self)
+        act_import.setShortcut(QKeySequence("Ctrl+I"))
+        act_import.triggered.connect(self.open_import)
+        m_file.addAction(act_import)
         act_reload = QAction(tr("Recargar carpeta", "Reload folder"), self)
         # F5 explícito: QKeySequence.Refresh en macOS es ⌘R y chocaría con «Panel de rechazo» (Ctrl+R = ⌘R)
         act_reload.setShortcut(QKeySequence(Qt.Key_F5))
@@ -1683,6 +1692,7 @@ class MainWindow(QMainWindow):
 
     def _connect(self) -> None:
         self.btn_open.clicked.connect(self.open_folder)
+        self.btn_import.clicked.connect(self.open_import)
         self.btn_clear.clicked.connect(self.clear_session)
         self.btn_analyze.clicked.connect(self.analyze_clicked)
         self.model.manual_changed.connect(self._schedule_cache_save)
@@ -1772,6 +1782,7 @@ class MainWindow(QMainWindow):
         has = bool(self.model.frames)
         idle = not self._busy
         self.btn_open.setEnabled(idle)
+        self.btn_import.setEnabled(idle)
         can_clear = idle and (has or self.root is not None)
         self.btn_clear.setEnabled(can_clear)
         if hasattr(self, "act_clear"):
@@ -1892,6 +1903,15 @@ class MainWindow(QMainWindow):
         folder = QFileDialog.getExistingDirectory(self, tr("Selecciona la Carpeta Raíz", "Select the Root Folder"), start)
         if folder:
             self._load_root(Path(folder))
+
+    def open_import(self) -> None:
+        """Diálogo Importar: trae tomas nuevas a la carpeta base; al terminar puede abrir el objeto como Carpeta Raíz."""
+        settings = load_settings()
+        start = settings.get("import_base") or dialog_start_dir(str(self.root) if self.root else settings.get("last_root"))
+        dlg = ImportDialog(self, settings, save_settings, start)
+        dlg.exec()
+        if dlg.open_path is not None:
+            self._load_root(dlg.open_path)
 
     def reload_folder(self) -> None:
         if self.root:

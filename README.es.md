@@ -103,6 +103,8 @@ motivos escritos en español, se convierten al abrirlos. Las notas de referencia
   rechazar tomas buenas por culpa de las esquinas.
 - **Marcas manuales ✋**: acepta o rechaza a mano cualquier toma; la marca se respeta al reanalizar, cambiar de nivel u
   organizar.
+- **Importar** las tomas de la noche desde el USB del ASIAIR / Stellavita (automático) o cualquier carpeta (manual) a una
+  carpeta base: una carpeta por objeto, biblioteca de calibración compartida, copiar o mover con seguridad y resumen antes de hacer nada.
 - **Organización por filtro**: `organized/<FILTRO>/`, `all/` y `rejected/`, con nombres de filtro unificados
   (Blue/B → **B**, Hydrogen-alpha/Ha → **Ha**, Sulphur II/S → **SII**…).
 - **Ignora** apilados, masters de calibración, intermedios procesados y archivos que no son FITS, para no moverlos
@@ -224,6 +226,38 @@ pyinstaller --windowed --name "Fits Organizer" --icon assets/fits_organizer.ico 
 
 La **Carpeta Raíz** es la carpeta de un objeto (por ejemplo, `M42/`). La app busca dentro, de forma recursiva, los
 archivos `.fits`, `.fit` y `.fts`.
+
+### 0. Importar tomas nuevas (opcional)
+**📥 Importar** (Ctrl+I) trae las tomas de una noche desde el USB del ASIAIR / Stellavita, o desde cualquier carpeta, a tu
+**carpeta base** de trabajo. La carpeta base es la misma en los dos modos y se recuerda.
+
+- **Automático**: la app lista todas las unidades (Windows: todas las letras salvo la del sistema; macOS: `/Volumes`) y
+  reconoce por contenido un **ASIAIR** (`ASIAIR/` con `Autorun/`, `Plan/` o `log/`) o un **Stellavita** (`StellaVita/`
+  con `sequence/` o `flatassistant/`). Muestra los objetos, el tipo de toma (Light, Dark, Flat, Bias), la cantidad,
+  el tamaño y las noches, y permite marcar qué importar. Live, Preview, Video, los logs y las miniaturas se ignoran.
+  El objeto sale de la carpeta (ASIAIR) o de la secuencia (Stellavita), porque ninguno escribe `OBJECT` en el FITS;
+  `IC342`, `IC_342` e `IC 342` son el mismo objeto (y `M74` = `M_74` = `M 74`).
+- **Manual**: arrastra carpetas o FITS a la zona grande, o haz clic en ella para elegir una carpeta (normalmente la del
+  USB). Solo se usan `.fit`/`.fits`/`.fts`; el tipo sale de `IMAGETYP` y el objeto del nombre de la carpeta o del archivo.
+- **Destino**: `<base>/<Objeto>/Light/` para las lights (cada carpeta de objeto es una Carpeta Raíz que puedes abrir) y una
+  biblioteca de calibración compartida: `<base>/_Calibracion/Dark|Bias/<fecha>_<exposición,gain,temp>/` y
+  `<base>/_Calibracion/Flat/<fecha>_<filtro>/`. La calibración no se copia dentro de cada objeto ni se empareja sola; el
+  resumen solo avisa si a las lights importadas les falta un filtro de flats (y sugiere el lote de flats más reciente
+  de la biblioteca) o si los flats tienen otra medida que las lights.
+- **Noche**: `DATE-OBS` (UTC) convertido a la zona horaria del PC; noche = fecha de (hora local − 12 h).
+- **Copiar o mover**, con la casilla *Recordar mi elección* (se guarda en los ajustes de la app y siempre se puede cambiar).
+  Mover vacía el USB: cada archivo se copia a un `.part`, se verifica (tamaño y encabezado legible), se renombra y solo
+  entonces se borra de la unidad. Nunca se sobrescribe: mismo nombre y tamaño se salta (cuenta también un archivo que ya
+  esté en el objeto, aunque lo hayas organizado), mismo nombre con otro tamaño recibe el sufijo `_1`. Si algo falla, ese
+  archivo se queda en la unidad. Solo se eliminan carpetas vacías dentro de las carpetas de imágenes importadas; los
+  logs y otras carpetas no se tocan.
+- Siempre se muestra un **resumen** (objetos, noches, archivos, tamaño, espacio libre, qué se salta, copiar o mover) antes
+  de hacer nada, y se bloquea si no hay espacio suficiente. El progreso muestra la velocidad y se puede cancelar en
+  cualquier momento sin dejar archivos a medias. Al terminar puedes abrir el objeto; la app analiza solo las tomas
+  nuevas y conserva el análisis previo.
+
+![Importar: qué importar](screenshots/en/import_select.png)
+![Importar: resumen](screenshots/en/import_summary.png)
 
 ### 1. Abrir la Carpeta Raíz
 Lee los headers de cada toma: `FILTER`, `BAYERPAT`, `EXPTIME`, `CCD-TEMP`/`SET-TEMP` y, del equipo, `INSTRUME`,
@@ -432,6 +466,7 @@ de la tabla están en la raíz. El núcleo no depende de Qt; la interfaz está e
 | `equipment.py` | Tablas de filtros y cámaras, perfil del equipo (escala, FWHM esperado, ganancia) |
 | `field_check.py` · `optics_dialog.py` | Coma, curvatura, inclinación y viñeteo; pregunta «¿corrector?» |
 | `filter_names.py` · `filter_match.py` · `filter_dialog.py` | Nombre único de cada filtro, reconocimiento y diálogos |
+| `importer.py` · `import_dialog.py` | Importar desde USB del ASIAIR / Stellavita o carpetas (núcleo sin Qt y diálogo) |
 | `file_organizer.py` | `organized/`, `all/`, `rejected/`, `previews/`, movimientos y Papelera |
 | `analysis_cache.py` | JSON de sesión por carpeta (guardar, restaurar, migrar) |
 | `stack_detect.py` · `ignored_dialog.py` | Detección de apilados, masters y no-FITS, y su diálogo |
@@ -446,6 +481,7 @@ de la tabla están en la raíz. El núcleo no depende de Qt; la interfaz está e
 ```bash
 python tests/test_rejection_json.py .     # motor de rechazo con métricas reales, sin Qt ni FITS
 python tests/test_i18n.py .               # ningún texto en español sin traducir; motivos en los dos idiomas
+python tests/test_import.py .             # núcleo de importación con carpetas sintéticas ASIAIR / Stellavita, sin Qt
 ```
 
 Las demás pruebas de `tests/` usan Qt en modo offscreen (`QT_QPA_PLATFORM=offscreen`) y FITS sintéticos.

@@ -104,6 +104,8 @@ filter table (`data/filters.json`) are only in Spanish.
   of the image so that good frames are not rejected because of the corners.
 - **Manual marks ✋**: accept or reject any frame by hand; the mark is kept when you reanalyze, change the level or
   organize.
+- **Import** the night's frames from the ASIAIR / Stellavita USB drive (automatic) or any folder (manual) into a base
+  folder: one folder per target, a shared calibration library, safe copy or move and a summary before doing anything.
 - **Organization by filter**: `organized/<FILTER>/`, `all/` and `rejected/`, with unified filter names
   (Blue/B → **B**, Hydrogen-alpha/Ha → **Ha**, Sulphur II/S → **SII**…).
 - **Ignores** stacked images, calibration masters, processed intermediates and non-FITS files, so they are never moved
@@ -224,6 +226,38 @@ pyinstaller --windowed --name "Fits Organizer" --icon assets/fits_organizer.ico 
 
 The **Root Folder** is the folder of one target (for example, `M42/`). The app searches it recursively for `.fits`,
 `.fit` and `.fts` files.
+
+### 0. Import new frames (optional)
+**📥 Import** (Ctrl+I) brings the frames of a night from the ASIAIR / Stellavita USB drive, or from any folder, into your
+working **base folder**. The base folder is shared by both modes and remembered.
+
+- **Automatic**: the app lists every drive (Windows: all letters except the system drive; macOS: `/Volumes`) and
+  recognizes by content an **ASIAIR** (`ASIAIR/` with `Autorun/`, `Plan/` or `log/`) or a **Stellavita**
+  (`StellaVita/` with `sequence/` or `flatassistant/`). It shows the targets, the kind of frame (Light, Dark, Flat,
+  Bias), the number of files, size and nights, and lets you tick what to import. Live, Preview, Video, logs and
+  thumbnails are ignored. The object name comes from the folder (ASIAIR) or the sequence (Stellavita), because neither
+  writes `OBJECT` in the FITS; `IC342`, `IC_342` and `IC 342` are the same object (also `M74` = `M_74` = `M 74`).
+- **Manual**: drop folders or FITS files on the big area, or click it to choose a folder (usually the USB drive).
+  Only `.fit`/`.fits`/`.fts` are used; the kind comes from `IMAGETYP`, the object from the folder or file name.
+- **Where it goes**: `<base>/<Object>/Light/` for lights (each object folder is a Root Folder you can open), and a shared
+  calibration library: `<base>/_Calibracion/Dark|Bias/<date>_<exposure,gain,temp>/` and
+  `<base>/_Calibracion/Flat/<date>_<filter>/`. Calibration is not copied into each object and is never paired
+  automatically; the summary only warns when the imported lights have a filter without flats (suggesting the most
+  recent flat batch in the library) or when flats have a different size than the lights.
+- **Night**: `DATE-OBS` (UTC) converted to your computer's time zone; night = date of (local time − 12 h).
+- **Copy or Move**, with a *Remember my choice* checkbox (stored in the app settings, you can change it any time).
+  Move empties the USB drive: each file is copied to a `.part`, verified (size and readable header), renamed, and only
+  then deleted from the drive. Nothing is ever overwritten: same name and size is skipped (a file already in the
+  object, even if you organized it, counts), same name with another size gets a `_1` suffix. If anything fails, that
+  file stays on the drive. Only empty folders inside the imported image folders are removed; logs and other folders
+  are never touched.
+- A **summary** (targets, nights, files, size, free space, what is skipped, copy or move) is always shown before doing
+  anything, and the import is blocked if there is not enough free space. The progress shows speed and can be
+  cancelled at any time without leaving partial files. At the end you can open the object; the app analyzes only the
+  new frames and keeps the previous analysis.
+
+![Import: choose what to import](screenshots/en/import_select.png)
+![Import: summary](screenshots/en/import_summary.png)
 
 ### 1. Open the Root Folder
 It reads the headers of every frame: `FILTER`, `BAYERPAT`, `EXPTIME`, `CCD-TEMP`/`SET-TEMP` and, for the equipment,
@@ -435,6 +469,7 @@ code comments are in Spanish.
 | `equipment.py` | Filter and camera tables, equipment profile (scale, expected FWHM, gain) |
 | `field_check.py` · `optics_dialog.py` | Coma, curvature, tilt and vignetting; the "corrector?" question |
 | `filter_names.py` · `filter_match.py` · `filter_dialog.py` | Unified name of each filter, recognition and dialogs |
+| `importer.py` · `import_dialog.py` | Import from ASIAIR / Stellavita USB drives or folders (core without Qt, and dialog) |
 | `file_organizer.py` | `organized/`, `all/`, `rejected/`, `previews/`, moves and Trash |
 | `analysis_cache.py` | Per-folder session JSON (save, restore, migrate) |
 | `stack_detect.py` · `ignored_dialog.py` | Detection of stacks, masters and non-FITS files, and its dialog |
@@ -449,6 +484,7 @@ code comments are in Spanish.
 ```bash
 python tests/test_rejection_json.py .     # rejection engine with real metrics, no Qt or FITS
 python tests/test_i18n.py .               # no untranslated Spanish text; reasons in both languages
+python tests/test_import.py .             # import core with synthetic ASIAIR / Stellavita folders, no Qt
 ```
 
 The other tests in `tests/` use Qt in offscreen mode (`QT_QPA_PLATFORM=offscreen`) and synthetic FITS files.

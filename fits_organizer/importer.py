@@ -1,0 +1,1102 @@
+"""
+importer.py
+===========
+
+Importar tomas nuevas (USB del ASIAIR / Stellavita, tarjeta o cualquier carpeta) a la carpeta base de trabajo.
+
+Destino dentro de la **carpeta base**:
+
+    <base>/<Objeto>/Light/                              lights (una carpeta por objeto: es una Carpeta Raíz)
+    <base>/_Calibracion/Dark/<fecha>_<exp>_<gain>_<temp>/   biblioteca compartida de darks
+    <base>/_Calibracion/Bias/<fecha>_<exp>_<gain>_<temp>/   ... de bias
+    <base>/_Calibracion/Flat/<fecha>_<filtro>/              ... de flats
+
+La calibración no se copia dentro de cada objeto y no se empareja sola: solo se avisa si faltan flats.
+
+Reglas de seguridad (ver ai_data/CONVENTIONS.md «Importar»):
+- Solo se escribe dentro de la base; de la fuente solo se borra (modo mover) lo que ya está verificado en destino.
+- Nunca se sobrescribe: mismo nombre y tamaño → se salta; mismo nombre y otro tamaño → sufijo ``_1``, ``_2``…
+- Copia a ``nombre.part``, se verifica (tamaño y encabezado legible) y solo entonces se renombra.
+- Se rechazan los enlaces simbólicos que escapen de la carpeta de origen y los nombres con ``..``.
+
+Este módulo no depende de Qt. Las funciones largas reciben ``progress`` y ``cancelled``.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import sys
+import time
+from collections import Counter
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone, tzinfo
+from pathlib import Path
+from typing import Callable, Iterable, Optional, Sequence
+
+from .fits_processor import FITS_EXTENSIONS
+from .i18n import plural, tr
+
+KIND_LIGHT, KIND_DARK, KIND_FLAT, KIND_BIAS = "Light", "Dark", "Flat", "Bias"
+KINDS = (KIND_LIGHT, KIND_DARK, KIND_FLAT, KIND_BIAS)
+CALIB_DIR = "_Calibracion"          # biblioteca compartida dentro de la base
+LIGHT_DIR = "Light"
+PART_SUFFIX = ".part"
+NO_FILTER = "NoFilter"              # carpeta de flats sin FILTER en el encabezado
+
+SRC_ASIAIR, SRC_STELLAVITA = "asiair", "stellavita"
+
+ACTION_COPY, ACTION_MOVE = "copy", "move"
+A_COPY, A_SKIP, A_RENAME = "copy", "skip", "rename"
+
+_KIND_WORDS = {
+    "light": KIND_LIGHT, "lights": KIND_LIGHT,
+    "dark": KIND_DARK, "darks": KIND_DARK,
+    "flat": KIND_FLAT, "flats": KIND_FLAT,
+    "bias": KIND_BIAS, "biases": KIND_BIAS, "offset": KIND_BIAS, "offsets": KIND_BIAS,
+}
+# Carpetas que no se importan nunca (vistas previas, vídeo, registros, miniaturas, residuos del sistema)
+IGNORED_DIRS = {"live", "preview", "previews", "video", "videos", "log", "logs", "thin", "livestack",
+                "system volume information", "$recycle.bin", "lost+found"}
+# Nombres de carpeta que NO son un objeto
+GENERIC_DIRS = {"light", "lights", "dark", "darks", "flat", "flats", "bias", "biases", "offset", "offsets",
+                "autorun", "plan", "sequence", "flatassistant", "image", "images", "asiair", "stellavita",
+                "dcim", "data", "fits", "raw", "capture", "captures", "astro", "new", "nuevas"}
+# Carpetas del origen que nunca se borran al limpiar carpetas vacías tras mover
+PROTECTED_DIRS = set(_KIND_WORDS) | {"autorun", "plan", "sequence", "flatassistant", "asiair", "stellavita",
+                                     "image", "thin", "log", "live", "preview", "video"}
+
+ProgressCb = Callable[["ImportProgress"], None]
+CancelCb = Callable[[], bool]
+
+
+def _never() -> bool:
+    return False
+
+
+def _noop(_p) -> None:
+    pass
+
+
+# --------------------------------------------------------------------------- #
+# Encabezado FITS mínimo (rápido, sin astropy: solo los bloques de 2880 bytes del encabezado)
+# --------------------------------------------------------------------------- #
+
+def read_header(path, max_blocks: int = 64) -> Optional[dict]:
+    """Encabezado primario como dict ``{clave: valor}`` o ``None`` si el archivo no es un FITS legible."""
+    out: dict = {}
+    try:
+        with open(path, "rb") as fh:
+            first = True
+            for _ in range(max_blocks):
+                block = fh.read(2880)
+                if len(block) < 2880:
+                    return None if first else out
+                for i in range(0, 2880, 80):
+                    card = block[i:i + 80].decode("latin-1")
+                    key = card[:8].strip()
+                    if first and i == 0 and not (key == "SIMPLE" and card[10:30].strip().startswith("T")):
+                        return None
+                    if key == "END":
+                        return out
+                    if card[8:10] != "= " or not key:
+                        continue
+                    out.setdefault(key, _parse_value(card[10:]))
+                first = False
+    except OSError:
+        return None
+    return out
+
+
+def _parse_value(raw: str):
+    raw = raw.strip()
+    if raw.startswith("'"):
+        text, i = [], 1
+        while i < len(raw):
+            c = raw[i]
+            if c == "'":
+                if raw[i + 1:i + 2] == "'":
+                    text.append("'")
+                    i += 2
+                    continue
+                break
+            text.append(c)
+            i += 1
+        return "".join(text).strip()
+    val = raw.split("/")[0].strip()
+    if val in ("T", "F"):
+        return val == "T"
+    try:
+        return int(val)
+    except ValueError:
+        pass
+    try:
+        return float(val.replace("D", "E"))
+    except ValueError:
+        return val
+
+
+def _num(value) -> Optional[float]:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def kind_from_imagetyp(value) -> Optional[str]:
+    """``IMAGETYP`` («Light Frame», «DARK», «Flat Field», «Bias»…) → Light/Dark/Flat/Bias; masters → ``None``."""
+    text = str(value or "").lower()
+    if not text or "master" in text:
+        return None
+    for word, kind in (("light", KIND_LIGHT), ("dark", KIND_DARK), ("flat", KIND_FLAT),
+                       ("bias", KIND_BIAS), ("offset", KIND_BIAS)):
+        if word in text:
+            return kind
+    return None
+
+
+# --------------------------------------------------------------------------- #
+# Nombres de objeto
+# --------------------------------------------------------------------------- #
+
+_CATALOGS = {
+    "M": "M", "MESSIER": "M", "NGC": "NGC", "IC": "IC", "C": "C", "CALDWELL": "C",
+    "SH2": "Sh2-", "SH": "Sh2-", "LDN": "LDN", "LBN": "LBN", "B": "B", "BARNARD": "B",
+    "ABELL": "Abell", "ARP": "Arp", "CR": "Cr", "COLLINDER": "Cr", "MEL": "Mel", "MELOTTE": "Mel",
+    "UGC": "UGC", "PGC": "PGC", "VDB": "vdB",
+}
+_CATALOG_RE = re.compile(r"^(" + "|".join(sorted(_CATALOGS, key=len, reverse=True)) +
+                         r")[\s_\-\.]*0*(\d+)([A-Za-z]?)$", re.IGNORECASE)
+_INVALID_FS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+def safe_name(text: str) -> str:
+    """Nombre válido de carpeta/archivo (sin separadores ni ``..``); cadena vacía si no queda nada."""
+    out = _INVALID_FS.sub("_", str(text or "")).strip().strip(".").strip()
+    return "" if out in ("", ".", "..") else out[:80]
+
+
+def normalize_object(name: Optional[str]) -> Optional[str]:
+    """Nombre de objeto normalizado: ``IC342 = IC_342 = IC 342 → IC342``; ``M_74 = M 74 → M74``.
+
+    Catálogos (M, NGC, IC, C, Sh2, LDN…) + número; el resto de nombres se conserva (solo se sanea).
+    """
+    if name is None:
+        return None
+    text = str(name).strip()
+    m = _CATALOG_RE.match(text)
+    if m:
+        return _CATALOGS[m.group(1).upper()] + str(int(m.group(2))) + m.group(3).upper()
+    clean = safe_name(re.sub(r"\s+", " ", text))
+    return clean or None
+
+
+def resolve_object_dir(base: Path, obj: str) -> Path:
+    """Carpeta del objeto dentro de la base: reutiliza una existente con el mismo nombre normalizado
+    (``IC 342``, ``ic342``…) para no duplicar objetos; si no, ``<base>/<obj>``."""
+    base = Path(base)
+    try:
+        with os.scandir(base) as it:
+            for e in sorted(it, key=lambda x: x.name):
+                if e.is_dir(follow_symlinks=False) and not e.name.startswith(("_", ".")) \
+                        and normalize_object(e.name) == obj:
+                    return base / e.name
+    except OSError:
+        pass
+    return base / obj
+
+
+# --------------------------------------------------------------------------- #
+# Noche de captura
+# --------------------------------------------------------------------------- #
+
+_NAME_TIME = re.compile(r"(?<!\d)(\d{4})-?(\d{2})-?(\d{2})[T_\- ]?(\d{2}):?(\d{2}):?(\d{2})(?!\d)")
+
+
+def parse_date_obs(value) -> Optional[datetime]:
+    """``DATE-OBS`` (UTC; sin zona = UTC) → datetime con zona horaria UTC."""
+    if not value:
+        return None
+    text = str(value).strip().replace(" ", "T").rstrip("Zz")
+    for fmt in ("%Y-%m-%dT%H:%M:%S.%f", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(text, fmt).replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+    return None
+
+
+def night_of(date_obs, filename: str = "", mtime: Optional[float] = None, tz: Optional[tzinfo] = None) -> str:
+    """Noche de captura ``AAAA-MM-DD``: ``DATE-OBS`` (UTC) a la zona horaria del PC, noche = fecha(local − 12 h).
+
+    Sin ``DATE-OBS`` usa la fecha y hora del nombre (hora local); si tampoco, la fecha de modificación.
+    """
+    dt = parse_date_obs(date_obs)
+    if dt is not None:
+        local = dt.astimezone(tz)
+    else:
+        local = None
+        m = _NAME_TIME.search(filename or "")
+        if m:
+            try:
+                local = datetime(*(int(x) for x in m.groups()))
+            except ValueError:
+                local = None
+            if local is not None and not 1990 <= local.year <= 2100:
+                local = None
+        if local is None:
+            local = datetime.fromtimestamp(mtime if mtime is not None else time.time(), tz)
+    return (local - timedelta(hours=12)).date().isoformat()
+
+
+# --------------------------------------------------------------------------- #
+# Clasificación por carpetas / nombre
+# --------------------------------------------------------------------------- #
+
+_FILE_OBJ = re.compile(r"^(?:Light|Lights)_(?P<o>.+?)_(?:\d{8}_\d{6}|\d+(?:\.\d+)?s_)", re.IGNORECASE)
+_FILE_KIND = re.compile(r"^(light|dark|flat|bias|offset)s?[_\-\s]", re.IGNORECASE)
+
+
+def classify_path(dirs: Sequence[str], filename: str) -> tuple[Optional[str], Optional[str]]:
+    """(tipo, objeto) a partir de las carpetas que contienen el archivo (de la raíz del disco hacia dentro) y su nombre.
+
+    ASIAIR: ``…/Light/<Objeto>/x.fit``, ``…/{Dark,Flat,Bias}/x.fit`` (el nombre del plan no es un objeto).
+    Stellavita: ``sequence/<Objeto>/Light/x.fits``, ``sequence/{Darks,Bias}/…``, ``flatassistant/<sesión>/Flat_….fits``.
+    El tipo definitivo lo decide ``IMAGETYP`` si existe; esto es el respaldo y la fuente del objeto.
+    """
+    low = [d.lower() for d in dirs]
+    kind = obj = None
+    idx = max((i for i, d in enumerate(low) if d in _KIND_WORDS), default=None)
+    if idx is not None:
+        kind = _KIND_WORDS[low[idx]]
+        if kind == KIND_LIGHT:
+            if idx + 1 < len(dirs):                                        # ASIAIR: Light/<Objeto>/
+                obj = dirs[idx + 1]
+            elif idx >= 1 and (low[idx - 2:idx - 1] == ["sequence"]       # Stellavita: sequence/<Objeto>/Light/
+                               or not {"plan", "autorun"} & set(low)):
+                obj = dirs[idx - 1]
+            if obj is not None and obj.lower() in GENERIC_DIRS:
+                obj = None
+    else:
+        m = _FILE_KIND.match(filename)
+        if m:
+            kind = _KIND_WORDS[m.group(1).lower()]
+        elif "flatassistant" in low:
+            kind = KIND_FLAT
+    if kind == KIND_LIGHT and obj is None:
+        m = _FILE_OBJ.match(filename)
+        if m:
+            obj = m.group("o")
+    return kind, normalize_object(obj) if obj else None
+
+
+# --------------------------------------------------------------------------- #
+# Unidades y reconocimiento de ASIAIR / Stellavita
+# --------------------------------------------------------------------------- #
+
+def detect_drives() -> list[Path]:
+    """Unidades candidatas. Windows: todas las letras montadas salvo la del sistema (no se confía en «extraíble»);
+    macOS: ``/Volumes/*`` salvo el volumen de arranque; Linux: ``/media`` y ``/run/media``."""
+    found: list[Path] = []
+    if sys.platform.startswith("win"):
+        import ctypes
+        kernel = ctypes.windll.kernel32           # type: ignore[attr-defined]
+        old = kernel.SetErrorMode(0x0001)        # SEM_FAILCRITICALERRORS: sin diálogo «inserte un disco»
+        try:
+            mask = kernel.GetLogicalDrives()
+            system = os.environ.get("SystemDrive", "C:").upper().rstrip("\\/")
+            for i in range(26):
+                if not mask & (1 << i):
+                    continue
+                letter = chr(65 + i)
+                root = f"{letter}:\\"
+                if f"{letter}:" == system or kernel.GetDriveTypeW(root) in (0, 1, 5):   # sin tipo / sin raíz / CD
+                    continue
+                if os.path.isdir(root):
+                    found.append(Path(root))
+        finally:
+            kernel.SetErrorMode(old)
+    elif sys.platform == "darwin":
+        vols = Path("/Volumes")
+        if vols.is_dir():
+            for p in sorted(vols.iterdir()):
+                try:
+                    if p.is_dir() and not os.path.samefile(p, "/"):
+                        found.append(p)
+                except OSError:
+                    continue
+    else:
+        for parent in (Path("/media"), Path("/run/media"), Path("/mnt")):
+            if parent.is_dir():
+                for p in sorted(parent.iterdir()):
+                    if p.is_dir():
+                        subs = [s for s in sorted(p.iterdir()) if s.is_dir()] if parent.name == "media" and \
+                            p.parent.name in ("media",) and (p / "ASIAIR").exists() is False else []
+                        found.extend(subs or [p])
+    return found
+
+
+def drive_label(path: Path) -> str:
+    """Nombre del volumen (Windows: etiqueta; otros: nombre de la carpeta)."""
+    path = Path(path)
+    if sys.platform.startswith("win"):
+        try:
+            import ctypes
+            buf = ctypes.create_unicode_buffer(261)
+            ok = ctypes.windll.kernel32.GetVolumeInformationW(   # type: ignore[attr-defined]
+                str(path.anchor or path), buf, 261, None, None, None, None, 0)
+            if ok and buf.value:
+                return buf.value
+        except Exception:  # noqa: BLE001
+            pass
+        return ""
+    return path.name
+
+
+@dataclass
+class SourceInfo:
+    kind: str                       # SRC_ASIAIR / SRC_STELLAVITA
+    drive: Path                     # raíz de la unidad
+    root: Path                      # carpeta ASIAIR/ o StellaVita/
+    scan_dirs: list = field(default_factory=list)
+
+    @property
+    def name(self) -> str:
+        return "ASIAIR" if self.kind == SRC_ASIAIR else "Stellavita"
+
+    @property
+    def expected_creator(self) -> str:
+        return "asiair" if self.kind == SRC_ASIAIR else "stellavita"
+
+
+def _children(path: Path) -> dict[str, Path]:
+    try:
+        with os.scandir(path) as it:
+            return {e.name.lower(): Path(e.path) for e in it if e.is_dir(follow_symlinks=False)}
+    except OSError:
+        return {}
+
+
+def recognize_source(drive: Path) -> list[SourceInfo]:
+    """Reconoce por contenido: ASIAIR = ``ASIAIR/`` con alguna de Autorun/, Plan/, log/; Stellavita = ``StellaVita/``
+    con sequence/ o flatassistant/. Una unidad puede traer las dos."""
+    out: list[SourceInfo] = []
+    top = _children(Path(drive))
+    root = top.get("asiair")
+    if root is not None:
+        sub = _children(root)
+        if sub.keys() & {"autorun", "plan", "log"}:
+            out.append(SourceInfo(SRC_ASIAIR, Path(drive), root, [sub[k] for k in ("autorun", "plan") if k in sub]))
+    root = top.get("stellavita")
+    if root is not None:
+        sub = _children(root)
+        if sub.keys() & {"sequence", "flatassistant"}:
+            out.append(SourceInfo(SRC_STELLAVITA, Path(drive), root,
+                                  [sub[k] for k in ("sequence", "flatassistant") if k in sub]))
+    return out
+
+
+# --------------------------------------------------------------------------- #
+# Escaneo
+# --------------------------------------------------------------------------- #
+
+@dataclass
+class ImportItem:
+    path: Path
+    size: int
+    kind: Optional[str]
+    obj: Optional[str]              # solo lights (normalizado); None = sin objeto
+    night: str
+    filter: str = ""
+    exp: Optional[float] = None
+    gain: Optional[float] = None
+    temp: Optional[float] = None
+    naxis: Optional[tuple] = None
+    creator: str = ""
+    root: Optional[Path] = None     # raíz de escaneo: de ahí nunca se sale ni se borra
+
+    @property
+    def name(self) -> str:
+        return self.path.name
+
+
+def _fmt_num(value: Optional[float], decimals: int = 2) -> str:
+    if value is None:
+        return ""
+    text = f"{value:.{decimals}f}"
+    return (text.rstrip("0").rstrip(".") if "." in text else text) or "0"
+
+
+def calib_folder(item: ImportItem, library_filter: Optional[str] = None) -> str:
+    """Nombre de la carpeta de un lote de calibración: ``AAAA-MM-DD_300s_g100_-10C`` (dark/bias) o
+    ``AAAA-MM-DD_<filtro>`` (flat)."""
+    if item.kind == KIND_FLAT:
+        filt = safe_name(library_filter if library_filter is not None else item.filter) or NO_FILTER
+        return f"{item.night}_{filt}"
+    parts = [item.night]
+    if item.exp is not None:
+        parts.append(_fmt_num(item.exp, 3) + "s")
+    if item.gain is not None:
+        parts.append("g" + _fmt_num(item.gain, 0))
+    if item.temp is not None:
+        parts.append(f"{round(item.temp):d}C")
+    return "_".join(parts)
+
+
+def group_key(item: ImportItem) -> tuple:
+    """Clave de selección en el diálogo: (Light, objeto) o (tipo, carpeta del lote)."""
+    if item.kind == KIND_LIGHT:
+        return (KIND_LIGHT, item.obj)
+    return (item.kind, calib_folder(item))
+
+
+@dataclass
+class ScanResult:
+    items: list = field(default_factory=list)
+    unreadable: list = field(default_factory=list)     # (ruta, motivo) sin encabezado FITS legible
+    unclassified: list = field(default_factory=list)    # rutas sin tipo (ni carpeta, ni nombre, ni IMAGETYP)
+    unsafe: list = field(default_factory=list)          # rutas rechazadas (enlace simbólico que escapa, '..')
+    creators: Counter = field(default_factory=Counter)
+
+    def extend(self, other: "ScanResult") -> None:
+        self.items += other.items
+        self.unreadable += other.unreadable
+        self.unclassified += other.unclassified
+        self.unsafe += other.unsafe
+        self.creators.update(other.creators)
+
+
+def _inside(child: Path, parent: Path) -> bool:
+    try:
+        child, parent = Path(os.path.realpath(child)), Path(os.path.realpath(parent))
+        return child == parent or parent in child.parents
+    except OSError:
+        return False
+
+
+def is_fits_name(name: str) -> bool:
+    return Path(name).suffix.lower() in FITS_EXTENSIONS and not name.startswith("._")
+
+
+def list_fits(root: Path, unsafe: Optional[list] = None) -> list[Path]:
+    """FITS bajo ``root`` sin seguir enlaces ni entrar en carpetas ignoradas/ocultas; los enlaces que escapan se anotan."""
+    root = Path(root)
+    found: list[Path] = []
+    if root.is_file():
+        return [root] if is_fits_name(root.name) else []
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        keep = []
+        for d in sorted(dirnames):
+            full = Path(dirpath) / d
+            if d.startswith(".") or d.lower() in IGNORED_DIRS:
+                continue
+            if full.is_symlink():
+                if unsafe is not None and not _inside(full, root):
+                    unsafe.append(full)
+                continue
+            keep.append(d)
+        dirnames[:] = keep
+        for n in sorted(filenames):
+            if not is_fits_name(n):
+                continue
+            full = Path(dirpath) / n
+            if full.is_symlink():
+                if unsafe is not None and not _inside(full, root):
+                    unsafe.append(full)
+                continue
+            found.append(full)
+    return found
+
+
+def scan_paths(paths: Iterable, *, tz: Optional[tzinfo] = None, progress: Callable = None,
+               cancelled: CancelCb = _never) -> ScanResult:
+    """Lee los encabezados de todos los FITS bajo ``paths`` (carpetas y/o archivos) y los clasifica."""
+    result = ScanResult()
+    files: list[tuple[Path, Path]] = []
+    for p in paths:
+        if ".." in Path(str(p)).parts:
+            result.unsafe.append(Path(p))
+            continue
+        p = Path(os.path.abspath(p))
+        root = p if p.is_dir() else p.parent
+        files += [(f, root) for f in list_fits(p, result.unsafe)]
+    total = len(files)
+    for n, (f, root) in enumerate(files, 1):
+        if cancelled():
+            break
+        if progress and (n % 20 == 0 or n == total):
+            progress(n, total, f.name)
+        try:
+            size = f.stat().st_size
+        except OSError as exc:
+            result.unreadable.append((f, str(exc)))
+            continue
+        hdr = read_header(f)
+        if hdr is None:
+            result.unreadable.append((f, "header"))
+            continue
+        ctx = [d for d in Path(os.path.abspath(f.parent)).parts[1:]]
+        path_kind, obj = classify_path(ctx, f.name)
+        kind = kind_from_imagetyp(hdr.get("IMAGETYP") or hdr.get("FRAME")) or path_kind
+        if kind is None:
+            result.unclassified.append(f)
+            continue
+        if kind == KIND_LIGHT and obj is None:
+            obj = normalize_object(hdr.get("OBJECT"))
+        naxis = (int(hdr["NAXIS1"]), int(hdr["NAXIS2"])) if isinstance(hdr.get("NAXIS1"), int) \
+            and isinstance(hdr.get("NAXIS2"), int) else None
+        creator = str(hdr.get("CREATOR") or "").strip()
+        if creator:
+            result.creators[creator] += 1
+        result.items.append(ImportItem(
+            path=f, size=size, kind=kind, obj=obj if kind == KIND_LIGHT else None,
+            night=night_of(hdr.get("DATE-OBS"), f.name, f.stat().st_mtime, tz),
+            filter=str(hdr.get("FILTER") or "").strip(),
+            exp=_num(hdr.get("EXPTIME", hdr.get("EXPOSURE"))), gain=_num(hdr.get("GAIN")),
+            temp=_num(hdr.get("CCD-TEMP")), naxis=naxis, creator=creator, root=root))
+    return result
+
+
+def scan_source(src: SourceInfo, *, tz: Optional[tzinfo] = None, progress: Callable = None,
+                cancelled: CancelCb = _never) -> ScanResult:
+    return scan_paths(src.scan_dirs, tz=tz, progress=progress, cancelled=cancelled)
+
+
+def creator_mismatch(src: SourceInfo, creators: Counter) -> Optional[str]:
+    """Texto del CREATOR encontrado si no coincide con el fabricante esperado (solo aviso); ``None`` si todo cuadra."""
+    if not creators:
+        return None
+    if any(src.expected_creator in c.lower() for c in creators):
+        return None
+    return ", ".join(sorted(creators))
+
+
+# --------------------------------------------------------------------------- #
+# Agrupación para mostrar y seleccionar
+# --------------------------------------------------------------------------- #
+
+@dataclass
+class Group:
+    key: tuple
+    kind: str
+    title: Optional[str]            # objeto o carpeta del lote
+    files: int = 0
+    bytes: int = 0
+    nights: list = field(default_factory=list)
+    filters: Counter = field(default_factory=Counter)
+    naxis: set = field(default_factory=set)
+
+    @property
+    def selectable(self) -> bool:
+        return not (self.kind == KIND_LIGHT and self.title is None)
+
+
+def summarize(items: Iterable[ImportItem]) -> list[Group]:
+    groups: dict[tuple, Group] = {}
+    for it in items:
+        key = group_key(it)
+        g = groups.get(key)
+        if g is None:
+            g = groups[key] = Group(key, it.kind, key[1])
+        g.files += 1
+        g.bytes += it.size
+        if it.night not in g.nights:
+            g.nights.append(it.night)
+        g.filters[it.filter or NO_FILTER] += 1
+        if it.naxis:
+            g.naxis.add(it.naxis)
+    for g in groups.values():
+        g.nights.sort()
+    order = {k: i for i, k in enumerate(KINDS)}
+    return sorted(groups.values(), key=lambda g: (order[g.kind], str(g.title or "~").lower()))
+
+
+def human_size(n: float) -> str:
+    for unit in ("B", "KB", "MB", "GB"):
+        if abs(n) < 1024 or unit == "GB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+    return f"{n:.1f} TB"
+
+
+# --------------------------------------------------------------------------- #
+# Plan (qué se hará, antes de hacerlo)
+# --------------------------------------------------------------------------- #
+
+@dataclass
+class PlanEntry:
+    item: ImportItem
+    dest: Path
+    action: str                     # A_COPY / A_SKIP / A_RENAME
+    existing: bool = False          # SKIP: el destino ya existe (si no, es un duplicado dentro de la propia fuente)
+
+
+@dataclass
+class PlanWarning:
+    code: str
+    params: dict = field(default_factory=dict)
+
+    def text(self) -> str:
+        p = self.params
+        if self.code == "missing_flats":
+            if p.get("suggest"):
+                return tr("Faltan flats para el filtro {f}. Lote más reciente de la biblioteca: {s}.",
+                          "No flats for filter {f}. Most recent batch in the library: {s}.", f=p["filter"], s=p["suggest"])
+            return tr("Faltan flats para el filtro {f} y la biblioteca no tiene ninguno.",
+                      "No flats for filter {f} and the library has none.", f=p["filter"])
+        if self.code == "naxis":
+            return tr("Los {k} «{g}» miden {a} px y las lights {b} px: no son del mismo sensor o modo.",
+                      "The {k} “{g}” are {a} px and the lights {b} px: not the same sensor or mode.",
+                      k=p["kind"], g=p["group"], a=p["a"], b=p["b"])
+        if self.code == "renamed":
+            return plural(p["n"], "{n} archivo tiene el mismo nombre que uno existente pero otro tamaño: se copia con sufijo (_1, _2…).",
+                          "{n} archivos tienen el mismo nombre que uno existente pero otro tamaño: se copian con sufijo (_1, _2…).",
+                          "{n} file has the same name as an existing one but a different size: copied with a suffix (_1, _2…).",
+                          "{n} files have the same name as existing ones but a different size: copied with a suffix (_1, _2…).")
+        if self.code == "creator":
+            return tr("El encabezado dice CREATOR = {c}, que no coincide con {s}.",
+                      "The header says CREATOR = {c}, which does not match {s}.", c=p["creator"], s=p["source"])
+        if self.code == "unreadable":
+            return plural(p["n"], "{n} archivo sin encabezado FITS legible: se omite.",
+                          "{n} archivos sin encabezado FITS legible: se omiten.",
+                          "{n} file without a readable FITS header: skipped.",
+                          "{n} files without a readable FITS header: skipped.")
+        if self.code == "unclassified":
+            return plural(p["n"], "{n} archivo sin tipo (ni carpeta, ni nombre, ni IMAGETYP): se omite.",
+                          "{n} archivos sin tipo (ni carpeta, ni nombre, ni IMAGETYP): se omiten.",
+                          "{n} file of unknown type (no folder, name or IMAGETYP): skipped.",
+                          "{n} files of unknown type (no folder, name or IMAGETYP): skipped.")
+        if self.code == "unsafe":
+            return plural(p["n"], "{n} ruta rechazada por seguridad (enlace simbólico fuera del origen o '..').",
+                          "{n} rutas rechazadas por seguridad (enlace simbólico fuera del origen o '..').",
+                          "{n} path rejected for safety (symbolic link outside the source or '..').",
+                          "{n} paths rejected for safety (symbolic links outside the source or '..').")
+        if self.code == "no_object":
+            return plural(p["n"], "{n} light sin nombre de objeto: no se importa (renombra su carpeta o archivo).",
+                          "{n} lights sin nombre de objeto: no se importan (renombra su carpeta o archivo).",
+                          "{n} light without an object name: not imported (rename its folder or file).",
+                          "{n} lights without an object name: not imported (rename their folder or file).")
+        return self.code
+
+
+@dataclass
+class ImportPlan:
+    base: Path
+    move: bool
+    entries: list = field(default_factory=list)
+    warnings: list = field(default_factory=list)
+    blockers: list = field(default_factory=list)      # textos: impiden ejecutar
+    free_bytes: int = 0
+    objects: dict = field(default_factory=dict)       # objeto → Dir de la carpeta de lights
+    no_object: int = 0
+
+    @property
+    def to_write(self) -> list:
+        return [e for e in self.entries if e.action != A_SKIP]
+
+    @property
+    def skipped(self) -> list:
+        return [e for e in self.entries if e.action == A_SKIP]
+
+    @property
+    def renamed(self) -> list:
+        return [e for e in self.entries if e.action == A_RENAME]
+
+    @property
+    def bytes_to_write(self) -> int:
+        return sum(e.item.size for e in self.to_write)
+
+    @property
+    def bytes_skipped(self) -> int:
+        return sum(e.item.size for e in self.skipped)
+
+    @property
+    def ok(self) -> bool:
+        return not self.blockers and bool(self.entries)
+
+    def rows(self) -> list[Group]:
+        """Resumen por objeto / lote de calibración de lo que se importará (copiar + saltar)."""
+        return summarize(e.item for e in self.entries)
+
+    def nights(self) -> list[str]:
+        return sorted({e.item.night for e in self.entries})
+
+
+def free_space(path: Path) -> int:
+    p = Path(path)
+    while not p.exists() and p != p.parent:
+        p = p.parent
+    try:
+        return shutil.disk_usage(p).free
+    except OSError:
+        return 0
+
+
+def _names_index(folder: Path) -> dict[str, list]:
+    """nombre en minúsculas → [(ruta, tamaño)] de todos los archivos bajo ``folder`` (sin seguir enlaces)."""
+    idx: dict[str, list] = {}
+    for dirpath, dirnames, filenames in os.walk(folder, followlinks=False):
+        dirnames[:] = [d for d in dirnames if not os.path.islink(os.path.join(dirpath, d))]
+        for n in filenames:
+            if n.endswith(PART_SUFFIX):
+                continue
+            full = Path(dirpath) / n
+            try:
+                idx.setdefault(n.lower(), []).append((full, full.stat().st_size))
+            except OSError:
+                continue
+    return idx
+
+
+def library_flats(base: Path) -> dict[str, list]:
+    """Biblioteca de flats: clave de filtro (canónica, minúsculas) → carpetas de lote ``AAAA-MM-DD_<filtro>`` (ordenadas)."""
+    out: dict[str, list] = {}
+    folder = Path(base) / CALIB_DIR / KIND_FLAT
+    try:
+        names = sorted(e.name for e in os.scandir(folder) if e.is_dir(follow_symlinks=False))
+    except OSError:
+        return out
+    for n in names:
+        m = re.match(r"^\d{4}-\d{2}-\d{2}_(.+)$", n)
+        if m:
+            out.setdefault(_filter_key(m.group(1)), []).append(n)
+    return out
+
+
+def _filter_key(raw: str) -> str:
+    try:
+        from .filter_names import canonical_filter_name
+        return canonical_filter_name(raw or None).lower()
+    except Exception:  # noqa: BLE001
+        return (raw or NO_FILTER).strip().lower()
+
+
+def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Optional[ScanResult] = None,
+               source: Optional[SourceInfo] = None) -> ImportPlan:
+    """Plan de importación de ``items`` (ya filtrados por el usuario) a ``base``. No escribe nada."""
+    base = Path(base)
+    plan = ImportPlan(base=base, move=move)
+    items = list(items)
+    if not base.is_dir():
+        plan.blockers.append(tr("La carpeta base no existe.", "The base folder does not exist."))
+        return plan
+    if not os.access(base, os.W_OK):
+        plan.blockers.append(tr("No se puede escribir en la carpeta base.", "The base folder is not writable."))
+        return plan
+    plan.free_bytes = free_space(base)
+
+    indexes: dict[Path, dict] = {}
+    planned: dict[str, int] = {}              # destino (minúsculas) → tamaño, para duplicados dentro de la fuente
+    base_real = Path(os.path.realpath(base))
+    inside = 0
+    for it in items:
+        if it.kind == KIND_LIGHT and not it.obj:
+            plan.no_object += 1
+            continue
+        if _inside(it.path, base_real):
+            inside += 1
+            continue
+        if it.kind == KIND_LIGHT:
+            objdir = resolve_object_dir(base, it.obj)
+            dest_dir = objdir / LIGHT_DIR
+            plan.objects.setdefault(it.obj, objdir)
+            index_root = objdir
+        else:
+            dest_dir = base / CALIB_DIR / it.kind / calib_folder(it)
+            index_root = dest_dir
+        if index_root not in indexes:
+            indexes[index_root] = _names_index(index_root) if index_root.is_dir() else {}
+        entry = _decide(it, dest_dir, indexes[index_root], planned)
+        plan.entries.append(entry)
+    if inside:
+        plan.blockers.append(plural(
+            inside, "{n} archivo del origen ya está dentro de la carpeta base: elige otra base u otro origen.",
+            "{n} archivos del origen ya están dentro de la carpeta base: elige otra base u otro origen.",
+            "{n} source file is already inside the base folder: pick another base or source.",
+            "{n} source files are already inside the base folder: pick another base or source."))
+    if plan.bytes_to_write > plan.free_bytes:
+        plan.blockers.append(tr("No hay espacio suficiente en el destino: se necesitan {need} y quedan {free}.",
+                                "Not enough free space at the destination: {need} needed, {free} free.",
+                                need=human_size(plan.bytes_to_write), free=human_size(plan.free_bytes)))
+    if plan.renamed:
+        plan.warnings.append(PlanWarning("renamed", {"n": len(plan.renamed)}))
+    if plan.no_object:
+        plan.warnings.append(PlanWarning("no_object", {"n": plan.no_object}))
+    if scan is not None:
+        for code, lst in (("unreadable", scan.unreadable), ("unclassified", scan.unclassified), ("unsafe", scan.unsafe)):
+            if lst:
+                plan.warnings.append(PlanWarning(code, {"n": len(lst)}))
+        if source is not None:
+            bad = creator_mismatch(source, scan.creators)
+            if bad:
+                plan.warnings.append(PlanWarning("creator", {"creator": bad, "source": source.name}))
+    plan.warnings += calibration_warnings([e.item for e in plan.entries], base)
+    return plan
+
+
+def _decide(it: ImportItem, dest_dir: Path, index: dict, planned: dict) -> PlanEntry:
+    name = it.name
+    stem, suffix = Path(name).stem, Path(name).suffix
+    k = 0
+    while True:
+        cand = name if k == 0 else f"{stem}_{k}{suffix}"
+        key = str(dest_dir / cand).lower()
+        existing = index.get(cand.lower(), [])
+        for path, size in existing:
+            if size == it.size:
+                return PlanEntry(it, path, A_SKIP, existing=True)
+        if key in planned:
+            if planned[key] == it.size:
+                return PlanEntry(it, dest_dir / cand, A_SKIP, existing=False)
+        elif not existing:
+            planned[key] = it.size
+            return PlanEntry(it, dest_dir / cand, A_COPY if k == 0 else A_RENAME)
+        k += 1
+
+
+def calibration_warnings(items: list, base: Path) -> list[PlanWarning]:
+    """Avisos (no bloquean): faltan flats de algún filtro de las lights, y medidas distintas entre lights y calibración."""
+    out: list[PlanWarning] = []
+    lights = [i for i in items if i.kind == KIND_LIGHT]
+    if not lights:
+        return out
+    flat_filters = {_filter_key(i.filter) for i in items if i.kind == KIND_FLAT}
+    lib = library_flats(base)
+    for filt in sorted({i.filter for i in lights}, key=str.lower):
+        key = _filter_key(filt)
+        if key in flat_filters:
+            continue
+        batches = lib.get(key, [])
+        out.append(PlanWarning("missing_flats", {
+            "filter": filt or NO_FILTER, "suggest": max(batches) if batches else None}))
+    light_sizes = {i.naxis for i in lights if i.naxis}
+    if light_sizes:
+        seen = set()
+        for it in items:
+            if it.kind == KIND_LIGHT or not it.naxis or it.naxis in light_sizes:
+                continue
+            g = group_key(it)
+            if g in seen:
+                continue
+            seen.add(g)
+            out.append(PlanWarning("naxis", {
+                "kind": it.kind, "group": g[1], "a": "×".join(map(str, it.naxis)),
+                "b": " / ".join("×".join(map(str, s)) for s in sorted(light_sizes))}))
+    return out
+
+
+# --------------------------------------------------------------------------- #
+# Ejecución
+# --------------------------------------------------------------------------- #
+
+@dataclass
+class ImportProgress:
+    done_files: int = 0
+    total_files: int = 0
+    done_bytes: int = 0
+    total_bytes: int = 0
+    current: str = ""
+    elapsed: float = 0.0
+
+    @property
+    def speed(self) -> float:
+        return self.done_bytes / self.elapsed if self.elapsed > 0 else 0.0
+
+    @property
+    def eta(self) -> Optional[float]:
+        s = self.speed
+        return (self.total_bytes - self.done_bytes) / s if s > 0 else None
+
+
+@dataclass
+class ImportReport:
+    copied: int = 0
+    renamed: int = 0
+    skipped: int = 0
+    bytes_copied: int = 0
+    deleted: int = 0                    # borrados del origen (mover)
+    kept: int = 0                       # se quedan en el origen (mover) porque no se pudo verificar / borrar
+    dirs_removed: int = 0
+    errors: list = field(default_factory=list)     # (ruta, texto)
+    cancelled: bool = False
+    elapsed: float = 0.0
+    objects: dict = field(default_factory=dict)    # objeto → carpeta del objeto (solo con archivos nuevos)
+    new_paths: list = field(default_factory=list)
+
+    def lines(self) -> list[str]:
+        out = [plural(self.copied, "{n} archivo copiado", "{n} archivos copiados",
+                      "{n} file copied", "{n} files copied") + f" ({human_size(self.bytes_copied)})"]
+        if self.renamed:
+            out.append(plural(self.renamed, "{n} con sufijo por nombre repetido", "{n} con sufijo por nombre repetido",
+                              "{n} renamed with a suffix (same name)", "{n} renamed with a suffix (same name)"))
+        if self.skipped:
+            out.append(plural(self.skipped, "{n} saltado (ya estaba en destino, mismo nombre y tamaño)",
+                              "{n} saltados (ya estaban en destino, mismo nombre y tamaño)",
+                              "{n} skipped (already at the destination, same name and size)",
+                              "{n} skipped (already at the destination, same name and size)"))
+        if self.deleted:
+            out.append(plural(self.deleted, "{n} borrado del origen tras verificarlo",
+                              "{n} borrados del origen tras verificarlos",
+                              "{n} deleted from the source after verification",
+                              "{n} deleted from the source after verification"))
+        if self.kept:
+            out.append(plural(self.kept, "{n} se queda en el origen", "{n} se quedan en el origen",
+                              "{n} left on the source", "{n} left on the source"))
+        if self.dirs_removed:
+            out.append(plural(self.dirs_removed, "{n} carpeta vacía del origen eliminada",
+                              "{n} carpetas vacías del origen eliminadas",
+                              "{n} empty source folder removed", "{n} empty source folders removed"))
+        if self.errors:
+            out.append(plural(len(self.errors), "{n} error", "{n} errores", "{n} error", "{n} errors"))
+        if self.cancelled:
+            out.append(tr("Importación cancelada: lo ya copiado queda completo y verificado.",
+                          "Import cancelled: what was already copied is complete and verified."))
+        return out
+
+
+class _Cancel(Exception):
+    pass
+
+
+def _copy_verified(src: Path, dest: Path, size: int, cancelled: CancelCb, on_bytes: Callable[[int], None]) -> Path:
+    """Copia ``src`` a ``dest.part``, verifica y renombra. Devuelve el destino final (puede cambiar si apareció
+    otro archivo con el mismo nombre mientras tanto). No sobrescribe nunca."""
+    part = dest.with_name(dest.name + PART_SUFFIX)
+    copied = 0
+    try:
+        with open(src, "rb") as fi, open(part, "wb") as fo:
+            while True:
+                chunk = fi.read(4 * 1024 * 1024)
+                if not chunk:
+                    break
+                if cancelled():
+                    raise _Cancel()
+                fo.write(chunk)
+                copied += len(chunk)
+                on_bytes(len(chunk))
+            fo.flush()
+            os.fsync(fo.fileno())
+        if copied != size or part.stat().st_size != size:
+            raise OSError(tr("el tamaño copiado ({a}) no coincide con el del origen ({b})",
+                             "copied size ({a}) does not match the source ({b})", a=copied, b=size))
+        if read_header(part) is None:
+            raise OSError(tr("el encabezado FITS de la copia no se puede leer", "the copy's FITS header cannot be read"))
+        final = dest
+        k = 0
+        while final.exists():
+            if final.stat().st_size == size:          # apareció una copia idéntica: se descarta la nuestra
+                os.remove(part)
+                return final
+            k += 1
+            final = dest.with_name(f"{dest.stem}_{k}{dest.suffix}")
+        os.replace(part, final)
+        return final
+    except BaseException:
+        try:
+            if part.exists():
+                os.remove(part)
+        except OSError:
+            pass
+        raise
+
+
+def _clean_empty_dirs(dirs: set, scan_roots: set) -> int:
+    removed = 0
+    for start in sorted(dirs, key=lambda p: -len(p.parts)):
+        p = start
+        while True:
+            if p in scan_roots or p.name.lower() in PROTECTED_DIRS or p == p.parent:
+                break
+            try:
+                os.rmdir(p)           # solo si está vacía
+            except OSError:
+                break
+            removed += 1
+            p = p.parent
+    return removed
+
+
+def execute_plan(plan: ImportPlan, progress: ProgressCb = _noop, cancelled: CancelCb = _never) -> ImportReport:
+    """Ejecuta el plan. Escribe solo bajo ``plan.base``; en modo mover borra del origen solo lo verificado."""
+    rep = ImportReport()
+    if not plan.ok:
+        rep.errors.append((str(plan.base), "; ".join(plan.blockers) or "plan"))
+        return rep
+    base_real = Path(os.path.realpath(plan.base))
+    t0 = time.monotonic()
+    prog = ImportProgress(total_files=len(plan.entries), total_bytes=plan.bytes_to_write)
+    deleted_dirs: set[Path] = set()
+    roots: set[Path] = set()
+
+    def tick(current: str = "") -> None:
+        prog.elapsed = time.monotonic() - t0
+        if current:
+            prog.current = current
+        progress(prog)
+
+    def on_bytes(n: int) -> None:
+        prog.done_bytes += n
+        if time.monotonic() - t0 - prog.elapsed > 0.2:
+            tick()
+
+    try:
+        for entry in plan.entries:
+            if cancelled():
+                raise _Cancel()
+            it = entry.item
+            src = it.path
+            if it.root is not None:
+                roots.add(Path(os.path.abspath(it.root)))
+            tick(it.name)
+            try:
+                verified = False
+                if entry.action == A_SKIP:
+                    # Verificado idéntico en destino: existe y tiene el mismo tamaño que el origen actual
+                    verified = entry.dest.is_file() and entry.dest.stat().st_size == src.stat().st_size == it.size
+                    rep.skipped += 1
+                else:
+                    if not _inside(entry.dest.parent, base_real) or ".." in entry.dest.parts:
+                        raise OSError(tr("destino fuera de la carpeta base", "destination outside the base folder"))
+                    entry.dest.parent.mkdir(parents=True, exist_ok=True)
+                    if not _inside(entry.dest.parent, base_real):
+                        raise OSError(tr("destino fuera de la carpeta base", "destination outside the base folder"))
+                    if src.stat().st_size != it.size:
+                        raise OSError(tr("el archivo de origen cambió desde el escaneo", "the source file changed since the scan"))
+                    final = _copy_verified(src, entry.dest, it.size, cancelled, on_bytes)
+                    verified = True
+                    rep.copied += 1
+                    rep.bytes_copied += it.size
+                    rep.new_paths.append(final)
+                    if entry.action == A_RENAME or final != entry.dest:
+                        rep.renamed += 1
+                    if it.kind == KIND_LIGHT and it.obj:
+                        rep.objects[it.obj] = plan.objects.get(it.obj, plan.base / it.obj)
+                if plan.move:
+                    if verified:
+                        try:
+                            os.remove(src)
+                            rep.deleted += 1
+                            deleted_dirs.add(src.parent)
+                        except OSError as exc:
+                            rep.kept += 1
+                            rep.errors.append((str(src), tr("no se pudo borrar del origen: {e}",
+                                                            "could not delete from the source: {e}", e=exc)))
+                    else:
+                        rep.kept += 1
+            except _Cancel:
+                raise
+            except OSError as exc:
+                rep.errors.append((str(src), str(exc)))
+                if plan.move:
+                    rep.kept += 1
+            prog.done_files += 1
+            tick()
+    except _Cancel:
+        rep.cancelled = True
+    if plan.move and deleted_dirs:
+        rep.dirs_removed = _clean_empty_dirs(deleted_dirs, roots)
+    rep.elapsed = time.monotonic() - t0
+    prog.elapsed = rep.elapsed
+    progress(prog)
+    return rep

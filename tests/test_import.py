@@ -1,0 +1,253 @@
+"""Pruebas del núcleo de importación (importer.py) con carpetas sintéticas que imitan ASIAIR y Stellavita.
+
+Sin Qt. Todo se crea en una carpeta temporal (nunca se toca ninguna unidad ni toma real).
+Uso: python tests/test_import.py <carpeta_app>
+"""
+import os
+import sys
+import tempfile
+from datetime import timedelta, timezone
+from pathlib import Path
+
+APP = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
+sys.path.insert(0, str(APP))
+sys.path.insert(0, str(APP / "tests"))
+from make_fits import make_fits                      # noqa: E402
+from fits_organizer import importer as im            # noqa: E402
+
+TZ = timezone(timedelta(hours=-6))
+fails = []
+
+
+def check(cond, msg):
+    print(("ok   " if cond else "FAIL ") + msg)
+    if not cond:
+        fails.append(msg)
+
+
+tmp = Path(tempfile.mkdtemp(prefix="imp_test_"))
+usb_s, usb_a, base = tmp / "F", tmp / "E", tmp / "base"
+for d in (usb_s, usb_a, base):
+    d.mkdir()
+
+# ---- Stellavita: sequence/<Obj>/Light, flatassistant/<sesión>/Flat_*, Darks, thin/ ignorado
+S = usb_s / "StellaVita"
+for i in range(3):
+    make_fits(S / "sequence" / "C_60" / "Light" / f"Light_C_60_20261209_05{i}512_#0001_000{i}_LPRO_300.0s_Gain100.fits",
+              date_obs=f"2026-12-09T11:1{i}:11")
+make_fits(S / "sequence" / "M_74" / "Light" / "Light_M_74_20261208_230000_#0001_0001_LPRO_300.0s.fits",
+          date_obs="2026-12-09T05:00:00")                     # 23:00 local del 8 → noche 8-dic
+for i in range(2):
+    make_fits(S / "flatassistant" / "TwilightFlats_20261102_083232" / f"Flat_x_{i}.fits", imagetyp="Flat",
+              date_obs="2026-11-02T14:09:37", exp=0.27, filt="ANTRGB", naxis=(2064, 1386))
+make_fits(S / "sequence" / "Darks" / "Dark_300s_0001.fits", imagetyp="Dark", filt=None)
+make_fits(S / "thin" / "sequence" / "x" / "Light" / "thumb.fits")
+(S / "thin" / "a.jpg").parent.mkdir(parents=True, exist_ok=True)
+(S / "sequence" / "C_60" / "Light" / "notes.txt").write_text("x")
+
+# ---- ASIAIR: Autorun/Light/<Obj>, Plan/<plan>/Light/<Obj>, Autorun/Dark, log, Preview
+A = usb_a / "ASIAIR"
+for i in range(2):
+    make_fits(A / "Autorun" / "Light" / "IC 342" / f"Light_IC342_300.0s_Bin1_gain100_20261207-2200{i}0_-10.0C_000{i}.fit",
+              filt="Ha", creator="ZWO ASIAIR", date_obs=f"2026-12-08T04:0{i}:00")
+make_fits(A / "Plan" / "MiPlan" / "Light" / "NGC 7000" / "Light_NGC7000_300.0s_x.fit", filt="Ha", creator="ZWO ASIAIR")
+make_fits(A / "Autorun" / "Dark" / "Dark_300.0s_Bin1_gain100_-10.0C_0001.fit", imagetyp="Dark", filt=None,
+          creator="ZWO ASIAIR")
+(A / "log").mkdir()
+(A / "log" / "Autorun_Log.txt").write_text("log")
+make_fits(A / "Preview" / "p.fit")
+make_fits(A / "Live" / "l.fit")
+
+# --- Normalización de nombres
+n = im.normalize_object
+check(n("IC342") == n("IC_342") == n("IC 342") == "IC342", "IC342 = IC_342 = IC 342")
+check(n("M_74") == n("M 74") == n("m74") == "M74", "M_74 = M 74 = m74")
+check(n("Sh2_101") == "Sh2-101" and n("NGC 7000") == "NGC7000" and n("C_60") == "C60", "otros catálogos")
+check(n("Nebulosa Norteamérica") == "Nebulosa Norteamérica", "nombre libre se conserva")
+check(n("a/b..") == "a_b", "saneo de separadores")
+
+# --- Nombres de lotes de calibración
+_it = im.ImportItem(Path("x.fits"), 1, "Dark", None, "2026-12-01", exp=300.0, gain=100, temp=-9.6)
+check(im.calib_folder(_it) == "2026-12-01_300s_g100_-10C", f"carpeta de darks {im.calib_folder(_it)}")
+
+# --- Noche
+check(im.night_of("2026-12-09T11:10:11", "", None, TZ) == "2026-12-08", "noche: 05:10 local → noche del 8")
+check(im.night_of("2026-12-09T05:00:00", "", None, TZ) == "2026-12-08", "noche: 23:00 local del 8")
+check(im.night_of("2026-12-09T23:30:00", "", None, TZ) == "2026-12-09", "noche: 17:30 local del 9")
+check(im.night_of(None, "Light_x_20261209_051512_.fits", None, TZ) == "2026-12-08", "noche por nombre")
+
+# --- Reconocimiento
+src_s = im.recognize_source(usb_s)
+src_a = im.recognize_source(usb_a)
+check(len(src_s) == 1 and src_s[0].kind == im.SRC_STELLAVITA, "reconoce Stellavita")
+check(len(src_a) == 1 and src_a[0].kind == im.SRC_ASIAIR, "reconoce ASIAIR")
+check(im.recognize_source(tmp / "base") == [], "carpeta cualquiera no se reconoce")
+
+# --- Escaneo
+rs = im.scan_source(src_s[0], tz=TZ)
+objs = {(i.kind, i.obj) for i in rs.items}
+check(("Light", "C60") in objs and ("Light", "M74") in objs, f"Stellavita: objetos {sorted(objs, key=str)}")
+check(sum(1 for i in rs.items if i.kind == "Flat") == 2, "Stellavita: 2 flats")
+check(sum(1 for i in rs.items if i.kind == "Dark") == 1, "Stellavita: carpeta Darks no es objeto")
+check(not any("thumb" in i.name for i in rs.items), "Stellavita: thin/ ignorado")
+check(all(i.obj != "Darks" for i in rs.items), "Darks no es un objeto")
+m74 = [i for i in rs.items if i.obj == "M74"][0]
+check(m74.night == "2026-12-08" or m74.night == "2026-12-08", "noche de la toma de M74")
+ra = im.scan_source(src_a[0], tz=TZ)
+objs_a = {(i.kind, i.obj) for i in ra.items}
+check(("Light", "IC342") in objs_a and ("Light", "NGC7000") in objs_a, f"ASIAIR objetos {sorted(objs_a, key=str)}")
+check(all(i.obj != "MiPlan" for i in ra.items), "el plan no es objeto")
+check(not any(i.name in ("p.fit", "l.fit") for i in ra.items), "Preview/Live ignorados")
+check(any(i.kind == "Dark" for i in ra.items), "ASIAIR: darks en Autorun/Dark")
+check(im.creator_mismatch(src_a[0], ra.creators) is None, "CREATOR ASIAIR coincide")
+check(im.creator_mismatch(src_a[0], rs.creators) is not None, "CREATOR distinto → aviso")
+
+# --- Plan y ejecución (copiar)
+all_items = rs.items + ra.items
+plan = im.build_plan(all_items, base, move=False, scan=rs)
+check(plan.ok, f"plan válido {plan.blockers}")
+check(len(plan.to_write) == len(all_items), "todo por copiar la primera vez")
+codes = {w.code for w in plan.warnings}
+check("missing_flats" in codes, "avisa flats que faltan (Ha / LPRO)")
+check("naxis" in codes, "avisa NAXIS distintos (flats 2064x1386 vs lights 64x48)")
+check(all(str(e.dest).startswith(str(base)) for e in plan.entries), "todos los destinos dentro de la base")
+before = {p: p.stat().st_size for p in tmp.rglob("*") if p.is_file() and base not in p.parents}
+rep = im.execute_plan(plan)
+check(rep.copied == len(all_items) and not rep.errors, f"copiados {rep.copied}, errores {rep.errors}")
+check((base / "C60" / "Light").is_dir() and (base / "IC342" / "Light").is_dir(), "<base>/<Objeto>/Light")
+check(any((base / "_Calibracion" / "Dark").iterdir()), "biblioteca _Calibracion/Dark")
+check(any(p.name.endswith("_ANTRGB") for p in (base / "_Calibracion" / "Flat").iterdir()), "flats por filtro")
+check(not list(base.rglob("*.part")), "sin .part huérfanos")
+after = {p: p.stat().st_size for p in tmp.rglob("*") if p.is_file() and base not in p.parents}
+check(before == after, "copiar no toca el origen")
+
+# --- Repetir: se salta todo, sin sobrescribir
+plan2 = im.build_plan(all_items, base, move=False)
+check(len(plan2.skipped) == len(all_items) and not plan2.to_write, "segunda vez: todo repetido se salta")
+# nombre igual y tamaño distinto → sufijo
+victim = rs.items[0]
+dest_existing = [e for e in plan.entries if e.item is victim][0].dest
+make_fits(dest_existing, extra_bytes=2880 * 2, date_obs="2026-12-09T11:10:11")   # otro tamaño
+plan3 = im.build_plan([victim], base, move=False)
+check(plan3.entries[0].action == im.A_RENAME and plan3.entries[0].dest.name.endswith("_1.fits"), "mismo nombre, otro tamaño → _1")
+size_before = dest_existing.stat().st_size
+im.execute_plan(plan3)
+check(dest_existing.stat().st_size == size_before and plan3.entries[0].dest.exists(), "no sobrescribe")
+plan3b = im.build_plan([victim], base, move=False)
+check(plan3b.entries[0].action == im.A_SKIP, "el sufijado ya existente se reconoce y no se duplica")
+
+# --- Ya organizado dentro del objeto (organized/<filtro>/) también cuenta como repetido
+o = [e for e in plan.entries if e.item.obj == "C60"][1]
+(base / "C60" / "organized" / "LPRO").mkdir(parents=True)
+os.replace(o.dest, base / "C60" / "organized" / "LPRO" / o.dest.name)
+plan4 = im.build_plan([o.item], base, move=False)
+check(plan4.entries[0].action == im.A_SKIP, "ya organizado en organized/ → se salta")
+
+# --- Mover seguro
+mv = tmp / "mv"; mvbase = tmp / "base2"; mvbase.mkdir()
+SM = mv / "StellaVita"
+make_fits(SM / "sequence" / "M_1" / "Light" / "Light_M_1_20261209_051512_a.fits")
+make_fits(SM / "sequence" / "M_1" / "Light" / "Light_M_1_20261209_051612_b.fits")
+(SM / "sequence" / "M_1" / "log.txt").write_text("keep")
+(SM / "flatassistant" / "S1").mkdir(parents=True)
+make_fits(SM / "flatassistant" / "S1" / "Flat_a.fits", imagetyp="Flat", filt="L")
+srcm = im.recognize_source(mv)[0]
+sc = im.scan_source(srcm, tz=TZ)
+pl = im.build_plan(sc.items, mvbase, move=True)
+rep = im.execute_plan(pl)
+check(rep.copied == 3 and rep.deleted == 3 and not rep.errors, f"mover: copia 3, borra 3 ({rep.deleted})")
+check(not list((SM / "sequence").rglob("*.fits")) and not (SM / "flatassistant" / "S1").exists(),
+      "mover: origen vacío de FITS; carpeta de sesión vacía eliminada")
+check((SM / "sequence" / "M_1" / "log.txt").exists() and (SM / "sequence").is_dir()
+      and (SM / "flatassistant").is_dir(), "mover: no toca otros archivos ni carpetas protegidas")
+
+# --- Mover con ya existente idéntico: se borra del origen solo lo verificado
+SM2 = tmp / "mv2" / "StellaVita"
+f1 = make_fits(SM2 / "sequence" / "M_1" / "Light" / "Light_M_1_20261209_051512_a.fits")
+(Path(tmp / "mv2" / "StellaVita" / "sequence" / "M_1" / "Light" / "Light_M_1_20261209_051612_b.fits")
+ ).write_bytes(Path(f1).read_bytes())
+sc2 = im.scan_source(im.recognize_source(tmp / "mv2")[0], tz=TZ)
+pl2 = im.build_plan(sc2.items, mvbase, move=True)
+check(len(pl2.skipped) == 2, "a.fits y b.fits ya están en destino (idénticos)")
+# un archivo del origen cambia de tamaño en destino → no se verifica → no se borra
+dest_a = [e for e in pl2.entries if e.action == im.A_SKIP][0].dest
+dest_a_size = dest_a.stat().st_size
+rep2 = im.execute_plan(pl2)
+check(rep2.skipped == 2 and rep2.deleted == 2, "mover: idéntico verificado también se borra del origen")
+
+# --- Mover: destino modificado entre plan y ejecución → no se borra el origen
+SM3 = tmp / "mv3" / "StellaVita"
+make_fits(SM3 / "sequence" / "M_9" / "Light" / "Light_M_9_20261209_051512_a.fits")
+sc3 = im.scan_source(im.recognize_source(tmp / "mv3")[0], tz=TZ)
+im.execute_plan(im.build_plan(sc3.items, mvbase, move=False))
+pl3 = im.build_plan(sc3.items, mvbase, move=True)
+check(pl3.skipped and not pl3.to_write, "ya copiado antes")
+pl3.skipped[0].dest.write_bytes(b"corrupto")                    # el destino ya no es idéntico
+rep3 = im.execute_plan(pl3)
+check(rep3.deleted == 0 and rep3.kept == 1 and sc3.items[0].path.exists(), "destino no verificable → el origen se queda")
+
+# --- Cancelar: sin .part huérfanos, lo copiado queda completo
+SC = tmp / "cn" / "StellaVita"
+for i in range(6):
+    make_fits(SC / "sequence" / "M_2" / "Light" / f"Light_M_2_20261209_0{i}1512_a.fits", extra_bytes=2880 * 20)
+scc = im.scan_source(im.recognize_source(tmp / "cn")[0], tz=TZ)
+cb = tmp / "base3"; cb.mkdir()
+state = {"n": 0}
+
+
+def cancel_after_two():
+    return state["n"] >= 2
+
+
+def prog(p):
+    state["n"] = p.done_files
+
+
+repc = im.execute_plan(im.build_plan(scc.items, cb, move=True), progress=prog, cancelled=cancel_after_two)
+check(repc.cancelled and 0 < repc.copied < 6, f"cancelar a mitad ({repc.copied}/6)")
+check(not list(cb.rglob("*.part")), "cancelar: sin .part")
+check(len(list((SC / "sequence" / "M_2" / "Light").glob("*.fits"))) == 6 - repc.deleted, "cancelar: origen intacto salvo lo verificado")
+check(all(im.read_header(p) for p in cb.rglob("*.fits")), "cancelar: lo copiado es legible")
+
+# --- Espacio insuficiente
+orig = im.free_space
+im.free_space = lambda p: 10
+empty = tmp / "empty"; empty.mkdir()
+plan_sp = im.build_plan(sc.items, empty, move=False)
+im.free_space = orig
+check(not plan_sp.ok and any("espacio" in b.lower() or "space" in b.lower() for b in plan_sp.blockers),
+      "espacio insuficiente bloquea")
+check(im.execute_plan(plan_sp).copied == 0, "plan bloqueado no ejecuta")
+
+# --- Seguridad: enlace simbólico que escapa, origen dentro de la base
+ext = tmp / "ext"; make_fits(ext / "secret.fits")
+lnk = tmp / "ln" / "StellaVita" / "sequence" / "X" / "Light"
+lnk.mkdir(parents=True)
+try:
+    os.symlink(ext, lnk / "escape", target_is_directory=True)
+    scl = im.scan_paths([tmp / "ln"], tz=TZ)
+    check(not scl.items and scl.unsafe, "enlace simbólico fuera del origen rechazado")
+except (OSError, NotImplementedError):
+    print("skip (sin permiso para crear enlaces simbólicos)")
+scd = im.scan_paths([tmp / "ln" / ".." / "ext"], tz=TZ)
+check(scd.unsafe and not scd.items, "ruta con '..' rechazada")
+pin = im.build_plan(im.scan_paths([base / "C60"], tz=TZ).items, base, move=False)
+check(not pin.ok, "origen dentro de la base bloquea")
+
+# --- Objeto existente con otro formato de nombre se reutiliza
+(base / "IC_342x").mkdir()
+(base / "M 31").mkdir()
+check(im.resolve_object_dir(base, "M31") == base / "M 31", "reutiliza carpeta «M 31» para M31")
+
+# --- Manual: carpeta suelta con IMAGETYP y objeto en el nombre de la carpeta
+man = tmp / "manual" / "NGC 1499" / "Light"
+make_fits(man / "a.fits")
+make_fits(tmp / "manual" / "loose_flat.fit", imagetyp="Flat Field", filt="Ha")
+(tmp / "manual" / "readme.txt").write_text("x")
+scm = im.scan_paths([tmp / "manual"], tz=TZ)
+check(("Light", "NGC1499") in {(i.kind, i.obj) for i in scm.items}, "manual: objeto por carpeta")
+check(("Flat", None) in {(i.kind, i.obj) for i in scm.items}, "manual: flat por IMAGETYP")
+
+print()
+print("FALLOS:" if fails else "TODO OK", *fails, sep="\n  " if fails else " ")
+sys.exit(1 if fails else 0)
