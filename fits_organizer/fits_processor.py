@@ -119,6 +119,8 @@ class FrameInfo:
     detection: Optional[object] = None
     no_image: bool = False
 
+    date_obs: str = ""                   # DATE-OBS tal cual (UTC); la Biblioteca saca de aquí la noche
+
     uid: int = field(default_factory=_next_uid)
 
     @property
@@ -294,6 +296,7 @@ def read_frame_info(path: Path, root: Optional[Path] = None) -> FrameInfo:
             info.height = int(headers[0].get("NAXIS2", 0) or 0)
             _read_equipment(info, headers)
             info.detection = score_headers(headers, info.path, root)
+            info.date_obs = str(_header_get(headers, "DATE-OBS") or "")
     except NoImageError as exc:
         info.no_image = True
         info.error = f"{ERR_HEADER}: {exc}"

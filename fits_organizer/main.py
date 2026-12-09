@@ -49,6 +49,7 @@ from .filter_names import refresh_filter_names
 from .ignored_dialog import IgnoredFilesDialog
 from .import_dialog import ImportDialog
 from .importer import human_size
+from .library_dialog import LibraryDialog
 from .optics_dialog import OpticsDialog, ask_corrector, session_trains, warn_spacing
 from .rejection_panel import RejectionPanel
 from .workers import AnalysisWorker, DisplayCache, PrefetchSignals, PrefetchTask, TaskWorker
@@ -1362,6 +1363,8 @@ class MainWindow(QMainWindow):
         self._update_counters()
 
     # ------------------------------------------------------------------ UI #
+    _library_base = ""       # última carpeta base vista en la Biblioteca (mientras la app esté abierta)
+
     def _build_ui(self) -> None:
         central = QWidget()
         outer = QVBoxLayout(central)
@@ -1376,6 +1379,9 @@ class MainWindow(QMainWindow):
         self.btn_import.setObjectName("primary")
         self.btn_import.setToolTip(tr("Trae las tomas nuevas (USB del ASIAIR / Stellavita, otro USB o una carpeta) a la carpeta base",
                                       "Brings the new frames (ASIAIR / Stellavita USB, any other USB or a folder) into the base folder"))
+        self.btn_library = QPushButton("📚 " + tr("Biblioteca", "Library"))
+        self.btn_library.setToolTip(tr("Tus objetos de la carpeta base: tomas, integración, noches y calibración (solo lectura)",
+                                       "Your objects in the base folder: frames, integration, nights and calibration (read only)"))
         self.btn_clear = QPushButton("🧹 Clear")
         self.btn_clear.setObjectName("danger")
         self.btn_clear.setToolTip(tr("Limpia la sesión actual (no borra archivos del disco)",
@@ -1429,6 +1435,7 @@ class MainWindow(QMainWindow):
         left_top.setContentsMargins(0, 0, 0, 0)
         left_top.addWidget(self.btn_import)
         left_top.addWidget(self.btn_open)
+        left_top.addWidget(self.btn_library)
         left_top.addWidget(self.btn_clear)
         left_top.addWidget(self.root_label, 1)
         right_top = QHBoxLayout(right_box)
@@ -1541,6 +1548,7 @@ class MainWindow(QMainWindow):
                                            "Test mode: undoes the last import and leaves the folders as they were"))
         self.btn_undo_import.setFocusPolicy(Qt.NoFocus)
         for b in (self.btn_organize, self.btn_toggle, self.btn_trash, self.btn_open, self.btn_import, self.btn_clear,
+                  self.btn_library,
                   self.btn_analyze, self.btn_reject, self.chk_filter):
             b.setFocusPolicy(Qt.NoFocus)
         act_lay.addWidget(self.btn_organize)
@@ -1709,6 +1717,7 @@ class MainWindow(QMainWindow):
     def _connect(self) -> None:
         self.btn_open.clicked.connect(self.open_folder)
         self.btn_import.clicked.connect(self.open_import)
+        self.btn_library.clicked.connect(self.open_library)
         self.btn_clear.clicked.connect(self.clear_session)
         self.btn_analyze.clicked.connect(self.analyze_clicked)
         self.model.manual_changed.connect(self._schedule_cache_save)
@@ -1800,6 +1809,7 @@ class MainWindow(QMainWindow):
         idle = not self._busy
         self.btn_open.setEnabled(idle)
         self.btn_import.setEnabled(idle)
+        self.btn_library.setEnabled(idle)
         self.btn_undo_import.setEnabled(idle)
         can_clear = idle and (has or self.root is not None)
         self.btn_clear.setEnabled(can_clear)
@@ -1922,6 +1932,19 @@ class MainWindow(QMainWindow):
         folder = QFileDialog.getExistingDirectory(self, tr("Selecciona la Carpeta Raíz", "Select the Root Folder"), start)
         if folder:
             self._load_root(Path(folder))
+
+    def open_library(self) -> None:
+        """Biblioteca (solo lectura): empieza en la última carpeta base vista (o la de Importar). Si el usuario elige
+        «Analizar en el visor», el objeto se abre como Carpeta Raíz."""
+        self._flush_cache_save()          # para que las cifras del objeto abierto estén al día
+        base = self._library_base or load_settings().get("import_base") or ""
+        dlg = LibraryDialog(self, base)
+        dlg.exec()
+        if dlg.base is not None:
+            self._library_base = str(dlg.base)       # solo en memoria: la Biblioteca no escribe nada
+        if dlg.open_path is not None:
+            self._load_root(dlg.open_path)
+        dlg.deleteLater()
 
     def open_import(self) -> None:
         """Importar: primero se elige la carpeta base (el selector abre en la última usada; cancelar no hace nada) y

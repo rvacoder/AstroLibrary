@@ -45,6 +45,7 @@ rejected frames can go to the system Trash, where they can be recovered.
 - [Requirements](#requirements)
 - [Installation](#installation)
 - [User guide](#user-guide)
+- [Library (read only)](#library-read-only)
 - [How it decides what to reject](#how-it-decides-what-to-reject)
 - [The session file `fits_organizer_session.json`](#the-session-file-fits_organizer_sessionjson)
 - [Files the app ignores](#files-the-app-ignores)
@@ -372,6 +373,20 @@ The **Use filter profile** checkbox (off by default) makes the limits use the wa
 filter. If a `FILTER` name is not recognized, a dialog suggests the most likely filter and lets you confirm it, pick
 another one, create a new one (saved in `data/user_filters.json`) or skip it.
 
+## Library (read only)
+
+The **📚 Library** button on the top bar gives an overview of a base folder (the one you import into):
+
+- Every object folder (`<base>/<Object>/`) with its number of frames, total integration (sum of `EXPTIME`) per filter,
+  accepted / rejected / not analyzed frames (from its `fits_organizer_session.json`, if any) and the nights detected
+  (same rule as Import: local time − 12 h).
+- The calibration batches available in `_Calibracion/` (Dark, DarkFlat, Flat, Bias).
+- **Open in viewer** (or double-click) opens the object as the Root Folder, as *Open Folder* does.
+
+The view never writes, moves or creates anything, and it only reads FITS headers: nothing is re-analyzed.
+
+![Library](screenshots/en/library.png)
+
 ## How it decides what to reject
 
 The limits come from two layers, per filter:
@@ -495,6 +510,7 @@ code comments are in Spanish.
 
 | File | Contents |
 |---|---|
+| `library.py` / `library_dialog.py` | Library view (read only): scan of the base folder and its tree |
 | `main.py` | Main window, dark theme, frame table, per-filter summary, Blink viewer, language selector |
 | `i18n.py` | Interface language: `tr(es, en)`, plurals, system language |
 | `fits_processor.py` | FITS reading, filter / OSC, debayer, STF |

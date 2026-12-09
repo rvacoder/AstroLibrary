@@ -283,12 +283,18 @@ class AnalysisCache:
         except OSError:
             self.read_path = legacy
 
-    def read(self) -> bool:
-        """Lee el JSON (migrando el nombre antiguo). Devuelve True si existía. Nunca lanza."""
+    def read(self, migrate: bool = True) -> bool:
+        """Lee el JSON (migrando el nombre antiguo). Devuelve True si existía. Nunca lanza.
+
+        ``migrate=False`` (Biblioteca, solo lectura): el antiguo se lee en su sitio, sin renombrar nada."""
         self.entries, self.corrupt = [], None
         self.overrides = {}
         self.session, self.legacy = None, False
-        self._migrate_legacy_name()
+        if migrate:
+            self._migrate_legacy_name()
+        else:
+            legacy = self.root / LEGACY_FILENAME
+            self.read_path = legacy if not self.path.exists() and legacy.is_file() else self.path
         if not self.read_path.exists():
             return False
         try:

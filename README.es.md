@@ -44,6 +44,7 @@ sistema, que es recuperable.
 - [Requisitos](#requisitos)
 - [Instalación](#instalación)
 - [Guía de uso](#guía-de-uso)
+- [Biblioteca (solo lectura)](#biblioteca-solo-lectura)
 - [Cómo decide qué rechazar](#cómo-decide-qué-rechazar)
 - [El archivo de sesión `fits_organizer_session.json`](#el-archivo-de-sesión-fits_organizer_sessionjson)
 - [Archivos que la app ignora](#archivos-que-la-app-ignora)
@@ -369,6 +370,20 @@ La casilla **Usar perfil del filtro** (desactivada por defecto) hace que los lí
 ancho de banda y el tipo de cada filtro. Si un nombre de `FILTER` no se reconoce, un diálogo sugiere el filtro
 probable y permite confirmarlo, elegir otro, crear uno nuevo (se guarda en `data/user_filters.json`) u omitirlo.
 
+## Biblioteca (solo lectura)
+
+El botón **📚 Biblioteca** de la barra superior resume una carpeta base (la que usas para importar):
+
+- Cada carpeta de objeto (`<base>/<Objeto>/`) con su número de tomas, la integración total (suma de `EXPTIME`) por
+  filtro, las tomas aceptadas / rechazadas / sin analizar (según su `fits_organizer_session.json`, si existe) y las
+  noches detectadas (misma regla que Importar: hora local − 12 h).
+- Los lotes de calibración disponibles en `_Calibracion/` (Dark, DarkFlat, Flat, Bias).
+- **Analizar en el visor** (o doble clic) abre el objeto como Carpeta Raíz, igual que *Abrir carpeta*.
+
+La vista no escribe, mueve ni crea nada, y solo lee encabezados FITS: no se reanaliza ninguna imagen.
+
+![Biblioteca](screenshots/library.png)
+
 ## Cómo decide qué rechazar
 
 Los límites salen de dos capas, por filtro:
@@ -491,6 +506,7 @@ de la tabla están en la raíz. El núcleo no depende de Qt; la interfaz está e
 
 | Archivo | Contenido |
 |---|---|
+| `library.py` / `library_dialog.py` | Vista Biblioteca (solo lectura): escaneo de la carpeta base y su árbol |
 | `main.py` | Ventana principal, tema oscuro, tabla de tomas, resumen por filtro, visor Blink, selector de idioma |
 | `i18n.py` | Idioma de la interfaz: `tr(es, en)`, plurales, idioma del sistema |
 | `fits_processor.py` | Lectura FITS, filtro / OSC, debayer, STF |
