@@ -40,6 +40,7 @@ sistema, que es recuperable.
 - [Idioma](#idioma)
 - [Capturas](#capturas)
 - [Características](#características)
+- [Descargar (Windows)](#descargar-windows)
 - [Requisitos](#requisitos)
 - [Instalación](#instalación)
 - [Guía de uso](#guía-de-uso)
@@ -112,6 +113,18 @@ motivos escritos en español, se convierten al abrirlos. Las notas de referencia
 - **Portátil**: todo lo que la app sabe de un objeto va en un JSON dentro de su propia carpeta. Puedes mover la
   carpeta de la app o la de los datos a otro PC.
 - **Sin internet**: las tablas de filtros (53) y cámaras (67) viajan con la app en `data/`.
+
+## Descargar (Windows)
+
+No hace falta Python: descarga **`FitsOrganizer-<versión>-windows.zip`** desde la página de
+[Releases](../../releases), descomprímelo donde quieras y haz doble clic en **`Fits Organizer.exe`**.
+
+- **Windows SmartScreen** puede mostrar «Windows protegió su PC», porque el programa no está firmado. Pulsa
+  **Más información → Ejecutar de todos modos**. Solo hace falta la primera vez.
+- Es portable: tus preferencias (`fits_organizer_settings.json`) y tus filtros propios (`data/user_filters.json`) se
+  guardan junto al `.exe`. Si esa carpeta es de solo lectura (por ejemplo `Archivos de programa`), van a
+  `%APPDATA%\Fits Organizer`. Para actualizar, descomprime la versión nueva sobre la carpeta anterior o copia esos archivos.
+- **macOS** todavía no tiene descarga: usa `run.command` (ver [Instalación](#instalación)).
 
 ## Requisitos
 
@@ -214,13 +227,17 @@ pip install -r requirements.txt
 python -m fits_organizer       # o: python -m fits_organizer "/ruta/a/la/sesion"
 ```
 
-### Empaquetar como ejecutable (opcional, sin probar)
+### Construir tú mismo el ejecutable de Windows (opcional)
 
-```bash
-pip install pyinstaller
-pyinstaller --windowed --name "Fits Organizer" --icon assets/fits_organizer.ico --add-data "data;data" --add-data "assets;assets" fits_organizer/__main__.py
-# macOS: --icon assets/fits_organizer.icns --add-data "data:data" --add-data "assets:assets"
+```bat
+pip install -r requirements.txt -r requirements-build.txt
+packaging\build_windows.bat 1.0.0    :: dist\Fits Organizer\ y FitsOrganizer-1.0.0-windows.zip
 ```
+
+Usa [`packaging/fits_organizer.spec`](packaging/fits_organizer.spec) (PyInstaller, una carpeta). Con `FO_CONSOLE=1`
+antes de construir sale una consola con los errores. El workflow de GitHub Actions
+[`release.yml`](.github/workflows/release.yml) hace lo mismo al publicar un Release y le adjunta el `.zip`
+(también se puede lanzar a mano desde la pestaña **Actions**: entonces solo deja el `.zip` como artefacto descargable).
 
 ## Guía de uso
 
@@ -485,6 +502,7 @@ de la tabla están en la raíz. El núcleo no depende de Qt; la interfaz está e
 | `workers.py` | Hilos, multiproceso del análisis y precarga del Blink |
 | `data/` | `filters.json`, `cameras.json` y su documentación (`README_data.md`) |
 | `assets/` | Icono de la app (`.ico` Windows, `.png` ventana en macOS/Linux, `.icns` para la `.app` del Escritorio) |
+| `packaging/` | Spec de PyInstaller, punto de entrada y `build_windows.bat` del ejecutable de Windows |
 | `tools/` | Scripts auxiliares: `make_icns.py` (regenera el `.icns`), `scan_doubles.py` (diagnóstico de solo lectura) |
 | `tests/` | Pruebas y datos mínimos de sesiones reales (solo métricas, sin imágenes) |
 

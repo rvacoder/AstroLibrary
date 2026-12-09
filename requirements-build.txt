@@ -1,0 +1,2 @@
+# Dependencias para construir el ejecutable (ver packaging/). Se instalan ademas de requirements.txt.
+pyinstaller>=6.10,<7

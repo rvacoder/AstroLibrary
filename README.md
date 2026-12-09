@@ -41,6 +41,7 @@ rejected frames can go to the system Trash, where they can be recovered.
 - [Language](#language)
 - [Screenshots](#screenshots)
 - [Features](#features)
+- [Download (Windows)](#download-windows)
 - [Requirements](#requirements)
 - [Installation](#installation)
 - [User guide](#user-guide)
@@ -113,6 +114,18 @@ filter table (`data/filters.json`) are only in Spanish.
 - **Portable**: everything the app knows about a target lives in a JSON file inside its own folder. You can move the
   app folder or the data folder to another computer.
 - **No internet needed**: the filter (53) and camera (67) tables ship with the app in `data/`.
+
+## Download (Windows)
+
+No Python needed: download **`FitsOrganizer-<version>-windows.zip`** from the
+[Releases](../../releases) page, unzip it anywhere and double-click **`Fits Organizer.exe`**.
+
+- **Windows SmartScreen** may show "Windows protected your PC", because the program is not code-signed. Click
+  **More info → Run anyway**. You only need to do it once.
+- It is portable: your preferences (`fits_organizer_settings.json`) and your own filters (`data/user_filters.json`) are
+  saved next to the `.exe`. If that folder is read-only (for example `Program Files`), they go to
+  `%APPDATA%\Fits Organizer` instead. To update, unzip the new version over the old folder, or copy those files across.
+- **macOS** has no download yet: use `run.command` (see [Installation](#installation)).
 
 ## Requirements
 
@@ -214,13 +227,17 @@ pip install -r requirements.txt
 python -m fits_organizer       # or: python -m fits_organizer "/path/to/session"
 ```
 
-### Package as an executable (optional, untested)
+### Build the Windows executable yourself (optional)
 
-```bash
-pip install pyinstaller
-pyinstaller --windowed --name "Fits Organizer" --icon assets/fits_organizer.ico --add-data "data;data" --add-data "assets;assets" fits_organizer/__main__.py
-# macOS: --icon assets/fits_organizer.icns --add-data "data:data" --add-data "assets:assets"
+```bat
+pip install -r requirements.txt -r requirements-build.txt
+packaging\build_windows.bat 1.0.0    :: dist\Fits Organizer\ and FitsOrganizer-1.0.0-windows.zip
 ```
+
+It uses [`packaging/fits_organizer.spec`](packaging/fits_organizer.spec) (PyInstaller, one folder). Set `FO_CONSOLE=1`
+before building to get a console with the errors. The GitHub Actions workflow
+[`release.yml`](.github/workflows/release.yml) does the same when a Release is published and attaches the `.zip` to it
+(you can also run it by hand from the **Actions** tab: it then only leaves the `.zip` as a downloadable artifact).
 
 ## User guide
 
@@ -488,6 +505,7 @@ code comments are in Spanish.
 | `workers.py` | Threads, multiprocess analysis and Blink preloading |
 | `data/` | `filters.json`, `cameras.json` and their documentation (`README_data.md`) |
 | `assets/` | App icon (`.ico` for Windows, `.png` window icon on macOS/Linux, `.icns` for the Desktop `.app`) |
+| `packaging/` | PyInstaller spec, entry point and `build_windows.bat` for the Windows executable |
 | `tools/` | Auxiliary scripts: `make_icns.py` (regenerates the `.icns`), `scan_doubles.py` (read-only diagnostics) |
 | `tests/` | Tests and minimal data from real sessions (metrics only, no images) |
 

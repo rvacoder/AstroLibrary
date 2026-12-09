@@ -29,13 +29,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-from . import APP_DIR, i18n
+from . import RESOURCE_DIR, USER_DIR, i18n
 from .i18n import join_and, tr
 
-DATA_DIR = APP_DIR / "data"
+DATA_DIR = RESOURCE_DIR / "data"
 FILTERS_PATH = DATA_DIR / "filters.json"
 CAMERAS_PATH = DATA_DIR / "cameras.json"
-USER_FILTERS_PATH = DATA_DIR / "user_filters.json"
+USER_FILTERS_PATH = USER_DIR / "data" / "user_filters.json"
 
 # Asignación especial: "Omitir / usar valores genéricos" (el filtro no aporta datos)
 GENERIC_FILTER_ID = "__generic__"

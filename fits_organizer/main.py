@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QC
                                QMenu, QPushButton, QSizePolicy, QSlider, QSplitter, QStyle, QStyledItemDelegate, QTableView, QTableWidget,
                                QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
-from . import APP_DIR
+from . import RESOURCE_DIR, USER_DIR
 from . import analysis_cache as ac
 from . import equipment as eq
 from . import field_check as fc
@@ -67,7 +67,7 @@ def reanalyze_text() -> str:
 # Preferencias generales de la app, portables: en la carpeta de la app (no en el registro de Windows). Aquí NO va nada
 # de los objetos analizados: el nivel de rechazo, el perfil del filtro, la óptica, los estados y las marcas
 # viven en el JSON de sesión de cada Carpeta Raíz (analysis_cache.SESSION_FILENAME).
-SETTINGS_PATH = APP_DIR / "fits_organizer_settings.json"
+SETTINGS_PATH = USER_DIR / "fits_organizer_settings.json"
 APP_SETTINGS_KEYS = ("last_root", "language", "import_base", "import_action", "import_remember", "import_organize")   # language: "es" / "en" (sin clave = idioma del sistema)
 # Claves de sesión que versiones anteriores guardaban aquí. migrate_app_settings las aparta en
 # "legacy_session": solo se usan para dar configuración a un fits_analysis.json antiguo (que se analizó con
@@ -3182,7 +3182,7 @@ class MainWindow(QMainWindow):
         super().closeEvent(event)
 
 
-ASSETS_DIR = APP_DIR / "assets"
+ASSETS_DIR = RESOURCE_DIR / "assets"
 APP_USER_MODEL_ID = "Vandrac.FitsOrganizer"     # agrupa la ventana en la barra de tareas de Windows
 
 
