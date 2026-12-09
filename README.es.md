@@ -17,7 +17,7 @@
   <a href="LICENSE"><img alt="Licencia: PolyForm Noncommercial 1.0.0" src="https://img.shields.io/badge/licencia-PolyForm%20Noncommercial%201.0.0-orange"></a>
   <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-blue">
   <img alt="Windows" src="https://img.shields.io/badge/Windows-probado-success">
-  <img alt="macOS" src="https://img.shields.io/badge/macOS%20(Intel%20y%20Apple%20Silicon)-sin%20probar%20en%20un%20Mac%20real-lightgrey">
+  <img alt="macOS" src="https://img.shields.io/badge/macOS-probado-success">
 </p>
 
 ---
@@ -124,7 +124,8 @@ No hace falta Python: descarga **`FitsOrganizer-<versión>-windows.zip`** desde 
 - Es portable: tus preferencias (`fits_organizer_settings.json`) y tus filtros propios (`data/user_filters.json`) se
   guardan junto al `.exe`. Si esa carpeta es de solo lectura (por ejemplo `Archivos de programa`), van a
   `%APPDATA%\Fits Organizer`. Para actualizar, descomprime la versión nueva sobre la carpeta anterior o copia esos archivos.
-- **macOS** todavía no tiene descarga: usa `run.command` (ver [Instalación](#instalación)).
+- El `.exe` es **solo para Windows**. En **macOS** usa `run.command`, con Python 3.10–3.13 instalado (ver
+  [Instalación](#instalación)).
 
 ## Requisitos
 
@@ -136,9 +137,8 @@ No hace falta Python: descarga **`FitsOrganizer-<versión>-windows.zip`** desde 
   dependencias tienen paquetes precompilados para ambos Mac; en macOS 11–13 pip elige sola una versión de PySide6
   compatible (las más nuevas piden macOS 14).
 
-> **macOS: sin probar en un Mac real.** El código y el lanzador `run.command` contemplan macOS (Finder, ⌘, ⌫,
-> menú de la app, icono `.icns`) y se han revisado y probado por partes desde Windows, pero nadie lo ha abierto
-> todavía en un Mac. Si lo pruebas, cualquier aviso de error es bienvenido.
+> **macOS: probado en un Mac real** con el lanzador `run.command`, que requiere Python 3.10–3.13 instalado.
+> Cualquier aviso de error es bienvenido.
 - Dependencias (las instala `run.bat` o `pip`), en [`requirements.txt`](requirements.txt): PySide6, pyqtgraph, numpy,
   astropy, sep y Send2Trash.
 

@@ -17,7 +17,7 @@
   <a href="LICENSE"><img alt="License: PolyForm Noncommercial 1.0.0" src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange"></a>
   <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-blue">
   <img alt="Windows" src="https://img.shields.io/badge/Windows-tested-success">
-  <img alt="macOS" src="https://img.shields.io/badge/macOS%20(Intel%20and%20Apple%20Silicon)-not%20tested%20on%20a%20real%20Mac-lightgrey">
+  <img alt="macOS" src="https://img.shields.io/badge/macOS-tested-success">
 </p>
 
 ---
@@ -125,7 +125,8 @@ No Python needed: download **`FitsOrganizer-<version>-windows.zip`** from the
 - It is portable: your preferences (`fits_organizer_settings.json`) and your own filters (`data/user_filters.json`) are
   saved next to the `.exe`. If that folder is read-only (for example `Program Files`), they go to
   `%APPDATA%\Fits Organizer` instead. To update, unzip the new version over the old folder, or copy those files across.
-- **macOS** has no download yet: use `run.command` (see [Installation](#installation)).
+- The `.exe` is **for Windows only**. On **macOS** use `run.command`, with Python 3.10–3.13 installed (see
+  [Installation](#installation)).
 
 ## Requirements
 
@@ -137,9 +138,8 @@ No Python needed: download **`FitsOrganizer-<version>-windows.zip`** from the
   prebuilt packages for both kinds of Mac; on macOS 11–13 pip picks a compatible PySide6 version on its own (the newest
   ones require macOS 14).
 
-> **macOS: not tested on a real Mac.** The code and the `run.command` launcher support macOS (Finder, ⌘, ⌫, app menu,
-> `.icns` icon) and have been reviewed and tested piece by piece from Windows, but nobody has opened it on a Mac yet.
-> If you try it, any bug report is welcome.
+> **macOS: tested on a real Mac** with the `run.command` launcher, which requires Python 3.10–3.13 to be installed.
+> Bug reports are welcome.
 - Dependencies (installed by `run.bat` or `pip`), in [`requirements.txt`](requirements.txt): PySide6, pyqtgraph, numpy,
   astropy, sep and Send2Trash.
 
