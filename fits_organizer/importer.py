@@ -1072,8 +1072,12 @@ def _clean_empty_dirs(dirs: set, scan_roots: set) -> int:
     return removed
 
 
-def execute_plan(plan: ImportPlan, progress: ProgressCb = _noop, cancelled: CancelCb = _never) -> ImportReport:
-    """Ejecuta el plan. Escribe solo bajo ``plan.base``; en modo mover borra del origen solo lo verificado."""
+def execute_plan(plan: ImportPlan, progress: ProgressCb = _noop, cancelled: CancelCb = _never,
+                 journal=None) -> ImportReport:
+    """Ejecuta el plan. Escribe solo bajo ``plan.base``; en modo mover borra del origen solo lo verificado.
+
+    ``journal`` (``import_log.ImportJournal``) anota cada archivo para poder deshacer la importación; en modo mover
+    lo anota **antes** de borrar el origen (si no se puede anotar, no se borra)."""
     rep = ImportReport()
     if not plan.ok:
         rep.errors.append((str(plan.base), "; ".join(plan.blockers) or "plan"))
@@ -1095,6 +1099,14 @@ def execute_plan(plan: ImportPlan, progress: ProgressCb = _noop, cancelled: Canc
         if time.monotonic() - t0 - prog.elapsed > 0.2:
             tick()
 
+    if journal is not None:
+        try:
+            journal.start(plan.base, plan.move, list(plan.objects.values()))
+        except (OSError, ValueError) as exc:
+            rep.errors.append((str(plan.base), tr("no se pudo crear el registro de la importación: {e}",
+                                                  "could not create the import record: {e}", e=exc)))
+            return rep
+
     try:
         for entry in plan.entries:
             if cancelled():
@@ -1106,6 +1118,7 @@ def execute_plan(plan: ImportPlan, progress: ProgressCb = _noop, cancelled: Canc
             tick(it.name)
             try:
                 verified = False
+                final, created = entry.dest, False
                 if entry.action == A_SKIP:
                     # Verificado idéntico en destino: existe y tiene el mismo tamaño que el origen actual
                     verified = entry.dest.is_file() and entry.dest.stat().st_size == src.stat().st_size == it.size
@@ -1119,7 +1132,7 @@ def execute_plan(plan: ImportPlan, progress: ProgressCb = _noop, cancelled: Canc
                     if src.stat().st_size != it.size:
                         raise OSError(tr("el archivo de origen cambió desde el escaneo", "the source file changed since the scan"))
                     final = _copy_verified(src, entry.dest, it.size, cancelled, on_bytes)
-                    verified = True
+                    verified = created = True
                     rep.copied += 1
                     rep.bytes_copied += it.size
                     rep.new_paths.append(final)
@@ -1127,6 +1140,8 @@ def execute_plan(plan: ImportPlan, progress: ProgressCb = _noop, cancelled: Canc
                         rep.renamed += 1
                     if it.kind == KIND_LIGHT and it.obj:
                         rep.objects[it.obj] = plan.objects.get(it.obj, plan.base / it.obj)
+                if journal is not None and verified:
+                    journal.add(src, it.root, final, it.size, created, it.kind, it.obj)
                 if plan.move:
                     if verified:
                         try:
@@ -1151,6 +1166,11 @@ def execute_plan(plan: ImportPlan, progress: ProgressCb = _noop, cancelled: Canc
         rep.cancelled = True
     if plan.move and deleted_dirs:
         rep.dirs_removed = _clean_empty_dirs(deleted_dirs, roots)
+    if journal is not None:
+        try:
+            journal.finish(rep.cancelled)
+        except OSError as exc:
+            rep.errors.append((str(plan.base), str(exc)))
     rep.elapsed = time.monotonic() - t0
     prog.elapsed = rep.elapsed
     progress(prog)

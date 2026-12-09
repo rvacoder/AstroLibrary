@@ -35,6 +35,7 @@ from . import analysis_cache as ac
 from . import equipment as eq
 from . import field_check as fc
 from . import file_organizer as fo
+from . import import_log as il
 from . import filter_match as fm
 from . import rejection as rj
 from . import stack_detect as sd
@@ -47,6 +48,7 @@ from .filter_dialog import FilterConfirmDialog
 from .filter_names import refresh_filter_names
 from .ignored_dialog import IgnoredFilesDialog
 from .import_dialog import ImportDialog
+from .importer import human_size
 from .optics_dialog import OpticsDialog, ask_corrector, session_trains, warn_spacing
 from .rejection_panel import RejectionPanel
 from .workers import AnalysisWorker, DisplayCache, PrefetchSignals, PrefetchTask, TaskWorker
@@ -68,7 +70,7 @@ def reanalyze_text() -> str:
 # de los objetos analizados: el nivel de rechazo, el perfil del filtro, la óptica, los estados y las marcas
 # viven en el JSON de sesión de cada Carpeta Raíz (analysis_cache.SESSION_FILENAME).
 SETTINGS_PATH = USER_DIR / "fits_organizer_settings.json"
-APP_SETTINGS_KEYS = ("last_root", "language", "import_base", "import_action", "import_remember", "import_organize")   # language: "es" / "en" (sin clave = idioma del sistema)
+APP_SETTINGS_KEYS = ("last_root", "language", "import_base", "import_action", "import_remember", "import_organize", "last_import_base", "test_mode")   # language: "es" / "en" (sin clave = idioma del sistema)
 # Claves de sesión que versiones anteriores guardaban aquí. migrate_app_settings las aparta en
 # "legacy_session": solo se usan para dar configuración a un fits_analysis.json antiguo (que se analizó con
 # ellas) al migrarlo. Nunca se aplican a una carpeta sin JSON. Se pueden borrar a mano.
@@ -108,6 +110,11 @@ def save_settings(**values) -> None:
         tmp.replace(SETTINGS_PATH)
     except OSError:
         pass   # carpeta de solo lectura: simplemente no se recuerda
+
+
+def test_mode() -> bool:
+    """Modo pruebas (``"test_mode": true`` en ``fits_organizer_settings.json``): muestra «Deimportar»."""
+    return load_settings().get("test_mode") is True
 
 
 def dialog_start_dir(last_root: Optional[str]) -> str:
@@ -1366,6 +1373,7 @@ class MainWindow(QMainWindow):
         self.btn_open = QPushButton("📂 " + tr("Abrir carpeta", "Open Folder"))
         self.btn_open.setObjectName("primary")
         self.btn_import = QPushButton("📥 " + tr("Importar", "Import"))
+        self.btn_import.setObjectName("primary")
         self.btn_import.setToolTip(tr("Trae las tomas nuevas (USB del ASIAIR / Stellavita, otro USB o una carpeta) a la carpeta base",
                                       "Brings the new frames (ASIAIR / Stellavita USB, any other USB or a folder) into the base folder"))
         self.btn_clear = QPushButton("🧹 Clear")
@@ -1527,6 +1535,11 @@ class MainWindow(QMainWindow):
         self.btn_toggle.setObjectName("toggle")
         self.btn_trash = QPushButton("🗑 " + tr("Enviar Rechazadas a la Papelera", "Send Rejected to Trash"))
         self.btn_trash.setObjectName("danger")
+        # Solo en modo pruebas: deshacer la última importación (import_log.py)
+        self.btn_undo_import = QPushButton("↩ " + tr("Deimportar", "Undo import"))
+        self.btn_undo_import.setToolTip(tr("Modo pruebas: deshace la última importación y deja las carpetas como antes",
+                                           "Test mode: undoes the last import and leaves the folders as they were"))
+        self.btn_undo_import.setFocusPolicy(Qt.NoFocus)
         for b in (self.btn_organize, self.btn_toggle, self.btn_trash, self.btn_open, self.btn_import, self.btn_clear,
                   self.btn_analyze, self.btn_reject, self.chk_filter):
             b.setFocusPolicy(Qt.NoFocus)
@@ -1534,6 +1547,8 @@ class MainWindow(QMainWindow):
         act_lay.addWidget(self.btn_toggle)
         act_lay.addStretch(1)
         act_lay.addWidget(self.btn_trash)
+        act_lay.addWidget(self.btn_undo_import)
+        self.btn_undo_import.setVisible(test_mode())
         right_lay.addWidget(actions)
 
         # Proporción pedida por el usuario: lista 2/5 · visor 3/5 (se mantiene al redimensionar / maximizar;
@@ -1700,6 +1715,7 @@ class MainWindow(QMainWindow):
         self.btn_organize.clicked.connect(self.process_and_organize)
         self.btn_toggle.clicked.connect(self.toggle_layout)
         self.btn_trash.clicked.connect(self.trash_rejected)
+        self.btn_undo_import.clicked.connect(self.undo_last_import)
         self.status_group.idClicked.connect(self.proxy.set_status)
         self.filter_combo.currentIndexChanged.connect(
             lambda _i: self.proxy.set_filter_name(self.filter_combo.currentData()))
@@ -1784,6 +1800,7 @@ class MainWindow(QMainWindow):
         idle = not self._busy
         self.btn_open.setEnabled(idle)
         self.btn_import.setEnabled(idle)
+        self.btn_undo_import.setEnabled(idle)
         can_clear = idle and (has or self.root is not None)
         self.btn_clear.setEnabled(can_clear)
         if hasattr(self, "act_clear"):
@@ -1907,23 +1924,36 @@ class MainWindow(QMainWindow):
             self._load_root(Path(folder))
 
     def open_import(self) -> None:
-        """Diálogo Importar: trae tomas nuevas a la carpeta base; al terminar puede abrir el objeto como Carpeta Raíz."""
-        settings = load_settings()
-        start = settings.get("import_base") or dialog_start_dir(str(self.root) if self.root else settings.get("last_root"))
-        dlg = ImportDialog(self, settings, save_settings, start)
+        """Importar: primero se elige la carpeta base (el selector abre en la última usada; cancelar no hace nada) y
+        después se abre el diálogo; al terminar se analizan los objetos que se marquen."""
+        base = self._ask_import_base()
+        if base is None:
+            return
+        save_settings(import_base=str(base))
+        dlg = ImportDialog(self, load_settings(), save_settings, str(base))
         dlg.exec()
-        if dlg.organize_paths:
-            self._start_import_chain(dlg.organize_paths)
-        elif dlg.open_path is not None:
-            self._load_root(dlg.open_path)
+        if dlg.analyze_paths:
+            self._start_import_chain(dlg.analyze_paths, dlg.analyze_organize)
 
-    # --------------------------------- ORGANIZAR tras importar (por objeto) #
-    def _start_import_chain(self, paths: list) -> None:
-        """Para cada objeto importado: abrir → analizar solo las tomas nuevas (conserva el análisis previo) → ORGANIZE
-        FILES con el nivel de rechazo del objeto. Usa los mismos diálogos de progreso (cancelables) y de confirmación de
+    def _ask_import_base(self) -> Optional[Path]:
+        """Selector de la carpeta base, abierto en la última usada. ``None`` si el usuario cancela."""
+        settings = load_settings()
+        start = Path(settings.get("import_base")
+                     or dialog_start_dir(str(self.root) if self.root else settings.get("last_root")))
+        while not start.is_dir() and start != start.parent:
+            start = start.parent
+        folder = QFileDialog.getExistingDirectory(
+            self, tr("Carpeta base donde importar (donde viven tus objetos)",
+                     "Base folder to import into (where your objects live)"), str(start))
+        return Path(folder) if folder else None
+
+    # --------------------------------- tras importar: analizar (y organizar) por objeto #
+    def _start_import_chain(self, paths: list, organize: bool = True) -> None:
+        """Para cada objeto elegido: abrir → analizar solo las tomas nuevas (conserva el análisis previo) y, con
+        ``organize``, ORGANIZE FILES con el nivel de rechazo del objeto. Usa los mismos diálogos de progreso (cancelables) y de confirmación de
         filtros / óptica que el uso manual, una vez por objeto; nada se supone."""
         self._chain = {"queue": [Path(p) for p in paths], "cur": None, "stage": None, "done": [], "skipped": [],
-                       "total": len(paths)}
+                       "total": len(paths), "organize": organize}
         self._chain_next()
 
     def _chain_next(self) -> None:
@@ -1955,8 +1985,8 @@ class MainWindow(QMainWindow):
     def _chain_abort(self) -> None:
         ch, self._chain = self._chain, None
         if ch is not None:
-            self.statusBar().showMessage(tr("ORGANIZAR tras importar interrumpido; quedan sin procesar: {n}",
-                                            "ORGANIZE after import stopped; left unprocessed: {n}",
+            self.statusBar().showMessage(tr("Proceso tras importar interrumpido; quedan sin procesar: {n}",
+                                            "Processing after import stopped; left unprocessed: {n}",
                                             n=len(ch["queue"]) + 1))
 
     def _chain_loaded(self, uids: set) -> None:
@@ -1988,7 +2018,10 @@ class MainWindow(QMainWindow):
 
         def go() -> None:
             self._maybe_ask_corrector()         # coma sin respuesta: se pregunta antes de decidir qué se rechaza
-            self._chain_organize()
+            if ch["organize"]:
+                self._chain_organize()
+            else:
+                self._chain_organized()         # solo analizar: siguiente objeto sin mover nada
 
         self._chain_when_idle(go)
 
@@ -2010,13 +2043,90 @@ class MainWindow(QMainWindow):
         ch, self._chain = self._chain, None
         if ch is None:
             return
-        msg = tr("ORGANIZAR tras importar: {n} de {t} objetos analizados y organizados",
-                 "ORGANIZE after import: {n} of {t} objects analyzed and organized", n=len(ch["done"]), t=ch["total"])
+        msg = tr("Tras importar: {n} de {t} objetos analizados y organizados",
+                 "After import: {n} of {t} objects analyzed and organized", n=len(ch["done"]), t=ch["total"]) \
+            if ch["organize"] else \
+            tr("Tras importar: {n} de {t} objetos analizados", "After import: {n} of {t} objects analyzed",
+               n=len(ch["done"]), t=ch["total"])
         if ch["skipped"]:
-            msg += " · " + tr("sin organizar: {l}", "not organized: {l}",
+            msg += " · " + tr("sin procesar: {l}", "not processed: {l}",
                               l=", ".join(f"{n} ({w})" for n, w in ch["skipped"]))
         self.statusBar().showMessage(msg)
         self._update_counters()
+
+    # ------------------------------------------- deimportar (modo pruebas) #
+    def undo_last_import(self) -> None:
+        """Deshace la última importación de la carpeta base, con resumen y confirmación (Cancelar por defecto)."""
+        if self._busy or self._asking:
+            return
+        title = tr("Deimportar", "Undo import")
+        settings = load_settings()
+        base = settings.get("last_import_base") or settings.get("import_base")
+        record = il.last_import(base) if base else None
+        if record is None:
+            QMessageBox.information(self, title, tr("No hay ninguna importación que deshacer en la carpeta base.",
+                                                    "There is no import to undo in the base folder."))
+            return
+        plan = il.plan_undo(record)
+        if plan.blockers:
+            QMessageBox.warning(self, title, "\n\n".join(plan.blockers))
+            return
+        what = tr("Se devolverán {n} archivos a su ruta original en el origen y se quitarán de la carpeta base.",
+                  "{n} files will be returned to their original path on the source and removed from the base folder.",
+                  n=plan.files) if plan.move else \
+            tr("Se borrarán de la carpeta base las {n} copias que creó la importación (el origen no se toca).",
+               "The {n} copies created by the import will be deleted from the base folder (the source is not touched).",
+               n=plan.files)
+        info = [what,
+                tr("Importación: {d} · {a}", "Import: {d} · {a}", d=plan.started.replace("T", " "),
+                   a=tr("mover", "move") if plan.move else tr("copiar", "copy")),
+                tr("Objetos: {o}", "Objects: {o}", o=", ".join(plan.objects) or "—"),
+                tr("Origen: {s}", "Source: {s}", s=", ".join(plan.sources)),
+                tr("Carpeta base: {b}", "Base folder: {b}", b=plan.base),
+                tr("Tamaño: {s}", "Size: {s}", s=human_size(plan.total_bytes)),
+                tr("También se quita lo que ORGANIZAR y el análisis hayan generado de esas tomas.",
+                   "What ORGANIZE and the analysis generated for those frames is removed too.")]
+        if plan.problems:
+            info.append("⚠ " + "\n⚠ ".join(plan.problems[:8]))
+        box = QMessageBox(QMessageBox.Warning, title, tr("¿Deshacer la última importación?", "Undo the last import?"),
+                          parent=self)
+        box.setInformativeText("\n\n".join(info))
+        ok = box.addButton(tr("Deimportar", "Undo import"), QMessageBox.DestructiveRole)
+        cancel = box.addButton(tr("Cancelar", "Cancel"), QMessageBox.RejectRole)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec()
+        if box.clickedButton() is not ok:
+            return
+        self._run_undo(record, plan)
+
+    def _run_undo(self, record: Path, plan: "il.UndoPlan") -> None:
+        # Si la carpeta abierta es una de las afectadas, se olvida antes: un guardado pendiente reescribiría su JSON
+        reopen = None
+        root = self.root
+        if root is not None and (root == plan.base or any(root == d or d in root.parents for d in plan.object_dirs)):
+            self._forget_session()
+            reopen = root
+        worker = TaskWorker(il.undo_import, record, parent=self)
+
+        def done(rep: "il.UndoReport") -> None:
+            self.statusBar().showMessage(" · ".join(rep.lines()))
+            text = "\n".join(rep.lines())
+            if rep.errors:
+                QMessageBox.warning(self, tr("Deimportar", "Undo import"), text + "\n\n" + "\n".join(rep.errors[:20]))
+            else:
+                QMessageBox.information(self, tr("Deimportar", "Undo import"), text)
+            if reopen is not None and reopen.is_dir() and fo.find_fits_files(reopen):
+                self._chain_when_free(lambda: self._load_root(reopen))
+
+        self._run_task(worker, tr("Deshaciendo la importación…", "Undoing the import…"), done,
+                       verb=tr("Deshaciendo", "Undoing"))
+
+    def _chain_when_free(self, fn: Callable, tries: int = 0) -> None:
+        if self._busy and tries < 400:
+            QTimer.singleShot(50, lambda: self._chain_when_free(fn, tries + 1))
+            return
+        fn()
 
     def reload_folder(self) -> None:
         if self.root:
@@ -2348,6 +2458,12 @@ class MainWindow(QMainWindow):
         if box.clickedButton() is not yes:
             return
 
+        self._forget_session()
+        self.statusBar().showMessage(tr("Sesión limpiada · los archivos en disco no se modificaron",
+                                          "Session cleared · files on disk were not modified"))
+
+    def _forget_session(self) -> None:
+        """Guarda lo pendiente y deja la app sin ninguna carpeta abierta."""
         self.viewer.stop()
         self.pool.waitForDone()           # que ningún prefetch escriba en la caché tras limpiarla
         self._flush_cache_save()          # el caché en disco queda al día antes de olvidar la sesión
@@ -2375,8 +2491,6 @@ class MainWindow(QMainWindow):
         self._update_buttons()
         self._refresh_analysis_button()
         self._refresh_panel()
-        self.statusBar().showMessage(tr("Sesión limpiada · los archivos en disco no se modificaron",
-                                          "Session cleared · files on disk were not modified"))
 
     # ---------------------------------------------------------- visor #
     def _on_current_row(self, current: QModelIndex, _prev: QModelIndex) -> None:

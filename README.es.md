@@ -246,7 +246,8 @@ archivos `.fits`, `.fit` y `.fts`.
 
 ### 0. Importar tomas nuevas (opcional)
 **📥 Importar** (Ctrl+I) trae las tomas de una noche desde el USB del ASIAIR / Stellavita, o desde cualquier carpeta, a tu
-**carpeta base** de trabajo. La carpeta base es la misma en los dos modos y se recuerda.
+**carpeta base** de trabajo. Al pulsar el botón se pide primero la carpeta base: el selector se abre en la última que usaste
+y, si lo cancelas, no se importa nada.
 
 - **Automático**: la app lista solo las **unidades externas** (USB, tarjeta SD, FireWire; en macOS también lo que el
   sistema declare como no interno, p. ej. Thunderbolt). Los discos NVMe/SATA internos, las unidades de red, las imágenes
@@ -272,11 +273,12 @@ archivos `.fits`, `.fit` y `.fts`.
   de la biblioteca) o si los flats tienen otra medida que las lights.
 - **Noche**: `DATE-OBS` (UTC) convertido a la zona horaria del PC; noche = fecha de (hora local − 12 h).
 - **COPIAR ARCHIVOS / MOVER ARCHIVOS** y una casilla **ORGANIZAR**, las tres cubiertas por *Recordar mi elección* (se
-  guarda en los ajustes de la app y siempre se puede cambiar). Con ORGANIZAR marcada, al terminar la importación la app
-  abre cada objeto importado, analiza solo sus tomas nuevas (conserva el análisis previo) y ejecuta ORGANIZE FILES con el
-  nivel de rechazo de ese objeto (aceptadas → `organized/`, rechazadas → `rejected/`), con progreso y Cancelar. Si hace
-  falta confirmar un filtro o la pregunta corrector/reductor, se pregunta una vez por objeto. Sin marcar no pasa nada
-  más: puedes abrir el objeto después.
+  guarda en los ajustes de la app y siempre se puede cambiar).
+- **Al terminar la importación** la app lista los objetos importados, todos marcados, y pregunta cuáles analizar. Los
+  marcados se abren uno a uno y solo se analizan sus tomas nuevas (se conserva el análisis previo); el último se queda
+  abierto. Con ORGANIZAR marcada, además cada uno se organiza con ORGANIZE FILES según su nivel de rechazo (aceptadas →
+  `organized/`, rechazadas → `rejected/`). Si hace falta confirmar un filtro o la pregunta corrector/reductor, se
+  pregunta una vez por objeto. *No analizar* solo cierra el diálogo.
     MOVER vacía el USB: cada archivo se copia a un `.part`, se verifica (tamaño y encabezado legible), se renombra y solo
   entonces se borra de la unidad. Nunca se sobrescribe: mismo nombre y tamaño se salta (cuenta también un archivo que ya
   esté en el objeto, aunque lo hayas organizado), mismo nombre con otro tamaño recibe el sufijo `_1`. Si algo falla, ese
@@ -284,8 +286,7 @@ archivos `.fits`, `.fit` y `.fts`.
   logs y otras carpetas no se tocan.
 - Siempre se muestra un **resumen** (objetos, noches, archivos, tamaño, espacio libre, qué se salta, copiar o mover) antes
   de hacer nada, y se bloquea si no hay espacio suficiente. El progreso muestra la velocidad y se puede cancelar en
-  cualquier momento sin dejar archivos a medias. Al terminar puedes abrir el objeto; la app analiza solo las tomas
-  nuevas y conserva el análisis previo.
+  cualquier momento sin dejar archivos a medias. Cada importación anota lo que hizo en `<base>/_Importaciones/`.
 
 ![Importar: qué importar](screenshots/en/import_select.png)
 ![Importar: resumen](screenshots/en/import_summary.png)
@@ -499,6 +500,7 @@ de la tabla están en la raíz. El núcleo no depende de Qt; la interfaz está e
 | `field_check.py` · `optics_dialog.py` | Coma, curvatura, inclinación y viñeteo; pregunta «¿corrector?» |
 | `filter_names.py` · `filter_match.py` · `filter_dialog.py` | Nombre único de cada filtro, reconocimiento y diálogos |
 | `importer.py` · `import_dialog.py` | Importar desde USB del ASIAIR / Stellavita o carpetas (núcleo sin Qt y diálogo) |
+| `import_log.py` | Registro de cada importación y cómo deshacerla |
 | `file_organizer.py` | `organized/`, `all/`, `rejected/`, `previews/`, movimientos y Papelera |
 | `analysis_cache.py` | JSON de sesión por carpeta (guardar, restaurar, migrar) |
 | `stack_detect.py` · `ignored_dialog.py` | Detección de apilados, masters y no-FITS, y su diálogo |
@@ -515,9 +517,13 @@ de la tabla están en la raíz. El núcleo no depende de Qt; la interfaz está e
 python tests/test_rejection_json.py .     # motor de rechazo con métricas reales, sin Qt ni FITS
 python tests/test_i18n.py .               # ningún texto en español sin traducir; motivos en los dos idiomas
 python tests/test_import.py .             # núcleo de importación con carpetas sintéticas ASIAIR / Stellavita, sin Qt
+python tests/test_import_undo.py .        # registro de importación y deshacer (copiar y mover), sin Qt
 ```
 
 Las demás pruebas de `tests/` usan Qt en modo offscreen (`QT_QPA_PLATFORM=offscreen`) y FITS sintéticos.
+
+**Desarrolladores:** con `"test_mode": true` en `fits_organizer_settings.json` aparece un botón *Deimportar* que deshace
+la última importación (usando su registro), para probar el flujo de importación las veces que haga falta.
 
 ## Licencia
 

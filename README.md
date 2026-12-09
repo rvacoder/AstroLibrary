@@ -246,7 +246,8 @@ The **Root Folder** is the folder of one target (for example, `M42/`). The app s
 
 ### 0. Import new frames (optional)
 **📥 Import** (Ctrl+I) brings the frames of a night from the ASIAIR / Stellavita USB drive, or from any folder, into your
-working **base folder**. The base folder is shared by both modes and remembered.
+working **base folder**. Pressing the button first asks for the base folder: the folder picker opens on the last one you
+used, and cancelling it imports nothing.
 
 - **Automatic**: the app lists only **external drives** (USB, SD card, FireWire; on macOS also anything the system
   reports as not internal, such as Thunderbolt). Internal NVMe/SATA disks, network drives, disk images and drives whose
@@ -272,11 +273,12 @@ working **base folder**. The base folder is shared by both modes and remembered.
   recent flat batch in the library) or when flats have a different size than the lights.
 - **Night**: `DATE-OBS` (UTC) converted to your computer's time zone; night = date of (local time − 12 h).
 - **COPY FILES / MOVE FILES** and an **ORGANIZE** checkbox, all three covered by *Remember my choice* (stored in the app
-  settings, you can change it any time). With ORGANIZE ticked, when the import ends the app opens each imported object
-  in turn, analyzes only its new frames (keeping the previous analysis) and runs ORGANIZE FILES with that object's
-  rejection level (accepted → `organized/`, rejected → `rejected/`), with progress and Cancel. If a filter or the
-  corrector/reducer question needs confirming, it is asked once per object. Unticked, nothing else happens: you can
-  open the object afterwards.
+  settings, you can change it any time).
+- **When the import ends** the app lists the imported objects, all ticked, and asks which ones to analyze. The ticked
+  ones are opened one by one and only their new frames are analyzed (the previous analysis is kept); the last one stays
+  open. With ORGANIZE ticked, each one is also organized with ORGANIZE FILES using its rejection level (accepted →
+  `organized/`, rejected → `rejected/`). If a filter or the corrector/reducer question needs confirming, it is asked
+  once per object. *Do not analyze* just closes the dialog.
     MOVE empties the USB drive: each file is copied to a `.part`, verified (size and readable header), renamed, and only
   then deleted from the drive. Nothing is ever overwritten: same name and size is skipped (a file already in the
   object, even if you organized it, counts), same name with another size gets a `_1` suffix. If anything fails, that
@@ -284,8 +286,8 @@ working **base folder**. The base folder is shared by both modes and remembered.
   are never touched.
 - A **summary** (targets, nights, files, size, free space, what is skipped, copy or move) is always shown before doing
   anything, and the import is blocked if there is not enough free space. The progress shows speed and can be
-  cancelled at any time without leaving partial files. At the end you can open the object; the app analyzes only the
-  new frames and keeps the previous analysis.
+  cancelled at any time without leaving partial files. Each import writes a record of what it did in
+  `<base>/_Importaciones/`.
 
 ![Import: choose what to import](screenshots/en/import_select.png)
 ![Import: summary](screenshots/en/import_summary.png)
@@ -502,6 +504,7 @@ code comments are in Spanish.
 | `field_check.py` · `optics_dialog.py` | Coma, curvature, tilt and vignetting; the "corrector?" question |
 | `filter_names.py` · `filter_match.py` · `filter_dialog.py` | Unified name of each filter, recognition and dialogs |
 | `importer.py` · `import_dialog.py` | Import from ASIAIR / Stellavita USB drives or folders (core without Qt, and dialog) |
+| `import_log.py` | Record of each import and how to undo it |
 | `file_organizer.py` | `organized/`, `all/`, `rejected/`, `previews/`, moves and Trash |
 | `analysis_cache.py` | Per-folder session JSON (save, restore, migrate) |
 | `stack_detect.py` · `ignored_dialog.py` | Detection of stacks, masters and non-FITS files, and its dialog |
@@ -518,9 +521,13 @@ code comments are in Spanish.
 python tests/test_rejection_json.py .     # rejection engine with real metrics, no Qt or FITS
 python tests/test_i18n.py .               # no untranslated Spanish text; reasons in both languages
 python tests/test_import.py .             # import core with synthetic ASIAIR / Stellavita folders, no Qt
+python tests/test_import_undo.py .        # import record and undo (copy and move), no Qt
 ```
 
 The other tests in `tests/` use Qt in offscreen mode (`QT_QPA_PLATFORM=offscreen`) and synthetic FITS files.
+
+**Developers:** adding `"test_mode": true` to `fits_organizer_settings.json` shows an *Undo import* button that reverts
+the last import (using its record), to test the import flow again and again.
 
 ## License
 

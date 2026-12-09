@@ -5,8 +5,8 @@ import_dialog.py
 Diálogo «Importar»: trae las tomas nuevas (USB del ASIAIR / Stellavita o cualquier carpeta) a la carpeta base.
 
 Pasos: 1) elegir origen (modo Automático = unidades detectadas, modo Manual = arrastrar o elegir carpeta) y qué
-importar, la carpeta base y copiar / mover → 2) resumen obligatorio → 3) progreso (hilo aparte, cancelable) →
-4) informe, con botón para abrir el objeto. El trabajo lo hace ``importer.py`` (sin Qt).
+importar y copiar / mover (la carpeta base se elige antes de abrir el diálogo, ver ``main.open_import``) → 2) resumen obligatorio → 3) progreso (hilo aparte, cancelable) → 4) informe, que pregunta qué objetos
+analizar. El trabajo lo hace ``importer.py`` (sin Qt) y cada importación queda registrada (``import_log.py``).
 """
 
 from __future__ import annotations
@@ -19,13 +19,14 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from PySide6.QtCore import QThread, Qt, Signal
-from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame,
-                               QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox,
+from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QDialog, QFileDialog, QFrame,
+                               QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMessageBox,
                                QProgressBar, QPushButton, QRadioButton, QStackedWidget, QTextBrowser,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from . import importer as im
 from .i18n import plural, tr
+from .import_log import ImportJournal
 
 PAGE_SELECT, PAGE_SUMMARY, PAGE_PROGRESS, PAGE_REPORT = range(4)
 KEY_ROLE = Qt.UserRole
@@ -134,8 +135,9 @@ class ImportDialog(QDialog):
         self._source: Optional[im.SourceInfo] = None
         self._plan: Optional[im.ImportPlan] = None
         self._report: Optional[im.ImportReport] = None
-        self.open_path: Optional[Path] = None      # objeto que el usuario pidió abrir al terminar
-        self.organize_paths: list = []              # objetos importados que la app debe analizar y organizar al cerrar
+        self.analyze_paths: list = []               # objetos que la app debe analizar al cerrar (los que marcó el usuario)
+        self.analyze_organize = False               # … y además organizar (casilla ORGANIZAR)
+        self._journal: Optional[ImportJournal] = None
         self._noobj_name: Optional[str] = None      # nombre escrito para las lights sin objeto
         self.base = Path(settings["import_base"]) if settings.get("import_base") else None
         self._remembered = settings.get("import_action") in (im.ACTION_COPY, im.ACTION_MOVE) \
@@ -222,20 +224,10 @@ class ImportDialog(QDialog):
         self.tree.itemChanged.connect(self._on_item_changed)
         lay.addWidget(self.tree, 1)
 
-        # Zona inferior: carpeta base (compartida por los dos modos) y qué hacer con los archivos
+        # Zona inferior: qué hacer con los archivos (la carpeta base ya se eligió al pulsar Importar)
         box = QFrame()
         box.setObjectName("panel")
         bl = QVBoxLayout(box)
-        r1 = QHBoxLayout()
-        r1.addWidget(QLabel(tr("Carpeta base de trabajo:", "Working base folder:")))
-        self.base_edit = QLineEdit(str(self.base) if self.base else "")
-        self.base_edit.setReadOnly(True)
-        self.base_edit.setPlaceholderText(tr("Elige la carpeta donde viven tus objetos", "Choose the folder that holds your objects"))
-        r1.addWidget(self.base_edit, 1)
-        b = QPushButton(tr("Examinar…", "Browse…"))
-        b.clicked.connect(self._pick_base)
-        r1.addWidget(b)
-        bl.addLayout(r1)
         r2 = QHBoxLayout()
         self.rb_copy = QRadioButton(tr("COPIAR ARCHIVOS", "COPY FILES"))
         self.rb_move = QRadioButton(tr("MOVER ARCHIVOS", "MOVE FILES"))
@@ -307,19 +299,30 @@ class ImportDialog(QDialog):
         lay = QVBoxLayout(page)
         self.report_view = QTextBrowser()
         lay.addWidget(self.report_view, 1)
+        self.ask_box = QWidget()
+        al = QVBoxLayout(self.ask_box)
+        al.setContentsMargins(0, 0, 0, 0)
+        self.ask_title = QLabel()
+        self.ask_title.setStyleSheet("font-size: 15px; font-weight: 600;")
+        self.ask_hint = QLabel()
+        self.ask_hint.setObjectName("muted")
+        self.ask_hint.setWordWrap(True)
+        self.object_list = QListWidget()
+        self.object_list.setMaximumHeight(150)
+        self.object_list.setSelectionMode(QAbstractItemView.NoSelection)
+        self.object_list.itemChanged.connect(self._update_analyze)
+        for w in (self.ask_title, self.ask_hint, self.object_list):
+            al.addWidget(w)
+        lay.addWidget(self.ask_box)
         row = QHBoxLayout()
-        self.open_combo = QComboBox()
-        self.btn_open_obj = QPushButton(tr("Abrir objeto", "Open object"))
-        self.btn_open_obj.setObjectName("primary")
-        self.btn_open_obj.clicked.connect(self._open_object)
-        self.btn_open_obj.setToolTip(tr("Abre la carpeta del objeto; la app analiza solo las tomas nuevas y conserva el análisis previo.",
-                                        "Opens the object folder; the app analyzes only the new frames and keeps the previous analysis."))
-        b_close = QPushButton(tr("Cerrar", "Close"))
-        b_close.clicked.connect(self.accept)
-        row.addWidget(self.open_combo)
-        row.addWidget(self.btn_open_obj)
+        self.btn_close = QPushButton()
+        self.btn_close.clicked.connect(self.accept)
+        self.btn_analyze = QPushButton()
+        self.btn_analyze.setObjectName("primary")
+        self.btn_analyze.clicked.connect(self._analyze_selected)
         row.addStretch(1)
-        row.addWidget(b_close)
+        row.addWidget(self.btn_close)
+        row.addWidget(self.btn_analyze)
         lay.addLayout(row)
         return page
 
@@ -519,15 +522,8 @@ class ImportDialog(QDialog):
         ok = bool(self._scan and self._scan.items and self.selected_keys() and self.base and self._worker is None)
         self.btn_next.setEnabled(ok)
 
-    def _pick_base(self) -> None:
-        start = str(self.base) if self.base else self._start_dir
-        folder = QFileDialog.getExistingDirectory(self, tr("Carpeta base de trabajo", "Working base folder"), start)
-        if folder:
-            self.set_base(Path(folder))
-
     def set_base(self, path: Path) -> None:
         self.base = Path(path)
-        self.base_edit.setText(str(self.base))
         self._save(import_base=str(self.base))
         self._update_next()
 
@@ -618,14 +614,16 @@ class ImportDialog(QDialog):
         remember = self.chk_remember.isChecked()
         self._save(import_remember=remember, import_action=(self.action() if remember else None),
                    import_organize=(self.chk_organize.isChecked() if remember else None),
-                   import_base=str(plan.base))
+                   import_base=str(plan.base), last_import_base=str(plan.base))
         self.prog_title.setText(tr("Moviendo…", "Moving…") if plan.move else tr("Copiando…", "Copying…"))
         self.prog_file.setText("")
         self.prog_bar.setValue(0)
         self.prog_stats.setText("")
         self.btn_cancel_run.setEnabled(True)
         self.pages.setCurrentIndex(PAGE_PROGRESS)
-        self._run(lambda progress, cancelled: im.execute_plan(plan, progress=progress, cancelled=cancelled),
+        self._journal = journal = ImportJournal(organize=self.organize())
+        self._run(lambda progress, cancelled: im.execute_plan(plan, progress=progress, cancelled=cancelled,
+                                                              journal=journal),
                   self._finished, on_progress=self._on_import_progress)
 
     def _on_import_progress(self, p: im.ImportProgress) -> None:
@@ -656,25 +654,57 @@ class ImportDialog(QDialog):
             h += [f"<li>{e(p)} — {e(m)}</li>" for p, m in rep.errors[:30]]
             h.append("</ul>")
         self.report_view.setHtml("".join(h))
-        self.open_combo.clear()
-        for obj, path in sorted(rep.objects.items()):
-            self.open_combo.addItem(obj, str(path))
-        has = self.open_combo.count() > 0
-        self.open_combo.setVisible(has)
-        self.btn_open_obj.setVisible(has)
+        self._fill_question(rep)
         self.pages.setCurrentIndex(PAGE_REPORT)
-        if self.organize() and has and not rep.cancelled:
-            # ORGANIZAR: la app analiza y organiza cada objeto importado al cerrar (si hubo errores se ve antes el informe)
-            self.organize_paths = [Path(p) for _o, p in sorted(rep.objects.items())]
-            self.btn_open_obj.setVisible(False)
-            self.open_combo.setVisible(False)
-            if not rep.errors:
-                self.accept()
 
-    def _open_object(self) -> None:
-        if self.open_combo.currentData():
-            self.open_path = Path(self.open_combo.currentData())
-            self.accept()
+    def _fill_question(self, rep: im.ImportReport) -> None:
+        """Pregunta, una sola vez, qué objetos importados analizar (todos marcados)."""
+        self.object_list.blockSignals(True)
+        self.object_list.clear()
+        for obj, path in sorted(rep.objects.items()):
+            n = sum(1 for p in rep.new_paths if Path(path) in Path(p).parents)
+            it = QListWidgetItem(f"{obj}  —  " + plural(n, "{n} toma nueva", "{n} tomas nuevas",
+                                                        "{n} new frame", "{n} new frames"))
+            it.setData(KEY_ROLE, (obj, str(path)))
+            it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsUserCheckable)
+            it.setCheckState(Qt.Checked)
+            self.object_list.addItem(it)
+        self.object_list.blockSignals(False)
+        has = self.object_list.count() > 0
+        self.ask_box.setVisible(has)
+        self.btn_analyze.setVisible(has)
+        organize = self.organize()
+        self.ask_title.setText(tr("¿Quieres analizar las tomas de algún objeto?",
+                                  "Do you want to analyze the frames of any object?"))
+        self.ask_hint.setText(
+            tr("Los objetos marcados se abren uno a uno, se analizan sus tomas nuevas y se organizan con ORGANIZE FILES "
+               "(casilla ORGANIZAR). El último se queda abierto.",
+               "The checked objects are opened one by one, their new frames analyzed and organized with ORGANIZE FILES "
+               "(ORGANIZE box). The last one stays open.") if organize else
+            tr("Los objetos marcados se abren uno a uno y se analizan sus tomas nuevas; no se mueve ningún archivo. "
+               "El último se queda abierto.",
+               "The checked objects are opened one by one and their new frames analyzed; no file is moved. "
+               "The last one stays open."))
+        self.btn_analyze.setText(tr("Analizar y organizar", "Analyze and organize") if organize
+                                 else tr("Analizar", "Analyze"))
+        self.btn_close.setText(tr("No analizar", "Do not analyze") if has else tr("Cerrar", "Close"))
+        self._update_analyze()
+
+    def checked_objects(self) -> list:
+        """[(objeto, carpeta)] marcados en la pregunta final."""
+        items = (self.object_list.item(i) for i in range(self.object_list.count()))
+        return [it.data(KEY_ROLE) for it in items if it.checkState() == Qt.Checked]
+
+    def _update_analyze(self, *_args) -> None:
+        self.btn_analyze.setEnabled(bool(self.checked_objects()))
+
+    def _analyze_selected(self) -> None:
+        chosen = self.checked_objects()
+        self.analyze_paths = [Path(p) for _o, p in chosen]
+        self.analyze_organize = self.organize()
+        if self._journal is not None:
+            self._journal.note_analysis([o for o, _p in chosen], self.analyze_organize)
+        self.accept()
 
     # ------------------------------------------------------- hilos #
     def _run(self, fn: Callable, on_result: Callable, on_progress: Optional[Callable] = None, busy: bool = True) -> None:
