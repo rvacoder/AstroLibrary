@@ -1,0 +1,42 @@
+# Entorno y cachés generados por run.bat / Python
+.venv/
+venv/
+.cache/
+__pycache__/
+*.py[cod]
+
+# Preferencias locales de la app (guardan la última carpeta abierta)
+fits_organizer_settings.json
+*.tmp
+
+# Datos del usuario: nunca subir sesiones, FITS ni filtros propios
+fits_organizer_session.json
+fits_organizer_session.*.json
+fits_analysis.json
+fits_analysis.json.migrated
+data/user_filters.json
+*.fits
+*.fit
+*.fts
+*.FITS
+*.FIT
+*.FTS
+*.xisf
+
+# Salidas de diagnóstico y capturas sueltas
+tools/out/
+/captura.png
+
+# Empaquetado (PyInstaller) y archivos comprimidos
+build/
+dist/
+*.spec
+*.zip
+
+# Sistema / editores
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

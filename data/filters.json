@@ -1,0 +1,2394 @@
+{
+  "schema_version": "1.0",
+  "generated": "2026-12-07",
+  "description": "Base de datos local de filtros para Fits Organizer. Estática: la app no se conecta a internet.",
+  "matching": "Normalizar FILTER (mayúsculas, sin espacios/guiones/guiones bajos) y comparar con aliases normalizados. Coincidencia exacta primero; si ninguna, usar la entrada genérica (generic=true). Con contexto (p. ej. INSTRUME Seestar) priorizar sus entradas.",
+  "emission_lines_nm": {
+    "Ha": {
+      "nm": 656.3,
+      "label": "H-alfa"
+    },
+    "Hb": {
+      "nm": 486.1,
+      "label": "H-beta"
+    },
+    "OIII": {
+      "nm": [
+        495.9,
+        500.7
+      ],
+      "label": "[O III] 4959/5007"
+    },
+    "NII": {
+      "nm": [
+        654.8,
+        658.3
+      ],
+      "label": "[N II] 6548/6583"
+    },
+    "SII": {
+      "nm": [
+        671.6,
+        673.1
+      ],
+      "label": "[S II] 6716/6731"
+    }
+  },
+  "emission_lines_source": "https://pages.astronomy.ua.edu/keel/galaxies/emission.html",
+  "types": {
+    "sin_filtro": "Sin filtro / OSC directo",
+    "banda_ancha": "L, R, G, B, UV/IR cut, clear",
+    "antipolucion_banda_ancha": "Bloquea líneas de alumbrado y deja continuo (L-Pro, CLS)",
+    "multibanda": "Dual/tri/quad-band para OSC (pasan 2-5 líneas de emisión)",
+    "banda_estrecha": "Una sola línea (Ha, OIII, SII, Hb, NII), normalmente con cámara mono"
+  },
+  "verification_levels": {
+    "verificado": "Todos los datos numéricos rellenos vienen de la fuente citada",
+    "parcial": "Hay datos verificados pero algún campo queda null (ver pending)",
+    "por_verificar": "Faltan datos clave (ver pending)",
+    "regla": "Entrada genérica para resolver alias; valores típicos, no de un producto"
+  },
+  "filters": [
+    {
+      "id": "none",
+      "name": "Sin filtro / OSC sin filtro",
+      "name_en": "No filter / OSC without filter",
+      "manufacturer": null,
+      "generic": true,
+      "aliases": [
+        "",
+        "NONE",
+        "NO FILTER",
+        "NOFILTER",
+        "OSC",
+        "OPEN",
+        "EMPTY",
+        "N/A"
+      ],
+      "type": "sin_filtro",
+      "channel": null,
+      "bands": [],
+      "total_bandwidth_nm": null,
+      "recommended_camera": "ambas",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "el más alto (incluye IR si el sensor no tiene corte)",
+        "seeing": "con OSC sin corte IR las estrellas pueden hincharse (IR desenfocado en refractores)",
+        "exposure": "cortas",
+        "stars": "máximo",
+        "rejection_hint": "como L; vigilar FWHM si falta corte UV/IR"
+      },
+      "notes": "Si FILTER falta en el header se asume esta clase. CLEAR puede ser un filtro transparente real: ver alias 'clear'.",
+      "verification": "regla",
+      "pending": [],
+      "sources": []
+    },
+    {
+      "id": "clear",
+      "name": "Clear (transparente, sin corte)",
+      "name_en": "Clear (transparent, no cut)",
+      "manufacturer": null,
+      "generic": true,
+      "aliases": [
+        "CLEAR",
+        "C",
+        "CLR",
+        "TRANSPARENT"
+      ],
+      "type": "banda_ancha",
+      "channel": null,
+      "bands": [
+        {
+          "line": "broad",
+          "cwl_nm": null,
+          "fwhm_nm": null,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": null,
+      "recommended_camera": "ambas",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "el más alto (incluye IR si el sensor no tiene corte)",
+        "seeing": "con OSC sin corte IR las estrellas pueden hincharse (IR desenfocado en refractores)",
+        "exposure": "cortas",
+        "stars": "máximo",
+        "rejection_hint": "como L; vigilar FWHM si falta corte UV/IR"
+      },
+      "notes": "Rango depende del sensor (~350-1000 nm). Sin datos fijos.",
+      "verification": "regla",
+      "pending": [],
+      "sources": []
+    },
+    {
+      "id": "lum",
+      "name": "Luminancia (genérico)",
+      "name_en": "Luminance (generic)",
+      "manufacturer": null,
+      "generic": true,
+      "aliases": [
+        "L",
+        "LUM",
+        "LUMINANCE",
+        "LUMINANCIA",
+        "LUMA",
+        "L-RGB L",
+        "LUMINANCE FILTER",
+        "LUMINOSITY",
+        "LUMINOSIDAD",
+        "LUM FILTER"
+      ],
+      "type": "banda_ancha",
+      "channel": "L",
+      "bands": [
+        {
+          "line": "L",
+          "cwl_nm": null,
+          "fwhm_nm": null,
+          "range_nm": [
+            400,
+            700
+          ],
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": null,
+      "recommended_camera": "ambas",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "alto (mayor fondo de cielo de todos)",
+        "seeing": "FWHM de referencia; mezcla de longitudes de onda",
+        "exposure": "cortas (30-180 s típicas)",
+        "stars": "máximo número de estrellas",
+        "rejection_hint": "umbrales de fondo y SNR más estrictos; sensible a nubes y contaminación lumínica"
+      },
+      "notes": "Rango típico 400-700 nm (UV/IR cut). El rango exacto varía por fabricante: usar la entrada específica si se conoce.",
+      "verification": "regla",
+      "pending": [
+        "range_nm exacto (depende del fabricante)"
+      ],
+      "sources": []
+    },
+    {
+      "id": "rgb_r",
+      "name": "R (genérico)",
+      "name_en": "R (generic)",
+      "manufacturer": null,
+      "generic": true,
+      "aliases": [
+        "R",
+        "RED",
+        "ROJO",
+        "RED FILTER",
+        "R FILTER",
+        "ROJO FILTRO"
+      ],
+      "type": "banda_ancha",
+      "channel": "R",
+      "bands": [
+        {
+          "line": "R",
+          "cwl_nm": null,
+          "fwhm_nm": null,
+          "range_nm": [
+            600,
+            700
+          ],
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": null,
+      "recommended_camera": "ambas",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "medio (~1/3 de L)",
+        "seeing": "B suele dar FWHM mayor (seeing y foco cromático); R la menor",
+        "exposure": "cortas-medias",
+        "stars": "algo menos que L",
+        "rejection_hint": "comparar FWHM sólo dentro del mismo canal; B tolera FWHM algo mayor"
+      },
+      "notes": "Rango aproximado; varía por fabricante.",
+      "verification": "regla",
+      "pending": [
+        "range_nm exacto (depende del fabricante)"
+      ],
+      "sources": []
+    },
+    {
+      "id": "rgb_g",
+      "name": "G (genérico)",
+      "name_en": "G (generic)",
+      "manufacturer": null,
+      "generic": true,
+      "aliases": [
+        "G",
+        "GREEN",
+        "VERDE",
+        "GREEN FILTER",
+        "G FILTER"
+      ],
+      "type": "banda_ancha",
+      "channel": "G",
+      "bands": [
+        {
+          "line": "G",
+          "cwl_nm": null,
+          "fwhm_nm": null,
+          "range_nm": [
+            500,
+            600
+          ],
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": null,
+      "recommended_camera": "ambas",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "medio (~1/3 de L)",
+        "seeing": "B suele dar FWHM mayor (seeing y foco cromático); R la menor",
+        "exposure": "cortas-medias",
+        "stars": "algo menos que L",
+        "rejection_hint": "comparar FWHM sólo dentro del mismo canal; B tolera FWHM algo mayor"
+      },
+      "notes": "Rango aproximado; varía por fabricante.",
+      "verification": "regla",
+      "pending": [
+        "range_nm exacto (depende del fabricante)"
+      ],
+      "sources": []
+    },
+    {
+      "id": "rgb_b",
+      "name": "B (genérico)",
+      "name_en": "B (generic)",
+      "manufacturer": null,
+      "generic": true,
+      "aliases": [
+        "B",
+        "BLUE",
+        "AZUL",
+        "BLUE FILTER",
+        "B FILTER"
+      ],
+      "type": "banda_ancha",
+      "channel": "B",
+      "bands": [
+        {
+          "line": "B",
+          "cwl_nm": null,
+          "fwhm_nm": null,
+          "range_nm": [
+            400,
+            500
+          ],
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": null,
+      "recommended_camera": "ambas",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "medio (~1/3 de L)",
+        "seeing": "B suele dar FWHM mayor (seeing y foco cromático); R la menor",
+        "exposure": "cortas-medias",
+        "stars": "algo menos que L",
+        "rejection_hint": "comparar FWHM sólo dentro del mismo canal; B tolera FWHM algo mayor"
+      },
+      "notes": "Rango aproximado; varía por fabricante.",
+      "verification": "regla",
+      "pending": [
+        "range_nm exacto (depende del fabricante)"
+      ],
+      "sources": []
+    },
+    {
+      "id": "nb_ha",
+      "name": "Ha banda estrecha (genérico)",
+      "name_en": "Ha narrowband (generic)",
+      "manufacturer": null,
+      "generic": true,
+      "aliases": [
+        "HA",
+        "H-A",
+        "H-ALPHA",
+        "HALPHA",
+        "H ALPHA",
+        "H_ALPHA",
+        "HYDROGEN ALPHA",
+        "H",
+        "HYDROGEN-ALPHA",
+        "HYDROGEN",
+        "H-ALFA",
+        "H ALFA",
+        "HALFA",
+        "HIDROGENO",
+        "HIDROGENO ALFA",
+        "HIDROGENO ALPHA",
+        "HIDROGENO-ALFA",
+        "HA FILTER",
+        "H-ALPHA FILTER",
+        "HALPHA FILTER"
+      ],
+      "type": "banda_estrecha",
+      "channel": "Ha",
+      "bands": [
+        {
+          "line": "Ha",
+          "cwl_nm": 656.3,
+          "fwhm_nm": null,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": null,
+      "recommended_camera": "ambas",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "muy bajo",
+        "seeing": "Ha/SII (rojo) suelen dar FWHM algo menor que OIII",
+        "exposure": "largas (180-600 s+)",
+        "stars": "muchas menos estrellas detectadas que en L",
+        "rejection_hint": "SNR por estrella baja y conteo de estrellas menor; no usar umbrales absolutos de L; la Luna afecta poco a Ha/SII y más a OIII"
+      },
+      "notes": "CWL = línea de emisión. FWHM típico 3-12 nm según fabricante; usar la entrada específica si se conoce.",
+      "verification": "regla",
+      "pending": [
+        "fwhm_nm (depende del fabricante)"
+      ],
+      "sources": [
+        "https://pages.astronomy.ua.edu/keel/galaxies/emission.html"
+      ]
+    },
+    {
+      "id": "nb_oiii",
+      "name": "OIII banda estrecha (genérico)",
+      "name_en": "OIII narrowband (generic)",
+      "manufacturer": null,
+      "generic": true,
+      "aliases": [
+        "OIII",
+        "O3",
+        "O-III",
+        "O 3",
+        "OXYGEN",
+        "O",
+        "OXYGEN III",
+        "OXYGEN-III",
+        "OXYGEN 3",
+        "OXYGEN3",
+        "OXYGEN-3",
+        "OXIGENO",
+        "OXIGENO III",
+        "OXIGENO 3",
+        "OIII FILTER",
+        "O III"
+      ],
+      "type": "banda_estrecha",
+      "channel": "OIII",
+      "bands": [
+        {
+          "line": "OIII",
+          "cwl_nm": 500.7,
+          "fwhm_nm": null,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": null,
+      "recommended_camera": "ambas",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "muy bajo",
+        "seeing": "Ha/SII (rojo) suelen dar FWHM algo menor que OIII",
+        "exposure": "largas (180-600 s+)",
+        "stars": "muchas menos estrellas detectadas que en L",
+        "rejection_hint": "SNR por estrella baja y conteo de estrellas menor; no usar umbrales absolutos de L; la Luna afecta poco a Ha/SII y más a OIII"
+      },
+      "notes": "CWL = línea de emisión. FWHM típico 3-12 nm según fabricante; usar la entrada específica si se conoce.",
+      "verification": "regla",
+      "pending": [
+        "fwhm_nm (depende del fabricante)"
+      ],
+      "sources": [
+        "https://pages.astronomy.ua.edu/keel/galaxies/emission.html"
+      ]
+    },
+    {
+      "id": "nb_sii",
+      "name": "SII banda estrecha (genérico)",
+      "name_en": "SII narrowband (generic)",
+      "manufacturer": null,
+      "generic": true,
+      "aliases": [
+        "SII",
+        "S2",
+        "S-II",
+        "S 2",
+        "SULFUR",
+        "SULPHUR",
+        "S",
+        "SULFUR II",
+        "SULPHUR II",
+        "SULFUR-II",
+        "SULPHUR-II",
+        "SULFUR 2",
+        "SULPHUR 2",
+        "SULFUR2",
+        "SULPHUR2",
+        "AZUFRE",
+        "AZUFRE II",
+        "SII FILTER",
+        "S II"
+      ],
+      "type": "banda_estrecha",
+      "channel": "SII",
+      "bands": [
+        {
+          "line": "SII",
+          "cwl_nm": 673.1,
+          "fwhm_nm": null,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": null,
+      "recommended_camera": "ambas",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "muy bajo",
+        "seeing": "Ha/SII (rojo) suelen dar FWHM algo menor que OIII",
+        "exposure": "largas (180-600 s+)",
+        "stars": "muchas menos estrellas detectadas que en L",
+        "rejection_hint": "SNR por estrella baja y conteo de estrellas menor; no usar umbrales absolutos de L; la Luna afecta poco a Ha/SII y más a OIII"
+      },
+      "notes": "CWL = línea de emisión. FWHM típico 3-12 nm según fabricante; usar la entrada específica si se conoce.",
+      "verification": "regla",
+      "pending": [
+        "fwhm_nm (depende del fabricante)"
+      ],
+      "sources": [
+        "https://pages.astronomy.ua.edu/keel/galaxies/emission.html"
+      ]
+    },
+    {
+      "id": "nb_hb",
+      "name": "Hb banda estrecha (genérico)",
+      "name_en": "Hb narrowband (generic)",
+      "manufacturer": null,
+      "generic": true,
+      "aliases": [
+        "HB",
+        "H-BETA",
+        "HBETA",
+        "H BETA",
+        "HYDROGEN-BETA",
+        "HYDROGEN BETA",
+        "H-BETA FILTER",
+        "HIDROGENO BETA",
+        "H BETA FILTER"
+      ],
+      "type": "banda_estrecha",
+      "channel": "Hb",
+      "bands": [
+        {
+          "line": "Hb",
+          "cwl_nm": 486.1,
+          "fwhm_nm": null,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": null,
+      "recommended_camera": "ambas",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "muy bajo",
+        "seeing": "Ha/SII (rojo) suelen dar FWHM algo menor que OIII",
+        "exposure": "largas (180-600 s+)",
+        "stars": "muchas menos estrellas detectadas que en L",
+        "rejection_hint": "SNR por estrella baja y conteo de estrellas menor; no usar umbrales absolutos de L; la Luna afecta poco a Ha/SII y más a OIII"
+      },
+      "notes": "CWL = línea de emisión. FWHM típico 3-12 nm según fabricante; usar la entrada específica si se conoce.",
+      "verification": "regla",
+      "pending": [
+        "fwhm_nm (depende del fabricante)"
+      ],
+      "sources": [
+        "https://pages.astronomy.ua.edu/keel/galaxies/emission.html"
+      ]
+    },
+    {
+      "id": "nb_nii",
+      "name": "NII banda estrecha (genérico)",
+      "name_en": "NII narrowband (generic)",
+      "manufacturer": null,
+      "generic": true,
+      "aliases": [
+        "NII",
+        "N2",
+        "N-II",
+        "NITROGEN",
+        "NITROGEN II",
+        "NITROGEN-II",
+        "NITROGENO",
+        "NITROGENO II",
+        "N II"
+      ],
+      "type": "banda_estrecha",
+      "channel": "NII",
+      "bands": [
+        {
+          "line": "NII",
+          "cwl_nm": 658.3,
+          "fwhm_nm": null,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": null,
+      "recommended_camera": "ambas",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "muy bajo",
+        "seeing": "Ha/SII (rojo) suelen dar FWHM algo menor que OIII",
+        "exposure": "largas (180-600 s+)",
+        "stars": "muchas menos estrellas detectadas que en L",
+        "rejection_hint": "SNR por estrella baja y conteo de estrellas menor; no usar umbrales absolutos de L; la Luna afecta poco a Ha/SII y más a OIII"
+      },
+      "notes": "CWL = línea de emisión. FWHM típico 3-12 nm según fabricante; usar la entrada específica si se conoce.",
+      "verification": "regla",
+      "pending": [
+        "fwhm_nm (depende del fabricante)"
+      ],
+      "sources": [
+        "https://pages.astronomy.ua.edu/keel/galaxies/emission.html"
+      ]
+    },
+    {
+      "id": "uvir",
+      "name": "UV/IR cut (genérico)",
+      "name_en": "UV/IR cut (generic)",
+      "manufacturer": null,
+      "generic": true,
+      "aliases": [
+        "UV/IR",
+        "UVIR",
+        "UV-IR",
+        "UV IR CUT",
+        "UVIRCUT",
+        "IRCUT",
+        "IR CUT",
+        "IR-CUT",
+        "UV/IR CUT",
+        "L-UV/IR"
+      ],
+      "type": "banda_ancha",
+      "channel": "L",
+      "bands": [
+        {
+          "line": "broad",
+          "cwl_nm": null,
+          "fwhm_nm": null,
+          "range_nm": [
+            400,
+            700
+          ],
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": null,
+      "recommended_camera": "ambas",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "alto (mayor fondo de cielo de todos)",
+        "seeing": "FWHM de referencia; mezcla de longitudes de onda",
+        "exposure": "cortas (30-180 s típicas)",
+        "stars": "máximo número de estrellas",
+        "rejection_hint": "umbrales de fondo y SNR más estrictos; sensible a nubes y contaminación lumínica"
+      },
+      "notes": "Equivale a luminancia para cámaras OSC. Rango típico ~400-700 nm.",
+      "verification": "regla",
+      "pending": [
+        "range_nm exacto (depende del fabricante)"
+      ],
+      "sources": []
+    },
+    {
+      "id": "lp_generic",
+      "name": "Antipolución banda ancha (genérico)",
+      "name_en": "Broadband light-pollution (generic)",
+      "manufacturer": null,
+      "generic": true,
+      "aliases": [
+        "LP",
+        "LPR",
+        "LPS",
+        "LIGHT POLLUTION",
+        "UHC"
+      ],
+      "type": "antipolucion_banda_ancha",
+      "channel": null,
+      "bands": [],
+      "total_bandwidth_nm": null,
+      "recommended_camera": "ambas",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "medio (recorta líneas de farolas)",
+        "seeing": "similar a sin filtro",
+        "exposure": "cortas-medias",
+        "stars": "casi como sin filtro",
+        "rejection_hint": "tratar casi como banda ancha; el fondo depende mucho del tipo de alumbrado"
+      },
+      "notes": "Bloquea líneas de sodio/mercurio. Nota: en Seestar 'LP' es su filtro dual-band (ver seestar_lp).",
+      "verification": "regla",
+      "pending": [],
+      "sources": []
+    },
+    {
+      "id": "antlia_quad",
+      "name": "Antlia Quad Band Anti-Light Pollution",
+      "manufacturer": "Antlia",
+      "generic": false,
+      "aliases": [
+        "ANTQUAD",
+        "ANT QUAD",
+        "ANT-QUAD",
+        "ANTLIA QUAD",
+        "ANTLIA QUADBAND",
+        "ANTLIA QUAD BAND",
+        "QUADBAND",
+        "QUAD BAND",
+        "QUAD"
+      ],
+      "type": "multibanda",
+      "channel": null,
+      "bands": [
+        {
+          "line": "Hb",
+          "cwl_nm": 486.1,
+          "fwhm_nm": null,
+          "range_nm": null,
+          "peak_transmission_pct": 92
+        },
+        {
+          "line": "OIII",
+          "cwl_nm": 500.7,
+          "fwhm_nm": null,
+          "range_nm": null,
+          "peak_transmission_pct": 92
+        },
+        {
+          "line": "NII",
+          "cwl_nm": 658.3,
+          "fwhm_nm": null,
+          "range_nm": null,
+          "peak_transmission_pct": 92
+        },
+        {
+          "line": "Ha",
+          "cwl_nm": 656.3,
+          "fwhm_nm": null,
+          "range_nm": null,
+          "peak_transmission_pct": 92
+        },
+        {
+          "line": "SII",
+          "cwl_nm": 671.6,
+          "fwhm_nm": null,
+          "range_nm": null,
+          "peak_transmission_pct": 92
+        }
+      ],
+      "total_bandwidth_nm": null,
+      "recommended_camera": "OSC y mono (mejor con ventana AR que deja pasar NIR)",
+      "fast_optics_min_fratio": 2.0,
+      "effects": {
+        "background": "bajo (bloquea la mayor parte del continuo)",
+        "seeing": "mezcla rojo/verde-azul; con OSC cada canal Bayer ve líneas distintas",
+        "exposure": "medias-largas (120-300 s+)",
+        "stars": "menos estrellas que sin filtro",
+        "rejection_hint": "fondo y conteo de estrellas intermedios entre banda ancha y banda estrecha; escalar umbrales por ancho total de banda"
+      },
+      "notes": "Equipo de prueba del usuario (FILTER = 'ANTQUAD' en sus headers). Pasa también NIR: con cámaras con ventana AR (no UV/IR) el fondo y el tamaño de estrellas pueden aumentar respecto a un dual-band estrecho. Bloqueo >=OD4 300-1050 nm, espesor 2 mm.",
+      "verification": "parcial",
+      "pending": [
+        "fwhm_nm de cada banda (el fabricante solo dice 'broad bandpass')",
+        "transmisión NIR exacta"
+      ],
+      "sources": [
+        "https://firstlightoptics.com/light-pollution-reduction/antlia-quad-band-light-pollution-filter.html",
+        "https://astroworldtelescopes.com/products/antlia-filters-quad-band-anti-light-pollution-filters"
+      ]
+    },
+    {
+      "id": "antlia_alpt_5nm",
+      "name": "Antlia ALP-T Dual Band 5nm Ha/OIII",
+      "manufacturer": "Antlia",
+      "generic": false,
+      "aliases": [
+        "ALP-T",
+        "ALPT",
+        "ALP-T 5NM",
+        "ANTLIA ALP-T",
+        "ALPT5"
+      ],
+      "type": "multibanda",
+      "channel": null,
+      "bands": [
+        {
+          "line": "OIII",
+          "cwl_nm": 500.7,
+          "fwhm_nm": 5,
+          "range_nm": null,
+          "peak_transmission_pct": 82
+        },
+        {
+          "line": "Ha",
+          "cwl_nm": 656.3,
+          "fwhm_nm": 5,
+          "range_nm": null,
+          "peak_transmission_pct": 90
+        }
+      ],
+      "total_bandwidth_nm": 10,
+      "recommended_camera": "OSC",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "bajo (bloquea la mayor parte del continuo)",
+        "seeing": "mezcla rojo/verde-azul; con OSC cada canal Bayer ve líneas distintas",
+        "exposure": "medias-largas (120-300 s+)",
+        "stars": "menos estrellas que sin filtro",
+        "rejection_hint": "fondo y conteo de estrellas intermedios entre banda ancha y banda estrecha; escalar umbrales por ancho total de banda"
+      },
+      "notes": "Bloqueo >=OD4.5 300-1100 nm. Existe versión Highspeed para f/2.2-f/3.6.",
+      "verification": "verificado",
+      "pending": [],
+      "sources": [
+        "https://firstlightoptics.com/antlia/antlia-alp-t-dual-band-5nm-filter.html"
+      ]
+    },
+    {
+      "id": "antlia_alpt_3nm_haoiii",
+      "name": "Antlia ALP-T Dual Band 3nm Ha/OIII",
+      "manufacturer": "Antlia",
+      "generic": false,
+      "aliases": [
+        "ALP-T 3NM",
+        "ALPT3",
+        "ALP-T HA-OIII 3NM"
+      ],
+      "type": "multibanda",
+      "channel": null,
+      "bands": [
+        {
+          "line": "OIII",
+          "cwl_nm": 500.7,
+          "fwhm_nm": 3,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        },
+        {
+          "line": "Ha",
+          "cwl_nm": 656.3,
+          "fwhm_nm": 3,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": 6,
+      "recommended_camera": "OSC",
+      "fast_optics_min_fratio": 4.0,
+      "effects": {
+        "background": "muy bajo",
+        "seeing": "Ha/SII (rojo) suelen dar FWHM algo menor que OIII",
+        "exposure": "largas (180-600 s+)",
+        "stars": "muchas menos estrellas detectadas que en L",
+        "rejection_hint": "SNR por estrella baja y conteo de estrellas menor; no usar umbrales absolutos de L; la Luna afecta poco a Ha/SII y más a OIII"
+      },
+      "notes": "FWHM y f/4 tomados del nombre comercial del producto.",
+      "verification": "parcial",
+      "pending": [
+        "peak_transmission_pct"
+      ],
+      "sources": [
+        "https://agenaastro.com/antlia-alp-t-dual-narrowband-3nm-oiii-h-a-filter-2in.html"
+      ]
+    },
+    {
+      "id": "antlia_alpt_35nm_siihb",
+      "name": "Antlia ALP-T Dual Band 3.5nm SII/Hb",
+      "manufacturer": "Antlia",
+      "generic": false,
+      "aliases": [
+        "ALP-T SII-HB",
+        "ALP-T 3.5NM",
+        "ALPT35"
+      ],
+      "type": "multibanda",
+      "channel": null,
+      "bands": [
+        {
+          "line": "Hb",
+          "cwl_nm": 486.1,
+          "fwhm_nm": 3.5,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        },
+        {
+          "line": "SII",
+          "cwl_nm": 671.6,
+          "fwhm_nm": 3.5,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": 7.0,
+      "recommended_camera": "OSC",
+      "fast_optics_min_fratio": 4.0,
+      "effects": {
+        "background": "muy bajo",
+        "seeing": "Ha/SII (rojo) suelen dar FWHM algo menor que OIII",
+        "exposure": "largas (180-600 s+)",
+        "stars": "muchas menos estrellas detectadas que en L",
+        "rejection_hint": "SNR por estrella baja y conteo de estrellas menor; no usar umbrales absolutos de L; la Luna afecta poco a Ha/SII y más a OIII"
+      },
+      "notes": "FWHM y f/4 tomados del nombre comercial del producto.",
+      "verification": "parcial",
+      "pending": [
+        "peak_transmission_pct"
+      ],
+      "sources": [
+        "https://agenaastro.com/antlia-alp-t-dual-narrowband-3-5nm-sii-h-b-filter-2in.html"
+      ]
+    },
+    {
+      "id": "optolong_lextreme",
+      "name": "Optolong L-eXtreme",
+      "manufacturer": "Optolong",
+      "generic": false,
+      "aliases": [
+        "L-EXTREME",
+        "LEXTREME",
+        "L-EXT",
+        "LXTREME",
+        "L EXTREME",
+        "OPTOLONG L-EXTREME"
+      ],
+      "type": "multibanda",
+      "channel": null,
+      "bands": [
+        {
+          "line": "OIII",
+          "cwl_nm": 500.7,
+          "fwhm_nm": 7,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        },
+        {
+          "line": "Ha",
+          "cwl_nm": 656.3,
+          "fwhm_nm": 7,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": 14,
+      "recommended_camera": "OSC",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "bajo (bloquea la mayor parte del continuo)",
+        "seeing": "mezcla rojo/verde-azul; con OSC cada canal Bayer ve líneas distintas",
+        "exposure": "medias-largas (120-300 s+)",
+        "stars": "menos estrellas que sin filtro",
+        "rejection_hint": "fondo y conteo de estrellas intermedios entre banda ancha y banda estrecha; escalar umbrales por ancho total de banda"
+      },
+      "notes": "Dos pasabandas de 7 nm (Ha y OIII).",
+      "verification": "parcial",
+      "pending": [
+        "peak_transmission_pct por banda"
+      ],
+      "sources": [
+        "https://www.astroshop.eu/uhc-filters/optolong-filters-l-extreme-2-/p,66894"
+      ]
+    },
+    {
+      "id": "optolong_lenhance",
+      "name": "Optolong L-eNhance",
+      "manufacturer": "Optolong",
+      "generic": false,
+      "aliases": [
+        "L-ENHANCE",
+        "LENHANCE",
+        "L-ENH",
+        "L ENHANCE",
+        "OPTOLONG L-ENHANCE"
+      ],
+      "type": "multibanda",
+      "channel": null,
+      "bands": [
+        {
+          "line": "Hb+OIII",
+          "cwl_nm": null,
+          "fwhm_nm": 24,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        },
+        {
+          "line": "Ha",
+          "cwl_nm": 656.3,
+          "fwhm_nm": 10,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": 34,
+      "recommended_camera": "OSC",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "bajo (bloquea la mayor parte del continuo)",
+        "seeing": "mezcla rojo/verde-azul; con OSC cada canal Bayer ve líneas distintas",
+        "exposure": "medias-largas (120-300 s+)",
+        "stars": "menos estrellas que sin filtro",
+        "rejection_hint": "fondo y conteo de estrellas intermedios entre banda ancha y banda estrecha; escalar umbrales por ancho total de banda"
+      },
+      "notes": "Tri-banda: una banda de 24 nm que cubre Hb+OIII y otra de 10 nm en Ha. Transmisión máx. ~90%.",
+      "verification": "parcial",
+      "pending": [
+        "cwl_nm de la banda Hb+OIII",
+        "confirmar si los anchos son FWHM"
+      ],
+      "sources": [
+        "https://optcorp.com/products/optolong-l-enhance-filter-2"
+      ]
+    },
+    {
+      "id": "optolong_lultimate",
+      "name": "Optolong L-Ultimate",
+      "manufacturer": "Optolong",
+      "generic": false,
+      "aliases": [
+        "L-ULTIMATE",
+        "LULTIMATE",
+        "L-ULT",
+        "L ULTIMATE"
+      ],
+      "type": "multibanda",
+      "channel": null,
+      "bands": [
+        {
+          "line": "OIII",
+          "cwl_nm": 500.7,
+          "fwhm_nm": 3,
+          "range_nm": null,
+          "peak_transmission_pct": 90
+        },
+        {
+          "line": "Ha",
+          "cwl_nm": 656.3,
+          "fwhm_nm": 3,
+          "range_nm": null,
+          "peak_transmission_pct": 90
+        }
+      ],
+      "total_bandwidth_nm": 6,
+      "recommended_camera": "OSC",
+      "fast_optics_min_fratio": 4.0,
+      "effects": {
+        "background": "muy bajo",
+        "seeing": "Ha/SII (rojo) suelen dar FWHM algo menor que OIII",
+        "exposure": "largas (180-600 s+)",
+        "stars": "muchas menos estrellas detectadas que en L",
+        "rejection_hint": "SNR por estrella baja y conteo de estrellas menor; no usar umbrales absolutos de L; la Luna afecta poco a Ha/SII y más a OIII"
+      },
+      "notes": "3 nm por banda, recomendado f/4 o más lento. Bloqueo >OD4 300-1000 nm.",
+      "verification": "verificado",
+      "pending": [],
+      "sources": [
+        "https://www.firstlightoptics.com/all-filters/optolong-3nm-dual-band-l-ultimate-light-pollution-filter.html",
+        "https://optcorp.com/products/optolong-l-ultimate-dual-3nm-filter"
+      ]
+    },
+    {
+      "id": "optolong_lquadenhance",
+      "name": "Optolong L-Quad Enhance",
+      "manufacturer": "Optolong",
+      "generic": false,
+      "aliases": [
+        "L-QUAD",
+        "L-QEF",
+        "LQEF",
+        "L-QUAD ENHANCE",
+        "LQUAD"
+      ],
+      "type": "multibanda",
+      "channel": null,
+      "bands": [
+        {
+          "line": "Hb",
+          "cwl_nm": 486.1,
+          "fwhm_nm": null,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        },
+        {
+          "line": "OIII",
+          "cwl_nm": 500.7,
+          "fwhm_nm": null,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        },
+        {
+          "line": "Ha",
+          "cwl_nm": 656.3,
+          "fwhm_nm": null,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        },
+        {
+          "line": "SII",
+          "cwl_nm": 671.6,
+          "fwhm_nm": null,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": null,
+      "recommended_camera": "OSC",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "bajo (bloquea la mayor parte del continuo)",
+        "seeing": "mezcla rojo/verde-azul; con OSC cada canal Bayer ve líneas distintas",
+        "exposure": "medias-largas (120-300 s+)",
+        "stars": "menos estrellas que sin filtro",
+        "rejection_hint": "fondo y conteo de estrellas intermedios entre banda ancha y banda estrecha; escalar umbrales por ancho total de banda"
+      },
+      "notes": "Cuatro líneas (Hb/OIII/Ha/SII) con >90% de transmisión según la tienda.",
+      "verification": "por_verificar",
+      "pending": [
+        "fwhm_nm de cada banda (la ficha consultada es contradictoria)"
+      ],
+      "sources": [
+        "https://milehighastro.com/collections/sales-tax-override/products/optolong-l-quad-enhance-filter"
+      ]
+    },
+    {
+      "id": "optolong_lpro",
+      "name": "Optolong L-Pro",
+      "manufacturer": "Optolong",
+      "generic": false,
+      "aliases": [
+        "L-PRO",
+        "LPRO",
+        "L PRO",
+        "OPTOLONG L-PRO"
+      ],
+      "type": "antipolucion_banda_ancha",
+      "channel": null,
+      "bands": [
+        {
+          "line": "broad",
+          "cwl_nm": null,
+          "fwhm_nm": null,
+          "range_nm": [
+            380,
+            750
+          ],
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": null,
+      "recommended_camera": "ambas",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "medio (recorta líneas de farolas)",
+        "seeing": "similar a sin filtro",
+        "exposure": "cortas-medias",
+        "stars": "casi como sin filtro",
+        "rejection_hint": "tratar casi como banda ancha; el fondo depende mucho del tipo de alumbrado"
+      },
+      "notes": "Pasa Hb, OIII, Ha, NII, SII y continuo; bloquea Na 589 nm y Hg 435/578 nm. Bloquea IR 700-1100 nm.",
+      "verification": "parcial",
+      "pending": [
+        "anchos exactos de las ventanas bloqueadas"
+      ],
+      "sources": [
+        "https://optolong.com/cms/document/detail/id/13.html",
+        "https://www.astroshop.eu/broadband-filters/optolong-filters-l-pro-2-/p,59435"
+      ]
+    },
+    {
+      "id": "optolong_cls",
+      "name": "Optolong CLS / CLS-CCD",
+      "manufacturer": "Optolong",
+      "generic": false,
+      "aliases": [
+        "CLS",
+        "CLS-CCD",
+        "CLSCCD",
+        "OPTOLONG CLS"
+      ],
+      "type": "antipolucion_banda_ancha",
+      "channel": null,
+      "bands": [],
+      "total_bandwidth_nm": null,
+      "recommended_camera": "ambas",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "medio (recorta líneas de farolas)",
+        "seeing": "similar a sin filtro",
+        "exposure": "cortas-medias",
+        "stars": "casi como sin filtro",
+        "rejection_hint": "tratar casi como banda ancha; el fondo depende mucho del tipo de alumbrado"
+      },
+      "notes": "CLS-CCD incluye corte IR.",
+      "verification": "por_verificar",
+      "pending": [
+        "pasabandas en nm"
+      ],
+      "sources": [
+        "https://agenaastro.com/optolong-2-city-light-pollution-reduction-cls-ccd-filter.html"
+      ]
+    },
+    {
+      "id": "zwo_duoband",
+      "name": "ZWO Duo-Band",
+      "manufacturer": "ZWO",
+      "generic": false,
+      "aliases": [
+        "DUO-BAND",
+        "DUOBAND",
+        "DUO BAND",
+        "ZWO DUO",
+        "ZWO DUO-BAND",
+        "DUO"
+      ],
+      "type": "multibanda",
+      "channel": null,
+      "bands": [
+        {
+          "line": "OIII",
+          "cwl_nm": 500.7,
+          "fwhm_nm": 35,
+          "range_nm": null,
+          "peak_transmission_pct": 90
+        },
+        {
+          "line": "Ha",
+          "cwl_nm": 656.3,
+          "fwhm_nm": 15,
+          "range_nm": null,
+          "peak_transmission_pct": 80
+        }
+      ],
+      "total_bandwidth_nm": 50,
+      "recommended_camera": "OSC",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "bajo (bloquea la mayor parte del continuo)",
+        "seeing": "mezcla rojo/verde-azul; con OSC cada canal Bayer ve líneas distintas",
+        "exposure": "medias-largas (120-300 s+)",
+        "stars": "menos estrellas que sin filtro",
+        "rejection_hint": "fondo y conteo de estrellas intermedios entre banda ancha y banda estrecha; escalar umbrales por ancho total de banda"
+      },
+      "notes": null,
+      "verification": "parcial",
+      "pending": [
+        "confirmar si los anchos son FWHM"
+      ],
+      "sources": [
+        "https://www.zwoastro.com/product/duo-band-filters"
+      ]
+    },
+    {
+      "id": "zwo_ha_7nm",
+      "name": "ZWO Ha 7nm",
+      "manufacturer": "ZWO",
+      "generic": false,
+      "aliases": [
+        "ZWO HA",
+        "HA 7NM",
+        "HA7NM",
+        "HA7"
+      ],
+      "type": "banda_estrecha",
+      "channel": "Ha",
+      "bands": [
+        {
+          "line": "Ha",
+          "cwl_nm": 656,
+          "fwhm_nm": 7,
+          "range_nm": null,
+          "peak_transmission_pct": 90
+        }
+      ],
+      "total_bandwidth_nm": 7,
+      "recommended_camera": "mono",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "muy bajo",
+        "seeing": "Ha/SII (rojo) suelen dar FWHM algo menor que OIII",
+        "exposure": "largas (180-600 s+)",
+        "stars": "muchas menos estrellas detectadas que en L",
+        "rejection_hint": "SNR por estrella baja y conteo de estrellas menor; no usar umbrales absolutos de L; la Luna afecta poco a Ha/SII y más a OIII"
+      },
+      "notes": "FWHM 7±0.5 nm; bloqueo OD3.",
+      "verification": "verificado",
+      "pending": [],
+      "sources": [
+        "https://us.zwoastro.com/products/narrowband-filters"
+      ]
+    },
+    {
+      "id": "zwo_oiii_7nm",
+      "name": "ZWO OIII 7nm",
+      "manufacturer": "ZWO",
+      "generic": false,
+      "aliases": [
+        "ZWO OIII",
+        "OIII 7NM",
+        "OIII7NM",
+        "OIII7"
+      ],
+      "type": "banda_estrecha",
+      "channel": "OIII",
+      "bands": [
+        {
+          "line": "OIII",
+          "cwl_nm": 500,
+          "fwhm_nm": 7,
+          "range_nm": null,
+          "peak_transmission_pct": 90
+        }
+      ],
+      "total_bandwidth_nm": 7,
+      "recommended_camera": "mono",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "muy bajo",
+        "seeing": "Ha/SII (rojo) suelen dar FWHM algo menor que OIII",
+        "exposure": "largas (180-600 s+)",
+        "stars": "muchas menos estrellas detectadas que en L",
+        "rejection_hint": "SNR por estrella baja y conteo de estrellas menor; no usar umbrales absolutos de L; la Luna afecta poco a Ha/SII y más a OIII"
+      },
+      "notes": "FWHM 7±0.5 nm.",
+      "verification": "verificado",
+      "pending": [],
+      "sources": [
+        "https://us.zwoastro.com/products/narrowband-filters"
+      ]
+    },
+    {
+      "id": "zwo_sii_7nm",
+      "name": "ZWO SII 7nm",
+      "manufacturer": "ZWO",
+      "generic": false,
+      "aliases": [
+        "ZWO SII",
+        "SII 7NM",
+        "SII7NM",
+        "SII7"
+      ],
+      "type": "banda_estrecha",
+      "channel": "SII",
+      "bands": [
+        {
+          "line": "SII",
+          "cwl_nm": 672,
+          "fwhm_nm": 7,
+          "range_nm": null,
+          "peak_transmission_pct": 90
+        }
+      ],
+      "total_bandwidth_nm": 7,
+      "recommended_camera": "mono",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "muy bajo",
+        "seeing": "Ha/SII (rojo) suelen dar FWHM algo menor que OIII",
+        "exposure": "largas (180-600 s+)",
+        "stars": "muchas menos estrellas detectadas que en L",
+        "rejection_hint": "SNR por estrella baja y conteo de estrellas menor; no usar umbrales absolutos de L; la Luna afecta poco a Ha/SII y más a OIII"
+      },
+      "notes": "FWHM 7±0.5 nm.",
+      "verification": "verificado",
+      "pending": [],
+      "sources": [
+        "https://us.zwoastro.com/products/narrowband-filters"
+      ]
+    },
+    {
+      "id": "zwo_l",
+      "name": "ZWO L (LRGB)",
+      "manufacturer": "ZWO",
+      "generic": false,
+      "aliases": [
+        "ZWO L"
+      ],
+      "type": "banda_ancha",
+      "channel": "L",
+      "bands": [
+        {
+          "line": "L",
+          "cwl_nm": null,
+          "fwhm_nm": null,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": null,
+      "recommended_camera": "mono",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "alto (mayor fondo de cielo de todos)",
+        "seeing": "FWHM de referencia; mezcla de longitudes de onda",
+        "exposure": "cortas (30-180 s típicas)",
+        "stars": "máximo número de estrellas",
+        "rejection_hint": "umbrales de fondo y SNR más estrictos; sensible a nubes y contaminación lumínica"
+      },
+      "notes": ">92% de transmisión en la pasabanda; corte IR 700-1100 nm.",
+      "verification": "parcial",
+      "pending": [
+        "range_nm (solo publicado como gráfica)"
+      ],
+      "sources": [
+        "https://www.zwoastro.com/product/lrgb-filters/"
+      ]
+    },
+    {
+      "id": "zwo_r",
+      "name": "ZWO R (LRGB)",
+      "manufacturer": "ZWO",
+      "generic": false,
+      "aliases": [
+        "ZWO R"
+      ],
+      "type": "banda_ancha",
+      "channel": "R",
+      "bands": [
+        {
+          "line": "R",
+          "cwl_nm": null,
+          "fwhm_nm": null,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": null,
+      "recommended_camera": "mono",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "medio (~1/3 de L)",
+        "seeing": "B suele dar FWHM mayor (seeing y foco cromático); R la menor",
+        "exposure": "cortas-medias",
+        "stars": "algo menos que L",
+        "rejection_hint": "comparar FWHM sólo dentro del mismo canal; B tolera FWHM algo mayor"
+      },
+      "notes": ">92% de transmisión en la pasabanda; corte IR 700-1100 nm.",
+      "verification": "parcial",
+      "pending": [
+        "range_nm (solo publicado como gráfica)"
+      ],
+      "sources": [
+        "https://www.zwoastro.com/product/lrgb-filters/"
+      ]
+    },
+    {
+      "id": "zwo_g",
+      "name": "ZWO G (LRGB)",
+      "manufacturer": "ZWO",
+      "generic": false,
+      "aliases": [
+        "ZWO G"
+      ],
+      "type": "banda_ancha",
+      "channel": "G",
+      "bands": [
+        {
+          "line": "G",
+          "cwl_nm": null,
+          "fwhm_nm": null,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": null,
+      "recommended_camera": "mono",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "medio (~1/3 de L)",
+        "seeing": "B suele dar FWHM mayor (seeing y foco cromático); R la menor",
+        "exposure": "cortas-medias",
+        "stars": "algo menos que L",
+        "rejection_hint": "comparar FWHM sólo dentro del mismo canal; B tolera FWHM algo mayor"
+      },
+      "notes": ">92% de transmisión en la pasabanda; corte IR 700-1100 nm.",
+      "verification": "parcial",
+      "pending": [
+        "range_nm (solo publicado como gráfica)"
+      ],
+      "sources": [
+        "https://www.zwoastro.com/product/lrgb-filters/"
+      ]
+    },
+    {
+      "id": "zwo_b",
+      "name": "ZWO B (LRGB)",
+      "manufacturer": "ZWO",
+      "generic": false,
+      "aliases": [
+        "ZWO B"
+      ],
+      "type": "banda_ancha",
+      "channel": "B",
+      "bands": [
+        {
+          "line": "B",
+          "cwl_nm": null,
+          "fwhm_nm": null,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": null,
+      "recommended_camera": "mono",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "medio (~1/3 de L)",
+        "seeing": "B suele dar FWHM mayor (seeing y foco cromático); R la menor",
+        "exposure": "cortas-medias",
+        "stars": "algo menos que L",
+        "rejection_hint": "comparar FWHM sólo dentro del mismo canal; B tolera FWHM algo mayor"
+      },
+      "notes": ">92% de transmisión en la pasabanda; corte IR 700-1100 nm.",
+      "verification": "parcial",
+      "pending": [
+        "range_nm (solo publicado como gráfica)"
+      ],
+      "sources": [
+        "https://www.zwoastro.com/product/lrgb-filters/"
+      ]
+    },
+    {
+      "id": "baader_cmos_l",
+      "name": "Baader L CMOS-optimized",
+      "manufacturer": "Baader",
+      "generic": false,
+      "aliases": [
+        "BAADER L"
+      ],
+      "type": "banda_ancha",
+      "channel": "L",
+      "bands": [
+        {
+          "line": "L",
+          "cwl_nm": null,
+          "fwhm_nm": null,
+          "range_nm": [
+            420,
+            685
+          ],
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": null,
+      "recommended_camera": "mono",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "alto (mayor fondo de cielo de todos)",
+        "seeing": "FWHM de referencia; mezcla de longitudes de onda",
+        "exposure": "cortas (30-180 s típicas)",
+        "stars": "máximo número de estrellas",
+        "rejection_hint": "umbrales de fondo y SNR más estrictos; sensible a nubes y contaminación lumínica"
+      },
+      "notes": "L = UV/IR-cut 420-685 nm.",
+      "verification": "verificado",
+      "pending": [],
+      "sources": [
+        "https://baader-planetarium.com/en/blog/new-cmos-optimized-baader-filters"
+      ]
+    },
+    {
+      "id": "baader_cmos_r",
+      "name": "Baader R CMOS-optimized",
+      "manufacturer": "Baader",
+      "generic": false,
+      "aliases": [
+        "BAADER R"
+      ],
+      "type": "banda_ancha",
+      "channel": "R",
+      "bands": [
+        {
+          "line": "R",
+          "cwl_nm": null,
+          "fwhm_nm": null,
+          "range_nm": [
+            595,
+            690
+          ],
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": null,
+      "recommended_camera": "mono",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "medio (~1/3 de L)",
+        "seeing": "B suele dar FWHM mayor (seeing y foco cromático); R la menor",
+        "exposure": "cortas-medias",
+        "stars": "algo menos que L",
+        "rejection_hint": "comparar FWHM sólo dentro del mismo canal; B tolera FWHM algo mayor"
+      },
+      "notes": null,
+      "verification": "verificado",
+      "pending": [],
+      "sources": [
+        "https://baader-planetarium.com/en/blog/new-cmos-optimized-baader-filters"
+      ]
+    },
+    {
+      "id": "baader_cmos_g",
+      "name": "Baader G CMOS-optimized",
+      "manufacturer": "Baader",
+      "generic": false,
+      "aliases": [
+        "BAADER G"
+      ],
+      "type": "banda_ancha",
+      "channel": "G",
+      "bands": [
+        {
+          "line": "G",
+          "cwl_nm": null,
+          "fwhm_nm": null,
+          "range_nm": [
+            490,
+            580
+          ],
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": null,
+      "recommended_camera": "mono",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "medio (~1/3 de L)",
+        "seeing": "B suele dar FWHM mayor (seeing y foco cromático); R la menor",
+        "exposure": "cortas-medias",
+        "stars": "algo menos que L",
+        "rejection_hint": "comparar FWHM sólo dentro del mismo canal; B tolera FWHM algo mayor"
+      },
+      "notes": null,
+      "verification": "verificado",
+      "pending": [],
+      "sources": [
+        "https://baader-planetarium.com/en/blog/new-cmos-optimized-baader-filters"
+      ]
+    },
+    {
+      "id": "baader_cmos_b",
+      "name": "Baader B CMOS-optimized",
+      "manufacturer": "Baader",
+      "generic": false,
+      "aliases": [
+        "BAADER B"
+      ],
+      "type": "banda_ancha",
+      "channel": "B",
+      "bands": [
+        {
+          "line": "B",
+          "cwl_nm": null,
+          "fwhm_nm": null,
+          "range_nm": [
+            400,
+            510
+          ],
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": null,
+      "recommended_camera": "mono",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "medio (~1/3 de L)",
+        "seeing": "B suele dar FWHM mayor (seeing y foco cromático); R la menor",
+        "exposure": "cortas-medias",
+        "stars": "algo menos que L",
+        "rejection_hint": "comparar FWHM sólo dentro del mismo canal; B tolera FWHM algo mayor"
+      },
+      "notes": null,
+      "verification": "verificado",
+      "pending": [],
+      "sources": [
+        "https://baader-planetarium.com/en/blog/new-cmos-optimized-baader-filters"
+      ]
+    },
+    {
+      "id": "baader_ha_65",
+      "name": "Baader Ha 6.5nm CMOS",
+      "manufacturer": "Baader",
+      "generic": false,
+      "aliases": [
+        "BAADER Ha",
+        "Ha 6.5NM"
+      ],
+      "type": "banda_estrecha",
+      "channel": "Ha",
+      "bands": [
+        {
+          "line": "Ha",
+          "cwl_nm": 656.3,
+          "fwhm_nm": 6.5,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": 6.5,
+      "recommended_camera": "mono",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "muy bajo",
+        "seeing": "Ha/SII (rojo) suelen dar FWHM algo menor que OIII",
+        "exposure": "largas (180-600 s+)",
+        "stars": "muchas menos estrellas detectadas que en L",
+        "rejection_hint": "SNR por estrella baja y conteo de estrellas menor; no usar umbrales absolutos de L; la Luna afecta poco a Ha/SII y más a OIII"
+      },
+      "notes": "Ancho nominal; también versión f/2 Highspeed.",
+      "verification": "parcial",
+      "pending": [
+        "peak_transmission_pct"
+      ],
+      "sources": [
+        "https://baader-planetarium.com/en/blog/new-cmos-optimized-baader-filters"
+      ]
+    },
+    {
+      "id": "baader_oiii_65",
+      "name": "Baader OIII 6.5nm CMOS",
+      "manufacturer": "Baader",
+      "generic": false,
+      "aliases": [
+        "BAADER OIII",
+        "OIII 6.5NM"
+      ],
+      "type": "banda_estrecha",
+      "channel": "OIII",
+      "bands": [
+        {
+          "line": "OIII",
+          "cwl_nm": 500.7,
+          "fwhm_nm": 6.5,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": 6.5,
+      "recommended_camera": "mono",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "muy bajo",
+        "seeing": "Ha/SII (rojo) suelen dar FWHM algo menor que OIII",
+        "exposure": "largas (180-600 s+)",
+        "stars": "muchas menos estrellas detectadas que en L",
+        "rejection_hint": "SNR por estrella baja y conteo de estrellas menor; no usar umbrales absolutos de L; la Luna afecta poco a Ha/SII y más a OIII"
+      },
+      "notes": "Ancho nominal; también versión f/2 Highspeed.",
+      "verification": "parcial",
+      "pending": [
+        "peak_transmission_pct"
+      ],
+      "sources": [
+        "https://baader-planetarium.com/en/blog/new-cmos-optimized-baader-filters"
+      ]
+    },
+    {
+      "id": "baader_sii_65",
+      "name": "Baader SII 6.5nm CMOS",
+      "manufacturer": "Baader",
+      "generic": false,
+      "aliases": [
+        "BAADER SII",
+        "SII 6.5NM"
+      ],
+      "type": "banda_estrecha",
+      "channel": "SII",
+      "bands": [
+        {
+          "line": "SII",
+          "cwl_nm": 673.1,
+          "fwhm_nm": 6.5,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": 6.5,
+      "recommended_camera": "mono",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "muy bajo",
+        "seeing": "Ha/SII (rojo) suelen dar FWHM algo menor que OIII",
+        "exposure": "largas (180-600 s+)",
+        "stars": "muchas menos estrellas detectadas que en L",
+        "rejection_hint": "SNR por estrella baja y conteo de estrellas menor; no usar umbrales absolutos de L; la Luna afecta poco a Ha/SII y más a OIII"
+      },
+      "notes": "Ancho nominal; también versión f/2 Highspeed.",
+      "verification": "parcial",
+      "pending": [
+        "peak_transmission_pct"
+      ],
+      "sources": [
+        "https://baader-planetarium.com/en/blog/new-cmos-optimized-baader-filters"
+      ]
+    },
+    {
+      "id": "baader_ha_un",
+      "name": "Baader Ha 3.5nm Ultra-Narrowband",
+      "manufacturer": "Baader",
+      "generic": false,
+      "aliases": [
+        "BAADER Ha UN",
+        "Ha 3.5NM"
+      ],
+      "type": "banda_estrecha",
+      "channel": "Ha",
+      "bands": [
+        {
+          "line": "Ha",
+          "cwl_nm": 656.3,
+          "fwhm_nm": 3.5,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": 3.5,
+      "recommended_camera": "mono",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "muy bajo",
+        "seeing": "Ha/SII (rojo) suelen dar FWHM algo menor que OIII",
+        "exposure": "largas (180-600 s+)",
+        "stars": "muchas menos estrellas detectadas que en L",
+        "rejection_hint": "SNR por estrella baja y conteo de estrellas menor; no usar umbrales absolutos de L; la Luna afecta poco a Ha/SII y más a OIII"
+      },
+      "notes": "Ancho nominal; versiones f/2 y f/3 Ultra-Highspeed para óptica rápida.",
+      "verification": "parcial",
+      "pending": [
+        "peak_transmission_pct"
+      ],
+      "sources": [
+        "https://baader-planetarium.com/en/blog/new-cmos-optimized-baader-filters"
+      ]
+    },
+    {
+      "id": "baader_oiii_un",
+      "name": "Baader OIII 4.0nm Ultra-Narrowband",
+      "manufacturer": "Baader",
+      "generic": false,
+      "aliases": [
+        "BAADER OIII UN",
+        "OIII 4.0NM"
+      ],
+      "type": "banda_estrecha",
+      "channel": "OIII",
+      "bands": [
+        {
+          "line": "OIII",
+          "cwl_nm": 500.7,
+          "fwhm_nm": 4.0,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": 4.0,
+      "recommended_camera": "mono",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "muy bajo",
+        "seeing": "Ha/SII (rojo) suelen dar FWHM algo menor que OIII",
+        "exposure": "largas (180-600 s+)",
+        "stars": "muchas menos estrellas detectadas que en L",
+        "rejection_hint": "SNR por estrella baja y conteo de estrellas menor; no usar umbrales absolutos de L; la Luna afecta poco a Ha/SII y más a OIII"
+      },
+      "notes": "Ancho nominal; versiones f/2 y f/3 Ultra-Highspeed para óptica rápida.",
+      "verification": "parcial",
+      "pending": [
+        "peak_transmission_pct"
+      ],
+      "sources": [
+        "https://baader-planetarium.com/en/blog/new-cmos-optimized-baader-filters"
+      ]
+    },
+    {
+      "id": "baader_sii_un",
+      "name": "Baader SII 4.0nm Ultra-Narrowband",
+      "manufacturer": "Baader",
+      "generic": false,
+      "aliases": [
+        "BAADER SII UN",
+        "SII 4.0NM"
+      ],
+      "type": "banda_estrecha",
+      "channel": "SII",
+      "bands": [
+        {
+          "line": "SII",
+          "cwl_nm": 673.1,
+          "fwhm_nm": 4.0,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": 4.0,
+      "recommended_camera": "mono",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "muy bajo",
+        "seeing": "Ha/SII (rojo) suelen dar FWHM algo menor que OIII",
+        "exposure": "largas (180-600 s+)",
+        "stars": "muchas menos estrellas detectadas que en L",
+        "rejection_hint": "SNR por estrella baja y conteo de estrellas menor; no usar umbrales absolutos de L; la Luna afecta poco a Ha/SII y más a OIII"
+      },
+      "notes": "Ancho nominal; versiones f/2 y f/3 Ultra-Highspeed para óptica rápida.",
+      "verification": "parcial",
+      "pending": [
+        "peak_transmission_pct"
+      ],
+      "sources": [
+        "https://baader-planetarium.com/en/blog/new-cmos-optimized-baader-filters"
+      ]
+    },
+    {
+      "id": "astronomik_ha_6",
+      "name": "Astronomik Ha 6nm CCD MaxFR",
+      "manufacturer": "Astronomik",
+      "generic": false,
+      "aliases": [
+        "ASTRONOMIK Ha 6NM",
+        "Ha 6NM",
+        "Ha6"
+      ],
+      "type": "banda_estrecha",
+      "channel": "Ha",
+      "bands": [
+        {
+          "line": "Ha",
+          "cwl_nm": 656.3,
+          "fwhm_nm": 6,
+          "range_nm": null,
+          "peak_transmission_pct": 100
+        }
+      ],
+      "total_bandwidth_nm": 6,
+      "recommended_camera": "mono",
+      "fast_optics_min_fratio": 2.0,
+      "effects": {
+        "background": "muy bajo",
+        "seeing": "Ha/SII (rojo) suelen dar FWHM algo menor que OIII",
+        "exposure": "largas (180-600 s+)",
+        "stars": "muchas menos estrellas detectadas que en L",
+        "rejection_hint": "SNR por estrella baja y conteo de estrellas menor; no usar umbrales absolutos de L; la Luna afecta poco a Ha/SII y más a OIII"
+      },
+      "notes": "MaxFR: transmisión ~90% del máximo garantizada a f/2.",
+      "verification": "parcial",
+      "pending": [],
+      "sources": [
+        "https://astronomyplus.com/collections/astronomik/products/astronomik-h-alpha-6nm-ccd-maxfr-filter"
+      ]
+    },
+    {
+      "id": "astronomik_ha_12",
+      "name": "Astronomik Ha 12nm CCD MaxFR",
+      "manufacturer": "Astronomik",
+      "generic": false,
+      "aliases": [
+        "ASTRONOMIK Ha 12NM",
+        "Ha 12NM",
+        "Ha12"
+      ],
+      "type": "banda_estrecha",
+      "channel": "Ha",
+      "bands": [
+        {
+          "line": "Ha",
+          "cwl_nm": 656.3,
+          "fwhm_nm": 12,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": 12,
+      "recommended_camera": "mono",
+      "fast_optics_min_fratio": 2.0,
+      "effects": {
+        "background": "muy bajo",
+        "seeing": "Ha/SII (rojo) suelen dar FWHM algo menor que OIII",
+        "exposure": "largas (180-600 s+)",
+        "stars": "muchas menos estrellas detectadas que en L",
+        "rejection_hint": "SNR por estrella baja y conteo de estrellas menor; no usar umbrales absolutos de L; la Luna afecta poco a Ha/SII y más a OIII"
+      },
+      "notes": "FWHM tomado del nombre del producto.",
+      "verification": "parcial",
+      "pending": [
+        "peak_transmission_pct"
+      ],
+      "sources": [
+        "https://www.astroshop.eu/h-alpha-filters/astronomik-filters-h-alpha-12nm-ccd-maxfr-1-25-/p,67088"
+      ]
+    },
+    {
+      "id": "astronomik_oiii_6",
+      "name": "Astronomik OIII 6nm CCD MaxFR",
+      "manufacturer": "Astronomik",
+      "generic": false,
+      "aliases": [
+        "ASTRONOMIK OIII 6NM",
+        "OIII 6NM",
+        "OIII6"
+      ],
+      "type": "banda_estrecha",
+      "channel": "OIII",
+      "bands": [
+        {
+          "line": "OIII",
+          "cwl_nm": 500.7,
+          "fwhm_nm": 6,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": 6,
+      "recommended_camera": "mono",
+      "fast_optics_min_fratio": 2.0,
+      "effects": {
+        "background": "muy bajo",
+        "seeing": "Ha/SII (rojo) suelen dar FWHM algo menor que OIII",
+        "exposure": "largas (180-600 s+)",
+        "stars": "muchas menos estrellas detectadas que en L",
+        "rejection_hint": "SNR por estrella baja y conteo de estrellas menor; no usar umbrales absolutos de L; la Luna afecta poco a Ha/SII y más a OIII"
+      },
+      "notes": "FWHM tomado del nombre del producto.",
+      "verification": "parcial",
+      "pending": [
+        "peak_transmission_pct"
+      ],
+      "sources": [
+        "https://www.astroshop.eu/oiii-filters/astronomik-filters-oiii-6nm-ccd-maxfr-1-25-/p,67065"
+      ]
+    },
+    {
+      "id": "astronomik_sii_6",
+      "name": "Astronomik SII 6nm CCD MaxFR",
+      "manufacturer": "Astronomik",
+      "generic": false,
+      "aliases": [
+        "ASTRONOMIK SII 6NM",
+        "SII 6NM",
+        "SII6"
+      ],
+      "type": "banda_estrecha",
+      "channel": "SII",
+      "bands": [
+        {
+          "line": "SII",
+          "cwl_nm": 673.1,
+          "fwhm_nm": 6,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": 6,
+      "recommended_camera": "mono",
+      "fast_optics_min_fratio": 2.0,
+      "effects": {
+        "background": "muy bajo",
+        "seeing": "Ha/SII (rojo) suelen dar FWHM algo menor que OIII",
+        "exposure": "largas (180-600 s+)",
+        "stars": "muchas menos estrellas detectadas que en L",
+        "rejection_hint": "SNR por estrella baja y conteo de estrellas menor; no usar umbrales absolutos de L; la Luna afecta poco a Ha/SII y más a OIII"
+      },
+      "notes": "FWHM tomado del nombre del producto.",
+      "verification": "parcial",
+      "pending": [
+        "peak_transmission_pct"
+      ],
+      "sources": [
+        "https://www.astroshop.eu/sii-filters/astronomik-filters-sii-6nm-ccd-maxfr-1-25-/p,67147"
+      ]
+    },
+    {
+      "id": "idas_nbz2",
+      "name": "IDAS NBZ-II",
+      "manufacturer": "IDAS",
+      "generic": false,
+      "aliases": [
+        "NBZ-II",
+        "NBZII",
+        "NBZ2",
+        "IDAS NBZ-II",
+        "NBZ II"
+      ],
+      "type": "multibanda",
+      "channel": null,
+      "bands": [
+        {
+          "line": "OIII",
+          "cwl_nm": 500.7,
+          "fwhm_nm": 8,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        },
+        {
+          "line": "Ha",
+          "cwl_nm": 656.3,
+          "fwhm_nm": 10,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": 18,
+      "recommended_camera": "OSC",
+      "fast_optics_min_fratio": 2.0,
+      "effects": {
+        "background": "bajo (bloquea la mayor parte del continuo)",
+        "seeing": "mezcla rojo/verde-azul; con OSC cada canal Bayer ve líneas distintas",
+        "exposure": "medias-largas (120-300 s+)",
+        "stars": "menos estrellas que sin filtro",
+        "rejection_hint": "fondo y conteo de estrellas intermedios entre banda ancha y banda estrecha; escalar umbrales por ancho total de banda"
+      },
+      "notes": "Ha 10 nm / OIII 8 nm (nombre del producto). Mantiene >=80% de transmisión a ~f/2.",
+      "verification": "parcial",
+      "pending": [
+        "peak_transmission_pct",
+        "cwl_nm medido"
+      ],
+      "sources": [
+        "https://agenaastro.com/idas-nbz-ii-high-speed-imaging-filter-2-inch-mounted-m48.html",
+        "https://www.firstlightoptics.com/idas-filters/idas-nbz-ii-dual-band-nebula-boost-filter.html"
+      ]
+    },
+    {
+      "id": "idas_nbz",
+      "name": "IDAS NBZ (original)",
+      "manufacturer": "IDAS",
+      "generic": false,
+      "aliases": [
+        "NBZ",
+        "IDAS NBZ"
+      ],
+      "type": "multibanda",
+      "channel": null,
+      "bands": [
+        {
+          "line": "OIII",
+          "cwl_nm": 500.7,
+          "fwhm_nm": null,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        },
+        {
+          "line": "Ha",
+          "cwl_nm": 656.3,
+          "fwhm_nm": null,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": null,
+      "recommended_camera": "OSC",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "bajo (bloquea la mayor parte del continuo)",
+        "seeing": "mezcla rojo/verde-azul; con OSC cada canal Bayer ve líneas distintas",
+        "exposure": "medias-largas (120-300 s+)",
+        "stars": "menos estrellas que sin filtro",
+        "rejection_hint": "fondo y conteo de estrellas intermedios entre banda ancha y banda estrecha; escalar umbrales por ancho total de banda"
+      },
+      "notes": "Según FLO el NBZ-II mantiene la misma pasabanda que su predecesor.",
+      "verification": "por_verificar",
+      "pending": [
+        "fwhm_nm de cada banda"
+      ],
+      "sources": [
+        "https://www.firstlightoptics.com/idas-filters/idas-nbz-ii-dual-band-nebula-boost-filter.html"
+      ]
+    },
+    {
+      "id": "idas_nbzex",
+      "name": "IDAS NBZex 12nm",
+      "manufacturer": "IDAS",
+      "generic": false,
+      "aliases": [
+        "NBZEX",
+        "NBZ-EX",
+        "IDAS NBZEX"
+      ],
+      "type": "multibanda",
+      "channel": null,
+      "bands": [
+        {
+          "line": "OIII",
+          "cwl_nm": 500.7,
+          "fwhm_nm": 12,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        },
+        {
+          "line": "Ha",
+          "cwl_nm": 656.3,
+          "fwhm_nm": 12,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": 24,
+      "recommended_camera": "OSC",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "bajo (bloquea la mayor parte del continuo)",
+        "seeing": "mezcla rojo/verde-azul; con OSC cada canal Bayer ve líneas distintas",
+        "exposure": "medias-largas (120-300 s+)",
+        "stars": "menos estrellas que sin filtro",
+        "rejection_hint": "fondo y conteo de estrellas intermedios entre banda ancha y banda estrecha; escalar umbrales por ancho total de banda"
+      },
+      "notes": "FWHM tomado del nombre del producto.",
+      "verification": "parcial",
+      "pending": [
+        "peak_transmission_pct"
+      ],
+      "sources": [
+        "https://agenaastro.com/idas-nbzex-12nm-h-a-oiii-dual-band-nebula-booster-narrowband-high-speed-imaging-filter-2-mounted-nbzex-m48.html"
+      ]
+    },
+    {
+      "id": "svbony_sv220",
+      "name": "SVBONY SV220 Dual-Band 7nm (Ha/OIII)",
+      "manufacturer": "SVBONY",
+      "generic": false,
+      "aliases": [
+        "SV220",
+        "SVBONY SV220",
+        "SV-220"
+      ],
+      "type": "multibanda",
+      "channel": null,
+      "bands": [
+        {
+          "line": "OIII",
+          "cwl_nm": 500.7,
+          "fwhm_nm": 7,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        },
+        {
+          "line": "Ha",
+          "cwl_nm": 656.3,
+          "fwhm_nm": 7,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": 14,
+      "recommended_camera": "OSC",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "bajo (bloquea la mayor parte del continuo)",
+        "seeing": "mezcla rojo/verde-azul; con OSC cada canal Bayer ve líneas distintas",
+        "exposure": "medias-largas (120-300 s+)",
+        "stars": "menos estrellas que sin filtro",
+        "rejection_hint": "fondo y conteo de estrellas intermedios entre banda ancha y banda estrecha; escalar umbrales por ancho total de banda"
+      },
+      "notes": "Bloqueo OD5 300-1100 nm. Existe también una versión SII/OIII.",
+      "verification": "parcial",
+      "pending": [
+        "peak_transmission_pct",
+        "cwl_nm medido"
+      ],
+      "sources": [
+        "https://www.svbony.com/blog/how-much-do-you-know-about-sv220-dual-band-7nm-nebula-filter-"
+      ]
+    },
+    {
+      "id": "seestar_lp",
+      "name": "Seestar S50 dual-band (LP)",
+      "manufacturer": "ZWO",
+      "generic": false,
+      "aliases": [
+        "SEESTAR LP"
+      ],
+      "type": "multibanda",
+      "channel": null,
+      "bands": [
+        {
+          "line": "OIII",
+          "cwl_nm": 500.7,
+          "fwhm_nm": 30,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        },
+        {
+          "line": "Ha",
+          "cwl_nm": 656.3,
+          "fwhm_nm": 20,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": 50,
+      "recommended_camera": "OSC (Seestar)",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "bajo (bloquea la mayor parte del continuo)",
+        "seeing": "mezcla rojo/verde-azul; con OSC cada canal Bayer ve líneas distintas",
+        "exposure": "medias-largas (120-300 s+)",
+        "stars": "menos estrellas que sin filtro",
+        "rejection_hint": "fondo y conteo de estrellas intermedios entre banda ancha y banda estrecha; escalar umbrales por ancho total de banda"
+      },
+      "notes": "Filtro interno del Seestar S50. Si INSTRUME es Seestar y FILTER='LP', la app debe usar esta entrada en vez de lp_generic (regla de contexto, el alias 'LP' vive en lp_generic).",
+      "verification": "parcial",
+      "pending": [
+        "valor real de FILTER en headers de Seestar"
+      ],
+      "sources": [
+        "https://zwoastro.com/product/seestar-s50/"
+      ]
+    },
+    {
+      "id": "seestar_ircut",
+      "name": "Seestar UV/IR cut",
+      "manufacturer": "ZWO",
+      "generic": false,
+      "aliases": [
+        "SEESTAR IRCUT"
+      ],
+      "type": "banda_ancha",
+      "channel": "L",
+      "bands": [
+        {
+          "line": "broad",
+          "cwl_nm": null,
+          "fwhm_nm": null,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": null,
+      "recommended_camera": "OSC (Seestar)",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "alto (mayor fondo de cielo de todos)",
+        "seeing": "FWHM de referencia; mezcla de longitudes de onda",
+        "exposure": "cortas (30-180 s típicas)",
+        "stars": "máximo número de estrellas",
+        "rejection_hint": "umbrales de fondo y SNR más estrictos; sensible a nubes y contaminación lumínica"
+      },
+      "notes": null,
+      "verification": "parcial",
+      "pending": [
+        "range_nm",
+        "valor real de FILTER en headers de Seestar"
+      ],
+      "sources": [
+        "https://zwoastro.com/product/seestar-s50/"
+      ]
+    },
+    {
+      "id": "dwarf3_astro",
+      "name": "DWARF 3 Astro",
+      "manufacturer": "DwarfLab",
+      "generic": false,
+      "aliases": [
+        "ASTRO",
+        "DWARF ASTRO"
+      ],
+      "type": "banda_ancha",
+      "channel": "L",
+      "bands": [
+        {
+          "line": "broad",
+          "cwl_nm": null,
+          "fwhm_nm": null,
+          "range_nm": [
+            430,
+            690
+          ],
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": null,
+      "recommended_camera": "OSC (DWARF 3)",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "alto (mayor fondo de cielo de todos)",
+        "seeing": "FWHM de referencia; mezcla de longitudes de onda",
+        "exposure": "cortas (30-180 s típicas)",
+        "stars": "máximo número de estrellas",
+        "rejection_hint": "umbrales de fondo y SNR más estrictos; sensible a nubes y contaminación lumínica"
+      },
+      "notes": null,
+      "verification": "parcial",
+      "pending": [
+        "valor real de FILTER en headers de DWARF"
+      ],
+      "sources": [
+        "https://astrobackyard.com/dwarf-3/"
+      ]
+    },
+    {
+      "id": "dwarf3_duo",
+      "name": "DWARF 3 Dual-band",
+      "manufacturer": "DwarfLab",
+      "generic": false,
+      "aliases": [
+        "DWARF DUAL",
+        "DWARF DUAL-BAND"
+      ],
+      "type": "multibanda",
+      "channel": null,
+      "bands": [
+        {
+          "line": "Hb",
+          "cwl_nm": 486.1,
+          "fwhm_nm": null,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        },
+        {
+          "line": "OIII",
+          "cwl_nm": 500.7,
+          "fwhm_nm": null,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        },
+        {
+          "line": "Ha",
+          "cwl_nm": 656.3,
+          "fwhm_nm": null,
+          "range_nm": null,
+          "peak_transmission_pct": null
+        }
+      ],
+      "total_bandwidth_nm": null,
+      "recommended_camera": "OSC (DWARF 3)",
+      "fast_optics_min_fratio": null,
+      "effects": {
+        "background": "bajo (bloquea la mayor parte del continuo)",
+        "seeing": "mezcla rojo/verde-azul; con OSC cada canal Bayer ve líneas distintas",
+        "exposure": "medias-largas (120-300 s+)",
+        "stars": "menos estrellas que sin filtro",
+        "rejection_hint": "fondo y conteo de estrellas intermedios entre banda ancha y banda estrecha; escalar umbrales por ancho total de banda"
+      },
+      "notes": null,
+      "verification": "por_verificar",
+      "pending": [
+        "fwhm_nm de cada banda",
+        "valor real de FILTER en headers de DWARF"
+      ],
+      "sources": [
+        "https://astrobackyard.com/dwarf-3/"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+# Fin de línea: los scripts de macOS necesitan LF (con CRLF bash falla: «/bin/bash^M»),
+# los de Windows CRLF. El resto, normalizado por git.
+* text=auto
+*.command text eol=lf
+*.sh      text eol=lf
+*.bat     text eol=crlf
+
+# Binarios
+*.png  binary
+*.ico  binary
+*.icns binary

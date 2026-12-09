@@ -1,0 +1,2947 @@
+{
+  "schema_version": "1.0",
+  "generated": "2026-12-07",
+  "description": "Base de datos local de cámaras para Fits Organizer. Estática: la app no se conecta a internet.",
+  "matching": "Normalizar INSTRUME (mayúsculas, quitar espacios/guiones/guiones bajos y sufijos como '(ASCOM)', 'Camera') y buscar coincidencia exacta con aliases normalizados; si no, la coincidencia de alias más larga contenida en INSTRUME. El header (XPIXSZ, BAYERPAT, EGAIN, XBINNING) siempre tiene prioridad sobre esta tabla.",
+  "units": {
+    "pixel_um": "µm",
+    "read_noise_e": "e- (rango min-max según ganancia)",
+    "full_well_e": "e- (en el modo de máximo pozo publicado)",
+    "peak_qe_pct": "%",
+    "sensor_size_mm": "[ancho, alto] mm",
+    "integrated_focal_mm": "mm (solo telescopios inteligentes)"
+  },
+  "verification_levels": {
+    "verificado": "Todos los datos numéricos rellenos vienen de la fuente citada",
+    "parcial": "Hay datos verificados pero algún campo queda null (ver pending)",
+    "por_verificar": "Faltan datos clave (ver pending)"
+  },
+  "sensors": {
+    "Sony IMX571": {
+      "pixel_um": 3.76,
+      "cameras": [
+        "touptek_atr2600c",
+        "zwo_asi2600mc_pro",
+        "zwo_asi2600mm_pro",
+        "zwo_asi2600mc_duo",
+        "qhy268c",
+        "qhy268m",
+        "playerone_poseidon_c_pro"
+      ]
+    },
+    "Sony IMX585": {
+      "pixel_um": 2.9,
+      "cameras": [
+        "touptek_atr585c",
+        "zwo_asi585mc_pro",
+        "zwo_asi585mc",
+        "qhy5iii585c",
+        "playerone_uranus_c_pro",
+        "svbony_sv705c"
+      ]
+    },
+    "Sony IMX455": {
+      "pixel_um": 3.76,
+      "cameras": [
+        "zwo_asi6200mc_pro",
+        "zwo_asi6200mm_pro",
+        "qhy600m",
+        "qhy600c"
+      ]
+    },
+    "Sony IMX410": {
+      "pixel_um": 5.94,
+      "cameras": [
+        "zwo_asi2400mc_pro"
+      ]
+    },
+    "Sony IMX533": {
+      "pixel_um": 3.76,
+      "cameras": [
+        "zwo_asi533mc_pro",
+        "zwo_asi533mm_pro",
+        "qhy533c",
+        "qhy533m",
+        "playerone_ares_c_pro",
+        "svbony_sv605cc"
+      ]
+    },
+    "Sony IMX294": {
+      "pixel_um": 4.63,
+      "cameras": [
+        "zwo_asi294mc_pro"
+      ]
+    },
+    "Sony IMX492": {
+      "pixel_um": 4.63,
+      "cameras": [
+        "zwo_asi294mm_pro",
+        "qhy294m_pro"
+      ]
+    },
+    "Sony IMX071": {
+      "pixel_um": 4.78,
+      "cameras": [
+        "zwo_asi071mc_pro"
+      ]
+    },
+    "Panasonic MN34230": {
+      "pixel_um": 3.8,
+      "cameras": [
+        "zwo_asi1600mm_pro",
+        "atik_horizon_ii_mono",
+        "atik_horizon_ii_colour"
+      ]
+    },
+    "Sony IMX183": {
+      "pixel_um": 2.4,
+      "cameras": [
+        "zwo_asi183mc_pro",
+        "zwo_asi183mm_pro",
+        "qhy183c",
+        "qhy183m"
+      ]
+    },
+    "Sony IMX678": {
+      "pixel_um": 2.0,
+      "cameras": [
+        "zwo_asi678mc",
+        "qhy5iii678c",
+        "qhy5iii678m",
+        "dwarflab_dwarf3"
+      ]
+    },
+    "Sony IMX662": {
+      "pixel_um": 2.9,
+      "cameras": [
+        "zwo_asi662mc"
+      ]
+    },
+    "Sony IMX664": {
+      "pixel_um": 2.9,
+      "cameras": [
+        "zwo_asi664mc"
+      ]
+    },
+    "Sony IMX482": {
+      "pixel_um": 5.8,
+      "cameras": [
+        "zwo_asi482mc"
+      ]
+    },
+    "Sony IMX432": {
+      "pixel_um": 9.0,
+      "cameras": [
+        "zwo_asi432mm"
+      ]
+    },
+    "Sony IMX462": {
+      "pixel_um": 2.9,
+      "cameras": [
+        "zwo_asi462mc",
+        "qhy5iii462c",
+        "zwo_seestar_s50"
+      ]
+    },
+    "Sony IMX224": {
+      "pixel_um": 3.75,
+      "cameras": [
+        "zwo_asi224mc"
+      ]
+    },
+    "Sony IMX178": {
+      "pixel_um": 2.4,
+      "cameras": [
+        "zwo_asi178mm",
+        "zwo_asi178mc"
+      ]
+    },
+    "Sony IMX174": {
+      "pixel_um": 5.86,
+      "cameras": [
+        "zwo_asi174mm_mini",
+        "qhy5iii174m"
+      ]
+    },
+    "Sony IMX290": {
+      "pixel_um": 2.9,
+      "cameras": [
+        "zwo_asi290mm_mini"
+      ]
+    },
+    "Sony IMX094": {
+      "pixel_um": 4.88,
+      "cameras": [
+        "qhy367c_pro"
+      ]
+    },
+    "Sony IMX461": {
+      "pixel_um": 3.76,
+      "cameras": [
+        "qhy461ph"
+      ]
+    },
+    "Sony ICX694": {
+      "pixel_um": 4.54,
+      "cameras": [
+        "atik_460ex_mono",
+        "atik_460ex_colour",
+        "atik_one_60"
+      ]
+    },
+    "Sony ICX825": {
+      "pixel_um": 6.45,
+      "cameras": [
+        "atik_414ex_mono",
+        "atik_414ex_colour"
+      ]
+    },
+    "Kodak KAF-8300": {
+      "pixel_um": 5.4,
+      "cameras": [
+        "atik_383lplus",
+        "sbig_stf8300m"
+      ]
+    },
+    "Sony ICX285": {
+      "pixel_um": 6.45,
+      "cameras": [
+        "atik_314lplus_mono",
+        "atik_314lplus_colour"
+      ]
+    },
+    "Sony ICX814": {
+      "pixel_um": 3.69,
+      "cameras": [
+        "atik_490ex_mono",
+        "atik_490ex_colour"
+      ]
+    }
+  },
+  "cameras": [
+    {
+      "id": "touptek_atr2600c",
+      "manufacturer": "ToupTek",
+      "model": "ATR2600C",
+      "aliases": [
+        "ATR2600C",
+        "ATR2600",
+        "TOUPTEK ATR2600C",
+        "ATR3CMOS26000KPA"
+      ],
+      "aliases_seen_in_headers": [
+        "ATR2600C"
+      ],
+      "sensor": "Sony IMX571",
+      "sensor_size_mm": [
+        23.4,
+        15.7
+      ],
+      "color": "osc",
+      "bayer_pattern": "RGGB",
+      "pixel_um": 3.76,
+      "resolution": [
+        6224,
+        4168
+      ],
+      "read_noise_e": {
+        "min": 0.7,
+        "max": 2.77
+      },
+      "full_well_e": 51000,
+      "adc_bits": 16,
+      "peak_qe_pct": null,
+      "reference_gain": {
+        "mode": "HCG",
+        "gain": 100,
+        "e_per_adu": 0.25,
+        "read_noise_e": 0.94,
+        "full_well_e": 16500,
+        "note": "Tabla 3 del PDF (HCG estándar, ganancia 100). LCG ganancia 100: 0.77 e-/ADU, 2.6 e-, 51.3 ke-."
+      },
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Equipo de prueba del usuario: INSTRUME='ATR2600C', BAYERPAT RGGB (de sus headers), ganancia 100 HCG, -10 C. StellaVita escribe XPIXSZ ya con binning. Ventana del sensor: por verificar (afecta al NIR del ANTQUAD).",
+      "verification": "parcial",
+      "pending": [
+        "peak_qe_pct exacto (el fabricante solo dice >80%, ~100% en verde en texto comercial)",
+        "alias ATR3CMOS26000KPA (nombre de catálogo, sin confirmar en headers)"
+      ],
+      "sources": [
+        "https://cdn.shopify.com/s/files/1/0071/4935/5059/files/ATR2600C_en.pdf",
+        "https://www.touptekastro.com/products/atr2600c"
+      ]
+    },
+    {
+      "id": "touptek_atr585c",
+      "manufacturer": "ToupTek",
+      "model": "ATR585C",
+      "aliases": [
+        "ATR585C",
+        "TOUPTEK ATR585C",
+        "ATR3CMOS08300KPA"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX585",
+      "sensor_size_mm": null,
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 2.9,
+      "resolution": [
+        3840,
+        2160
+      ],
+      "read_noise_e": null,
+      "full_well_e": 40000,
+      "adc_bits": 12,
+      "peak_qe_pct": 91,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "12 bits (16 bits en modo HDR). QE pico >91%.",
+      "verification": "parcial",
+      "pending": [
+        "read_noise_e",
+        "bayer_pattern"
+      ],
+      "sources": [
+        "https://www.touptekastro.com/products/atr585c"
+      ]
+    },
+    {
+      "id": "zwo_asi2600mc_pro",
+      "manufacturer": "ZWO",
+      "model": "ASI2600MC Pro",
+      "aliases": [
+        "ZWO ASI2600MC Pro",
+        "ASI2600MC Pro",
+        "ASI2600MC-Pro",
+        "ASI2600MC"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX571",
+      "sensor_size_mm": [
+        23.5,
+        15.7
+      ],
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 3.76,
+      "resolution": [
+        6248,
+        4176
+      ],
+      "read_noise_e": {
+        "min": 1.0,
+        "max": 3.3
+      },
+      "full_well_e": 73000,
+      "adc_bits": 16,
+      "peak_qe_pct": 80,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Pozo 73 ke- según la ficha actual de ZWO (fuentes secundarias antiguas dicen 50 ke-).",
+      "verification": "parcial",
+      "pending": [
+        "bayer_pattern",
+        "reference_gain (unity/HCG)"
+      ],
+      "sources": [
+        "https://www.zwoastro.com/product/new-asi2600mm-mc-pro/",
+        "https://astropix.com/html/cameras/zwo_cameras_for_astrophotography.html"
+      ]
+    },
+    {
+      "id": "zwo_asi2600mm_pro",
+      "manufacturer": "ZWO",
+      "model": "ASI2600MM Pro",
+      "aliases": [
+        "ZWO ASI2600MM Pro",
+        "ASI2600MM Pro",
+        "ASI2600MM-Pro",
+        "ASI2600MM"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX571",
+      "sensor_size_mm": [
+        23.5,
+        15.7
+      ],
+      "color": "mono",
+      "bayer_pattern": null,
+      "pixel_um": 3.76,
+      "resolution": [
+        6248,
+        4176
+      ],
+      "read_noise_e": {
+        "min": 1.0,
+        "max": 3.3
+      },
+      "full_well_e": 73000,
+      "adc_bits": 16,
+      "peak_qe_pct": 91,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": null,
+      "verification": "parcial",
+      "pending": [
+        "reference_gain (unity/HCG)"
+      ],
+      "sources": [
+        "https://www.zwoastro.com/product/new-asi2600mm-mc-pro/"
+      ]
+    },
+    {
+      "id": "zwo_asi2600mc_duo",
+      "manufacturer": "ZWO",
+      "model": "ASI2600MC Duo",
+      "aliases": [
+        "ZWO ASI2600MC Duo",
+        "ASI2600MC Duo",
+        "ASI2600MC-Duo"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX571",
+      "sensor_size_mm": [
+        23.5,
+        15.7
+      ],
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 3.76,
+      "resolution": [
+        6248,
+        4176
+      ],
+      "read_noise_e": {
+        "min": 0.9,
+        "max": null
+      },
+      "full_well_e": 73000,
+      "adc_bits": 16,
+      "peak_qe_pct": 80,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Fuente secundaria (astropix). Incluye sensor de guiado.",
+      "verification": "parcial",
+      "pending": [
+        "bayer_pattern",
+        "reference_gain"
+      ],
+      "sources": [
+        "https://astropix.com/html/cameras/zwo_cameras_for_astrophotography.html"
+      ]
+    },
+    {
+      "id": "zwo_asi6200mc_pro",
+      "manufacturer": "ZWO",
+      "model": "ASI6200MC Pro",
+      "aliases": [
+        "ZWO ASI6200MC Pro",
+        "ASI6200MC Pro",
+        "ASI6200MC-Pro",
+        "ASI6200MC"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX455",
+      "sensor_size_mm": [
+        36.0,
+        24.0
+      ],
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 3.76,
+      "resolution": [
+        9576,
+        6388
+      ],
+      "read_noise_e": {
+        "min": 1.2,
+        "max": null
+      },
+      "full_well_e": 51400,
+      "adc_bits": 16,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Datos de guía de tienda/reseña (fuente secundaria); read noise = mínimo publicado.",
+      "verification": "parcial",
+      "pending": [
+        "reference_gain",
+        "peak_qe_pct (astropix da 91%, dudoso para color)",
+        "bayer_pattern"
+      ],
+      "sources": [
+        "https://astropix.com/html/cameras/zwo_cameras_for_astrophotography.html",
+        "https://agenaastro.com/articles/zwo-astronomy-cameras-buyers-guide.html"
+      ]
+    },
+    {
+      "id": "zwo_asi6200mm_pro",
+      "manufacturer": "ZWO",
+      "model": "ASI6200MM Pro",
+      "aliases": [
+        "ZWO ASI6200MM Pro",
+        "ASI6200MM Pro",
+        "ASI6200MM-Pro",
+        "ASI6200MM"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX455",
+      "sensor_size_mm": [
+        36.0,
+        24.0
+      ],
+      "color": "mono",
+      "bayer_pattern": null,
+      "pixel_um": 3.76,
+      "resolution": [
+        9576,
+        6388
+      ],
+      "read_noise_e": {
+        "min": 1.2,
+        "max": null
+      },
+      "full_well_e": 51400,
+      "adc_bits": 16,
+      "peak_qe_pct": 91,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Datos de guía de tienda/reseña (fuente secundaria); read noise = mínimo publicado.",
+      "verification": "parcial",
+      "pending": [
+        "reference_gain"
+      ],
+      "sources": [
+        "https://astropix.com/html/cameras/zwo_cameras_for_astrophotography.html"
+      ]
+    },
+    {
+      "id": "zwo_asi2400mc_pro",
+      "manufacturer": "ZWO",
+      "model": "ASI2400MC Pro",
+      "aliases": [
+        "ZWO ASI2400MC Pro",
+        "ASI2400MC Pro",
+        "ASI2400MC-Pro",
+        "ASI2400MC"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX410",
+      "sensor_size_mm": [
+        36.0,
+        24.0
+      ],
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 5.94,
+      "resolution": [
+        6072,
+        4042
+      ],
+      "read_noise_e": {
+        "min": 1.1,
+        "max": null
+      },
+      "full_well_e": 100000,
+      "adc_bits": 14,
+      "peak_qe_pct": 80,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Datos de guía de tienda/reseña (fuente secundaria); read noise = mínimo publicado.",
+      "verification": "parcial",
+      "pending": [
+        "reference_gain",
+        "bayer_pattern"
+      ],
+      "sources": [
+        "https://astropix.com/html/cameras/zwo_cameras_for_astrophotography.html",
+        "https://agenaastro.com/articles/zwo-astronomy-cameras-buyers-guide.html"
+      ]
+    },
+    {
+      "id": "zwo_asi533mc_pro",
+      "manufacturer": "ZWO",
+      "model": "ASI533MC Pro",
+      "aliases": [
+        "ZWO ASI533MC Pro",
+        "ASI533MC Pro",
+        "ASI533MC-Pro",
+        "ASI533MC"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX533",
+      "sensor_size_mm": [
+        11.3,
+        11.3
+      ],
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 3.76,
+      "resolution": [
+        3008,
+        3008
+      ],
+      "read_noise_e": {
+        "min": 1.0,
+        "max": null
+      },
+      "full_well_e": 50000,
+      "adc_bits": 14,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Datos de guía de tienda/reseña (fuente secundaria); read noise = mínimo publicado.",
+      "verification": "parcial",
+      "pending": [
+        "reference_gain",
+        "peak_qe_pct (astropix 90%, por confirmar)",
+        "bayer_pattern"
+      ],
+      "sources": [
+        "https://astropix.com/html/cameras/zwo_cameras_for_astrophotography.html",
+        "https://agenaastro.com/articles/zwo-astronomy-cameras-buyers-guide.html"
+      ]
+    },
+    {
+      "id": "zwo_asi533mm_pro",
+      "manufacturer": "ZWO",
+      "model": "ASI533MM Pro",
+      "aliases": [
+        "ZWO ASI533MM Pro",
+        "ASI533MM Pro",
+        "ASI533MM-Pro",
+        "ASI533MM"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX533",
+      "sensor_size_mm": [
+        11.3,
+        11.3
+      ],
+      "color": "mono",
+      "bayer_pattern": null,
+      "pixel_um": 3.76,
+      "resolution": [
+        3008,
+        3008
+      ],
+      "read_noise_e": {
+        "min": 1.0,
+        "max": null
+      },
+      "full_well_e": 50000,
+      "adc_bits": 14,
+      "peak_qe_pct": 91,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Datos de guía de tienda/reseña (fuente secundaria); read noise = mínimo publicado.",
+      "verification": "parcial",
+      "pending": [
+        "reference_gain"
+      ],
+      "sources": [
+        "https://astropix.com/html/cameras/zwo_cameras_for_astrophotography.html"
+      ]
+    },
+    {
+      "id": "zwo_asi294mc_pro",
+      "manufacturer": "ZWO",
+      "model": "ASI294MC Pro",
+      "aliases": [
+        "ZWO ASI294MC Pro",
+        "ASI294MC Pro",
+        "ASI294MC-Pro",
+        "ASI294MC"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX294",
+      "sensor_size_mm": null,
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 4.63,
+      "resolution": [
+        4144,
+        2822
+      ],
+      "read_noise_e": {
+        "min": 1.3,
+        "max": null
+      },
+      "full_well_e": 66000,
+      "adc_bits": 14,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Datos de guía de tienda/reseña (fuente secundaria); read noise = mínimo publicado.",
+      "verification": "parcial",
+      "pending": [
+        "reference_gain",
+        "peak_qe_pct",
+        "bayer_pattern"
+      ],
+      "sources": [
+        "https://agenaastro.com/articles/zwo-astronomy-cameras-buyers-guide.html"
+      ]
+    },
+    {
+      "id": "zwo_asi294mm_pro",
+      "manufacturer": "ZWO",
+      "model": "ASI294MM Pro",
+      "aliases": [
+        "ZWO ASI294MM Pro",
+        "ASI294MM Pro",
+        "ASI294MM-Pro",
+        "ASI294MM"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX492",
+      "sensor_size_mm": [
+        19.1,
+        13.0
+      ],
+      "color": "mono",
+      "bayer_pattern": null,
+      "pixel_um": 4.63,
+      "resolution": [
+        4144,
+        2822
+      ],
+      "read_noise_e": {
+        "min": 1.2,
+        "max": null
+      },
+      "full_well_e": 66000,
+      "adc_bits": 14,
+      "peak_qe_pct": 90,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Datos de guía de tienda/reseña (fuente secundaria); read noise = mínimo publicado.",
+      "verification": "parcial",
+      "pending": [
+        "reference_gain"
+      ],
+      "sources": [
+        "https://astropix.com/html/cameras/zwo_cameras_for_astrophotography.html"
+      ]
+    },
+    {
+      "id": "zwo_asi071mc_pro",
+      "manufacturer": "ZWO",
+      "model": "ASI071MC Pro",
+      "aliases": [
+        "ZWO ASI071MC Pro",
+        "ASI071MC Pro",
+        "ASI071MC-Pro",
+        "ASI071MC"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX071",
+      "sensor_size_mm": null,
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 4.78,
+      "resolution": [
+        4944,
+        3284
+      ],
+      "read_noise_e": {
+        "min": 2.3,
+        "max": null
+      },
+      "full_well_e": 46000,
+      "adc_bits": 14,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Datos de guía de tienda/reseña (fuente secundaria); read noise = mínimo publicado.",
+      "verification": "parcial",
+      "pending": [
+        "reference_gain",
+        "peak_qe_pct",
+        "sensor (IMX071 según nombre)",
+        "bayer_pattern"
+      ],
+      "sources": [
+        "https://agenaastro.com/articles/zwo-astronomy-cameras-buyers-guide.html"
+      ]
+    },
+    {
+      "id": "zwo_asi1600mm_pro",
+      "manufacturer": "ZWO",
+      "model": "ASI1600MM Pro",
+      "aliases": [
+        "ZWO ASI1600MM Pro",
+        "ASI1600MM Pro",
+        "ASI1600MM-Pro",
+        "ASI1600MM"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Panasonic MN34230",
+      "sensor_size_mm": null,
+      "color": "mono",
+      "bayer_pattern": null,
+      "pixel_um": 3.8,
+      "resolution": [
+        4656,
+        3520
+      ],
+      "read_noise_e": {
+        "min": 1.2,
+        "max": null
+      },
+      "full_well_e": 20000,
+      "adc_bits": 12,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Datos de guía de tienda/reseña (fuente secundaria); read noise = mínimo publicado.",
+      "verification": "parcial",
+      "pending": [
+        "reference_gain",
+        "peak_qe_pct"
+      ],
+      "sources": [
+        "https://agenaastro.com/articles/zwo-astronomy-cameras-buyers-guide.html"
+      ]
+    },
+    {
+      "id": "zwo_asi183mc_pro",
+      "manufacturer": "ZWO",
+      "model": "ASI183MC Pro",
+      "aliases": [
+        "ZWO ASI183MC Pro",
+        "ASI183MC Pro",
+        "ASI183MC-Pro",
+        "ASI183MC"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX183",
+      "sensor_size_mm": [
+        13.2,
+        8.8
+      ],
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 2.4,
+      "resolution": [
+        5496,
+        3672
+      ],
+      "read_noise_e": {
+        "min": 1.6,
+        "max": null
+      },
+      "full_well_e": 15000,
+      "adc_bits": 12,
+      "peak_qe_pct": 84,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Datos de guía de tienda/reseña (fuente secundaria); read noise = mínimo publicado.",
+      "verification": "parcial",
+      "pending": [
+        "reference_gain",
+        "bayer_pattern"
+      ],
+      "sources": [
+        "https://astropix.com/html/cameras/zwo_cameras_for_astrophotography.html"
+      ]
+    },
+    {
+      "id": "zwo_asi183mm_pro",
+      "manufacturer": "ZWO",
+      "model": "ASI183MM Pro",
+      "aliases": [
+        "ZWO ASI183MM Pro",
+        "ASI183MM Pro",
+        "ASI183MM-Pro",
+        "ASI183MM"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX183",
+      "sensor_size_mm": [
+        13.2,
+        8.8
+      ],
+      "color": "mono",
+      "bayer_pattern": null,
+      "pixel_um": 2.4,
+      "resolution": [
+        5496,
+        3672
+      ],
+      "read_noise_e": {
+        "min": 1.6,
+        "max": null
+      },
+      "full_well_e": 15000,
+      "adc_bits": 12,
+      "peak_qe_pct": 84,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Datos de guía de tienda/reseña (fuente secundaria); read noise = mínimo publicado.",
+      "verification": "parcial",
+      "pending": [
+        "reference_gain"
+      ],
+      "sources": [
+        "https://astropix.com/html/cameras/zwo_cameras_for_astrophotography.html"
+      ]
+    },
+    {
+      "id": "zwo_asi585mc_pro",
+      "manufacturer": "ZWO",
+      "model": "ASI585MC Pro",
+      "aliases": [
+        "ZWO ASI585MC Pro",
+        "ASI585MC Pro",
+        "ASI585MC-Pro"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX585",
+      "sensor_size_mm": [
+        11.2,
+        6.3
+      ],
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 2.9,
+      "resolution": [
+        3840,
+        2160
+      ],
+      "read_noise_e": {
+        "min": 0.7,
+        "max": null
+      },
+      "full_well_e": 40000,
+      "adc_bits": 12,
+      "peak_qe_pct": 91,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Datos de guía de tienda/reseña (fuente secundaria); read noise = mínimo publicado.",
+      "verification": "parcial",
+      "pending": [
+        "reference_gain",
+        "bayer_pattern"
+      ],
+      "sources": [
+        "https://astropix.com/html/cameras/zwo_cameras_for_astrophotography.html"
+      ]
+    },
+    {
+      "id": "zwo_asi585mc",
+      "manufacturer": "ZWO",
+      "model": "ASI585MC",
+      "aliases": [
+        "ZWO ASI585MC",
+        "ASI585MC"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX585",
+      "sensor_size_mm": null,
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 2.9,
+      "resolution": [
+        3840,
+        2160
+      ],
+      "read_noise_e": {
+        "min": 0.8,
+        "max": null
+      },
+      "full_well_e": 40000,
+      "adc_bits": 12,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": false,
+      "integrated_focal_mm": null,
+      "notes": "Datos de guía de tienda/reseña (fuente secundaria); read noise = mínimo publicado.",
+      "verification": "parcial",
+      "pending": [
+        "reference_gain",
+        "peak_qe_pct",
+        "bayer_pattern"
+      ],
+      "sources": [
+        "https://agenaastro.com/articles/zwo-astronomy-cameras-buyers-guide.html"
+      ]
+    },
+    {
+      "id": "zwo_asi678mc",
+      "manufacturer": "ZWO",
+      "model": "ASI678MC",
+      "aliases": [
+        "ZWO ASI678MC",
+        "ASI678MC"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX678",
+      "sensor_size_mm": [
+        7.7,
+        4.3
+      ],
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 2.0,
+      "resolution": [
+        3840,
+        2160
+      ],
+      "read_noise_e": {
+        "min": 0.6,
+        "max": null
+      },
+      "full_well_e": 11300,
+      "adc_bits": 12,
+      "peak_qe_pct": 83,
+      "reference_gain": null,
+      "cooled": false,
+      "integrated_focal_mm": null,
+      "notes": "Datos de guía de tienda/reseña (fuente secundaria); read noise = mínimo publicado.",
+      "verification": "parcial",
+      "pending": [
+        "reference_gain",
+        "bayer_pattern"
+      ],
+      "sources": [
+        "https://astropix.com/html/cameras/zwo_cameras_for_astrophotography.html"
+      ]
+    },
+    {
+      "id": "zwo_asi662mc",
+      "manufacturer": "ZWO",
+      "model": "ASI662MC",
+      "aliases": [
+        "ZWO ASI662MC",
+        "ASI662MC"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX662",
+      "sensor_size_mm": [
+        5.6,
+        3.2
+      ],
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 2.9,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "read_noise_e": {
+        "min": 0.8,
+        "max": null
+      },
+      "full_well_e": 37800,
+      "adc_bits": 12,
+      "peak_qe_pct": 91,
+      "reference_gain": null,
+      "cooled": false,
+      "integrated_focal_mm": null,
+      "notes": "Datos de guía de tienda/reseña (fuente secundaria); read noise = mínimo publicado.",
+      "verification": "parcial",
+      "pending": [
+        "reference_gain",
+        "bayer_pattern"
+      ],
+      "sources": [
+        "https://astropix.com/html/cameras/zwo_cameras_for_astrophotography.html"
+      ]
+    },
+    {
+      "id": "zwo_asi664mc",
+      "manufacturer": "ZWO",
+      "model": "ASI664MC",
+      "aliases": [
+        "ZWO ASI664MC",
+        "ASI664MC"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX664",
+      "sensor_size_mm": null,
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 2.9,
+      "resolution": [
+        2704,
+        1536
+      ],
+      "read_noise_e": {
+        "min": 0.46,
+        "max": 5.8
+      },
+      "full_well_e": 36500,
+      "adc_bits": 12,
+      "peak_qe_pct": 91,
+      "reference_gain": null,
+      "cooled": false,
+      "integrated_focal_mm": null,
+      "notes": "Datos de guía de tienda/reseña (fuente secundaria); read noise = mínimo publicado.",
+      "verification": "parcial",
+      "pending": [
+        "reference_gain",
+        "sensor (IMX664 según nombre)",
+        "bayer_pattern"
+      ],
+      "sources": [
+        "https://astropix.com/html/cameras/zwo_cameras_for_astrophotography.html"
+      ]
+    },
+    {
+      "id": "zwo_asi482mc",
+      "manufacturer": "ZWO",
+      "model": "ASI482MC",
+      "aliases": [
+        "ZWO ASI482MC",
+        "ASI482MC"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX482",
+      "sensor_size_mm": [
+        11.1,
+        6.3
+      ],
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 5.8,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "read_noise_e": {
+        "min": 1.8,
+        "max": null
+      },
+      "full_well_e": 51300,
+      "adc_bits": 12,
+      "peak_qe_pct": 85,
+      "reference_gain": null,
+      "cooled": false,
+      "integrated_focal_mm": null,
+      "notes": "Datos de guía de tienda/reseña (fuente secundaria); read noise = mínimo publicado.",
+      "verification": "parcial",
+      "pending": [
+        "reference_gain",
+        "bayer_pattern"
+      ],
+      "sources": [
+        "https://astropix.com/html/cameras/zwo_cameras_for_astrophotography.html"
+      ]
+    },
+    {
+      "id": "zwo_asi432mm",
+      "manufacturer": "ZWO",
+      "model": "ASI432MM",
+      "aliases": [
+        "ZWO ASI432MM",
+        "ASI432MM"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX432",
+      "sensor_size_mm": [
+        14.5,
+        9.9
+      ],
+      "color": "mono",
+      "bayer_pattern": null,
+      "pixel_um": 9.0,
+      "resolution": [
+        1608,
+        1104
+      ],
+      "read_noise_e": {
+        "min": 2.4,
+        "max": null
+      },
+      "full_well_e": 97000,
+      "adc_bits": 12,
+      "peak_qe_pct": 79,
+      "reference_gain": null,
+      "cooled": false,
+      "integrated_focal_mm": null,
+      "notes": "Datos de guía de tienda/reseña (fuente secundaria); read noise = mínimo publicado.",
+      "verification": "parcial",
+      "pending": [
+        "reference_gain"
+      ],
+      "sources": [
+        "https://astropix.com/html/cameras/zwo_cameras_for_astrophotography.html"
+      ]
+    },
+    {
+      "id": "zwo_asi462mc",
+      "manufacturer": "ZWO",
+      "model": "ASI462MC",
+      "aliases": [
+        "ZWO ASI462MC",
+        "ASI462MC"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX462",
+      "sensor_size_mm": null,
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 2.9,
+      "resolution": [
+        1936,
+        1096
+      ],
+      "read_noise_e": {
+        "min": 0.5,
+        "max": null
+      },
+      "full_well_e": 12000,
+      "adc_bits": 12,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": false,
+      "integrated_focal_mm": null,
+      "notes": "Datos de guía de tienda/reseña (fuente secundaria); read noise = mínimo publicado.",
+      "verification": "parcial",
+      "pending": [
+        "reference_gain",
+        "peak_qe_pct",
+        "bayer_pattern"
+      ],
+      "sources": [
+        "https://agenaastro.com/articles/zwo-astronomy-cameras-buyers-guide.html"
+      ]
+    },
+    {
+      "id": "zwo_asi224mc",
+      "manufacturer": "ZWO",
+      "model": "ASI224MC",
+      "aliases": [
+        "ZWO ASI224MC",
+        "ASI224MC"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX224",
+      "sensor_size_mm": null,
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 3.75,
+      "resolution": [
+        1304,
+        976
+      ],
+      "read_noise_e": {
+        "min": 0.8,
+        "max": null
+      },
+      "full_well_e": 19200,
+      "adc_bits": 12,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": false,
+      "integrated_focal_mm": null,
+      "notes": "Datos de guía de tienda/reseña (fuente secundaria); read noise = mínimo publicado.",
+      "verification": "parcial",
+      "pending": [
+        "reference_gain",
+        "peak_qe_pct",
+        "bayer_pattern"
+      ],
+      "sources": [
+        "https://agenaastro.com/articles/zwo-astronomy-cameras-buyers-guide.html"
+      ]
+    },
+    {
+      "id": "zwo_asi178mm",
+      "manufacturer": "ZWO",
+      "model": "ASI178MM",
+      "aliases": [
+        "ZWO ASI178MM",
+        "ASI178MM"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX178",
+      "sensor_size_mm": null,
+      "color": "mono",
+      "bayer_pattern": null,
+      "pixel_um": 2.4,
+      "resolution": [
+        3096,
+        2080
+      ],
+      "read_noise_e": {
+        "min": 1.4,
+        "max": null
+      },
+      "full_well_e": 15000,
+      "adc_bits": 14,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": false,
+      "integrated_focal_mm": null,
+      "notes": "Datos de guía de tienda/reseña (fuente secundaria); read noise = mínimo publicado.",
+      "verification": "parcial",
+      "pending": [
+        "reference_gain",
+        "peak_qe_pct"
+      ],
+      "sources": [
+        "https://agenaastro.com/articles/zwo-astronomy-cameras-buyers-guide.html"
+      ]
+    },
+    {
+      "id": "zwo_asi178mc",
+      "manufacturer": "ZWO",
+      "model": "ASI178MC",
+      "aliases": [
+        "ZWO ASI178MC",
+        "ASI178MC"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX178",
+      "sensor_size_mm": null,
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 2.4,
+      "resolution": [
+        3096,
+        2080
+      ],
+      "read_noise_e": {
+        "min": 1.4,
+        "max": null
+      },
+      "full_well_e": 15000,
+      "adc_bits": 14,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": false,
+      "integrated_focal_mm": null,
+      "notes": "Datos de guía de tienda/reseña (fuente secundaria); read noise = mínimo publicado.",
+      "verification": "parcial",
+      "pending": [
+        "reference_gain",
+        "peak_qe_pct",
+        "bayer_pattern"
+      ],
+      "sources": [
+        "https://agenaastro.com/articles/zwo-astronomy-cameras-buyers-guide.html"
+      ]
+    },
+    {
+      "id": "zwo_asi120mm_mini",
+      "manufacturer": "ZWO",
+      "model": "ASI120MM Mini",
+      "aliases": [
+        "ZWO ASI120MM Mini",
+        "ASI120MM Mini",
+        "ASI120MM-Mini",
+        "ASI120MM"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": null,
+      "sensor_size_mm": null,
+      "color": "mono",
+      "bayer_pattern": null,
+      "pixel_um": 3.75,
+      "resolution": [
+        1280,
+        960
+      ],
+      "read_noise_e": {
+        "min": 4.0,
+        "max": null
+      },
+      "full_well_e": 13000,
+      "adc_bits": 12,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": false,
+      "integrated_focal_mm": null,
+      "notes": "Datos de guía de tienda/reseña (fuente secundaria); read noise = mínimo publicado.",
+      "verification": "parcial",
+      "pending": [
+        "reference_gain",
+        "sensor",
+        "peak_qe_pct"
+      ],
+      "sources": [
+        "https://agenaastro.com/articles/zwo-astronomy-cameras-buyers-guide.html"
+      ]
+    },
+    {
+      "id": "zwo_asi174mm_mini",
+      "manufacturer": "ZWO",
+      "model": "ASI174MM Mini",
+      "aliases": [
+        "ZWO ASI174MM Mini",
+        "ASI174MM Mini",
+        "ASI174MM-Mini",
+        "ASI174MM"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX174",
+      "sensor_size_mm": null,
+      "color": "mono",
+      "bayer_pattern": null,
+      "pixel_um": 5.86,
+      "resolution": [
+        1936,
+        1216
+      ],
+      "read_noise_e": {
+        "min": 3.5,
+        "max": null
+      },
+      "full_well_e": 32000,
+      "adc_bits": 12,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": false,
+      "integrated_focal_mm": null,
+      "notes": "Datos de guía de tienda/reseña (fuente secundaria); read noise = mínimo publicado.",
+      "verification": "parcial",
+      "pending": [
+        "reference_gain",
+        "peak_qe_pct"
+      ],
+      "sources": [
+        "https://agenaastro.com/articles/zwo-astronomy-cameras-buyers-guide.html"
+      ]
+    },
+    {
+      "id": "zwo_asi290mm_mini",
+      "manufacturer": "ZWO",
+      "model": "ASI290MM Mini",
+      "aliases": [
+        "ZWO ASI290MM Mini",
+        "ASI290MM Mini",
+        "ASI290MM-Mini",
+        "ASI290MM"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX290",
+      "sensor_size_mm": null,
+      "color": "mono",
+      "bayer_pattern": null,
+      "pixel_um": 2.9,
+      "resolution": [
+        1936,
+        1096
+      ],
+      "read_noise_e": {
+        "min": 1.0,
+        "max": null
+      },
+      "full_well_e": 14600,
+      "adc_bits": 12,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": false,
+      "integrated_focal_mm": null,
+      "notes": "Datos de guía de tienda/reseña (fuente secundaria); read noise = mínimo publicado.",
+      "verification": "parcial",
+      "pending": [
+        "reference_gain",
+        "peak_qe_pct"
+      ],
+      "sources": [
+        "https://agenaastro.com/articles/zwo-astronomy-cameras-buyers-guide.html"
+      ]
+    },
+    {
+      "id": "qhy268c",
+      "manufacturer": "QHYCCD",
+      "model": "QHY268C",
+      "aliases": [
+        "QHY268C",
+        "QHY268C-PH"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX571",
+      "sensor_size_mm": null,
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 3.76,
+      "resolution": [
+        6280,
+        4210
+      ],
+      "read_noise_e": {
+        "min": 1.1,
+        "max": 3.5
+      },
+      "full_well_e": 51000,
+      "adc_bits": 16,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Pozo 51k en modo estándar (75k en modo extendido según astropix).",
+      "verification": "parcial",
+      "pending": [
+        "peak_qe_pct",
+        "reference_gain",
+        "bayer_pattern"
+      ],
+      "sources": [
+        "https://www.qhyccd.com/specifications-comparison/"
+      ]
+    },
+    {
+      "id": "qhy268m",
+      "manufacturer": "QHYCCD",
+      "model": "QHY268M",
+      "aliases": [
+        "QHY268M",
+        "QHY268M-PH"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX571",
+      "sensor_size_mm": null,
+      "color": "mono",
+      "bayer_pattern": null,
+      "pixel_um": 3.76,
+      "resolution": [
+        6280,
+        4210
+      ],
+      "read_noise_e": {
+        "min": 1.1,
+        "max": 3.5
+      },
+      "full_well_e": 51000,
+      "adc_bits": 16,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Pozo 51k en modo estándar.",
+      "verification": "parcial",
+      "pending": [
+        "peak_qe_pct",
+        "reference_gain"
+      ],
+      "sources": [
+        "https://www.qhyccd.com/specifications-comparison/"
+      ]
+    },
+    {
+      "id": "qhy600m",
+      "manufacturer": "QHYCCD",
+      "model": "QHY600M",
+      "aliases": [
+        "QHY600M",
+        "QHY600M-PH"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX455",
+      "sensor_size_mm": null,
+      "color": "mono",
+      "bayer_pattern": null,
+      "pixel_um": 3.76,
+      "resolution": [
+        9576,
+        6388
+      ],
+      "read_noise_e": {
+        "min": 1.0,
+        "max": 3.7
+      },
+      "full_well_e": 51000,
+      "adc_bits": 16,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Familia QHY600PH/PRO.",
+      "verification": "parcial",
+      "pending": [
+        "peak_qe_pct",
+        "reference_gain"
+      ],
+      "sources": [
+        "https://www.qhyccd.com/specifications-comparison/"
+      ]
+    },
+    {
+      "id": "qhy600c",
+      "manufacturer": "QHYCCD",
+      "model": "QHY600C",
+      "aliases": [
+        "QHY600C",
+        "QHY600C-PH"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX455",
+      "sensor_size_mm": null,
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 3.76,
+      "resolution": [
+        9576,
+        6388
+      ],
+      "read_noise_e": {
+        "min": 1.0,
+        "max": 3.7
+      },
+      "full_well_e": 51000,
+      "adc_bits": 16,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Familia QHY600PH.",
+      "verification": "parcial",
+      "pending": [
+        "peak_qe_pct",
+        "reference_gain",
+        "bayer_pattern"
+      ],
+      "sources": [
+        "https://www.qhyccd.com/specifications-comparison/"
+      ]
+    },
+    {
+      "id": "qhy533c",
+      "manufacturer": "QHYCCD",
+      "model": "QHY533C",
+      "aliases": [
+        "QHY533C",
+        "QHY533C-PH"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX533",
+      "sensor_size_mm": null,
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 3.76,
+      "resolution": [
+        3008,
+        3028
+      ],
+      "read_noise_e": {
+        "min": 1.3,
+        "max": 3.4
+      },
+      "full_well_e": 58000,
+      "adc_bits": 14,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": null,
+      "verification": "parcial",
+      "pending": [
+        "peak_qe_pct",
+        "reference_gain",
+        "bayer_pattern"
+      ],
+      "sources": [
+        "https://www.qhyccd.com/specifications-comparison/"
+      ]
+    },
+    {
+      "id": "qhy533m",
+      "manufacturer": "QHYCCD",
+      "model": "QHY533M",
+      "aliases": [
+        "QHY533M",
+        "QHY533M-PH"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX533",
+      "sensor_size_mm": null,
+      "color": "mono",
+      "bayer_pattern": null,
+      "pixel_um": 3.76,
+      "resolution": [
+        3008,
+        3028
+      ],
+      "read_noise_e": {
+        "min": 1.3,
+        "max": 3.4
+      },
+      "full_well_e": 58000,
+      "adc_bits": 14,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": null,
+      "verification": "parcial",
+      "pending": [
+        "peak_qe_pct",
+        "reference_gain"
+      ],
+      "sources": [
+        "https://www.qhyccd.com/specifications-comparison/"
+      ]
+    },
+    {
+      "id": "qhy294m_pro",
+      "manufacturer": "QHYCCD",
+      "model": "QHY294M Pro",
+      "aliases": [
+        "QHY294M Pro",
+        "QHY294M PRO",
+        "QHY294M",
+        "QHY294M-PH"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX492",
+      "sensor_size_mm": null,
+      "color": "mono",
+      "bayer_pattern": null,
+      "pixel_um": 4.63,
+      "resolution": [
+        4164,
+        2796
+      ],
+      "read_noise_e": {
+        "min": 1.2,
+        "max": 6.9
+      },
+      "full_well_e": 65000,
+      "adc_bits": 14,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Read noise 1.2-1.6 alta ganancia / 5.2-6.9 baja.",
+      "verification": "parcial",
+      "pending": [
+        "peak_qe_pct",
+        "reference_gain"
+      ],
+      "sources": [
+        "https://www.qhyccd.com/specifications-comparison/"
+      ]
+    },
+    {
+      "id": "qhy183c",
+      "manufacturer": "QHYCCD",
+      "model": "QHY183C",
+      "aliases": [
+        "QHY183C",
+        "QHY183C-PH"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX183",
+      "sensor_size_mm": null,
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 2.4,
+      "resolution": [
+        5544,
+        3684
+      ],
+      "read_noise_e": {
+        "min": 1.0,
+        "max": 2.7
+      },
+      "full_well_e": 15500,
+      "adc_bits": 12,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": null,
+      "integrated_focal_mm": null,
+      "notes": null,
+      "verification": "parcial",
+      "pending": [
+        "peak_qe_pct",
+        "reference_gain",
+        "bayer_pattern"
+      ],
+      "sources": [
+        "https://www.qhyccd.com/specifications-comparison/"
+      ]
+    },
+    {
+      "id": "qhy183m",
+      "manufacturer": "QHYCCD",
+      "model": "QHY183M",
+      "aliases": [
+        "QHY183M",
+        "QHY183M-PH"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX183",
+      "sensor_size_mm": null,
+      "color": "mono",
+      "bayer_pattern": null,
+      "pixel_um": 2.4,
+      "resolution": [
+        5544,
+        3684
+      ],
+      "read_noise_e": {
+        "min": 1.0,
+        "max": 2.7
+      },
+      "full_well_e": 15500,
+      "adc_bits": 12,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": null,
+      "integrated_focal_mm": null,
+      "notes": null,
+      "verification": "parcial",
+      "pending": [
+        "peak_qe_pct",
+        "reference_gain"
+      ],
+      "sources": [
+        "https://www.qhyccd.com/specifications-comparison/"
+      ]
+    },
+    {
+      "id": "qhy367c_pro",
+      "manufacturer": "QHYCCD",
+      "model": "QHY367C Pro",
+      "aliases": [
+        "QHY367C Pro",
+        "QHY367C PRO",
+        "QHY367C",
+        "QHY367C-PH"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX094",
+      "sensor_size_mm": null,
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 4.88,
+      "resolution": [
+        7376,
+        4938
+      ],
+      "read_noise_e": {
+        "min": 2.4,
+        "max": 3.2
+      },
+      "full_well_e": 56000,
+      "adc_bits": 14,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": null,
+      "verification": "parcial",
+      "pending": [
+        "peak_qe_pct",
+        "reference_gain",
+        "bayer_pattern"
+      ],
+      "sources": [
+        "https://www.qhyccd.com/specifications-comparison/"
+      ]
+    },
+    {
+      "id": "qhy461ph",
+      "manufacturer": "QHYCCD",
+      "model": "QHY461PH",
+      "aliases": [
+        "QHY461PH"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX461",
+      "sensor_size_mm": null,
+      "color": "mono",
+      "bayer_pattern": null,
+      "pixel_um": 3.76,
+      "resolution": [
+        11760,
+        8896
+      ],
+      "read_noise_e": {
+        "min": 1.0,
+        "max": 3.7
+      },
+      "full_well_e": 50000,
+      "adc_bits": 16,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": null,
+      "verification": "parcial",
+      "pending": [
+        "peak_qe_pct",
+        "reference_gain"
+      ],
+      "sources": [
+        "https://www.qhyccd.com/specifications-comparison/"
+      ]
+    },
+    {
+      "id": "qhy5iii462c",
+      "manufacturer": "QHYCCD",
+      "model": "QHY5III462C",
+      "aliases": [
+        "QHY5III462C",
+        "QHY5III462C-PH"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX462",
+      "sensor_size_mm": null,
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 2.9,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "read_noise_e": {
+        "min": 0.5,
+        "max": null
+      },
+      "full_well_e": 12000,
+      "adc_bits": 12,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": false,
+      "integrated_focal_mm": null,
+      "notes": null,
+      "verification": "parcial",
+      "pending": [
+        "peak_qe_pct",
+        "reference_gain",
+        "bayer_pattern"
+      ],
+      "sources": [
+        "https://www.qhyccd.com/specifications-comparison/"
+      ]
+    },
+    {
+      "id": "qhy5iii585c",
+      "manufacturer": "QHYCCD",
+      "model": "QHY5III585C",
+      "aliases": [
+        "QHY5III585C",
+        "QHY5III585C-PH"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX585",
+      "sensor_size_mm": null,
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 2.9,
+      "resolution": [
+        3856,
+        2180
+      ],
+      "read_noise_e": {
+        "min": 0.77,
+        "max": 8.0
+      },
+      "full_well_e": 52000,
+      "adc_bits": 12,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": false,
+      "integrated_focal_mm": null,
+      "notes": null,
+      "verification": "parcial",
+      "pending": [
+        "peak_qe_pct",
+        "reference_gain",
+        "bayer_pattern"
+      ],
+      "sources": [
+        "https://www.qhyccd.com/specifications-comparison/"
+      ]
+    },
+    {
+      "id": "qhy5iii678c",
+      "manufacturer": "QHYCCD",
+      "model": "QHY5III678C",
+      "aliases": [
+        "QHY5III678C",
+        "QHY5III678C-PH"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX678",
+      "sensor_size_mm": null,
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 2.0,
+      "resolution": [
+        3856,
+        2180
+      ],
+      "read_noise_e": {
+        "min": 0.57,
+        "max": 3.3
+      },
+      "full_well_e": 9000,
+      "adc_bits": 12,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": false,
+      "integrated_focal_mm": null,
+      "notes": null,
+      "verification": "parcial",
+      "pending": [
+        "peak_qe_pct",
+        "reference_gain",
+        "bayer_pattern"
+      ],
+      "sources": [
+        "https://www.qhyccd.com/specifications-comparison/"
+      ]
+    },
+    {
+      "id": "qhy5iii678m",
+      "manufacturer": "QHYCCD",
+      "model": "QHY5III678M",
+      "aliases": [
+        "QHY5III678M",
+        "QHY5III678M-PH"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX678",
+      "sensor_size_mm": null,
+      "color": "mono",
+      "bayer_pattern": null,
+      "pixel_um": 2.0,
+      "resolution": [
+        3856,
+        2180
+      ],
+      "read_noise_e": {
+        "min": 0.57,
+        "max": 3.3
+      },
+      "full_well_e": 9000,
+      "adc_bits": 12,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": false,
+      "integrated_focal_mm": null,
+      "notes": null,
+      "verification": "parcial",
+      "pending": [
+        "peak_qe_pct",
+        "reference_gain"
+      ],
+      "sources": [
+        "https://www.qhyccd.com/specifications-comparison/"
+      ]
+    },
+    {
+      "id": "qhy5iii174m",
+      "manufacturer": "QHYCCD",
+      "model": "QHY5III174M",
+      "aliases": [
+        "QHY5III174M",
+        "QHY5III174M-PH"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX174",
+      "sensor_size_mm": null,
+      "color": "mono",
+      "bayer_pattern": null,
+      "pixel_um": 5.86,
+      "resolution": [
+        1920,
+        1200
+      ],
+      "read_noise_e": {
+        "min": 2.2,
+        "max": 5.5
+      },
+      "full_well_e": 32000,
+      "adc_bits": 12,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": false,
+      "integrated_focal_mm": null,
+      "notes": null,
+      "verification": "parcial",
+      "pending": [
+        "peak_qe_pct",
+        "reference_gain"
+      ],
+      "sources": [
+        "https://www.qhyccd.com/specifications-comparison/"
+      ]
+    },
+    {
+      "id": "playerone_poseidon_c_pro",
+      "manufacturer": "Player One",
+      "model": "Poseidon-C Pro",
+      "aliases": [
+        "Poseidon-C PRO",
+        "POSEIDON-C PRO",
+        "Poseidon-C",
+        "POSEIDONC",
+        "Player One Poseidon-C Pro"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX571",
+      "sensor_size_mm": [
+        23.5,
+        15.7
+      ],
+      "color": "osc",
+      "bayer_pattern": "RGGB",
+      "pixel_um": 3.76,
+      "resolution": [
+        6252,
+        4176
+      ],
+      "read_noise_e": {
+        "min": 1.0,
+        "max": 3.96
+      },
+      "full_well_e": 71700,
+      "adc_bits": 16,
+      "peak_qe_pct": 81,
+      "reference_gain": {
+        "mode": "HCG",
+        "gain": 125,
+        "read_noise_e": 1.36,
+        "full_well_e": 16600,
+        "e_per_adu": null,
+        "note": "HCG se activa a ganancia 125."
+      },
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": null,
+      "verification": "verificado",
+      "pending": [],
+      "sources": [
+        "https://astronomyplus.com/products/player-one-poseidon-c-pro-imx571-colour-cooled-camera-poseidon-c-pro"
+      ]
+    },
+    {
+      "id": "playerone_ares_c_pro",
+      "manufacturer": "Player One",
+      "model": "Ares-C Pro",
+      "aliases": [
+        "Ares-C PRO",
+        "ARES-C PRO",
+        "Ares-C",
+        "ARESC",
+        "Player One Ares-C Pro"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX533",
+      "sensor_size_mm": null,
+      "color": "osc",
+      "bayer_pattern": "RGGB",
+      "pixel_um": 3.76,
+      "resolution": [
+        3008,
+        3008
+      ],
+      "read_noise_e": {
+        "min": 1.0,
+        "max": 4.46
+      },
+      "full_well_e": 73000,
+      "adc_bits": 14,
+      "peak_qe_pct": 80,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": null,
+      "verification": "parcial",
+      "pending": [
+        "reference_gain"
+      ],
+      "sources": [
+        "https://astronomyplus.com/products/player-one-ares-c-pro-usb3-0-imx533-color-camera"
+      ]
+    },
+    {
+      "id": "playerone_uranus_c_pro",
+      "manufacturer": "Player One",
+      "model": "Uranus-C Pro",
+      "aliases": [
+        "Uranus-C PRO",
+        "URANUS-C PRO",
+        "Uranus-C",
+        "URANUSC",
+        "Player One Uranus-C"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX585",
+      "sensor_size_mm": null,
+      "color": "osc",
+      "bayer_pattern": "RGGB",
+      "pixel_um": 2.9,
+      "resolution": [
+        3856,
+        2180
+      ],
+      "read_noise_e": {
+        "min": 0.7,
+        "max": 6.5
+      },
+      "full_well_e": 47000,
+      "adc_bits": 12,
+      "peak_qe_pct": 91,
+      "reference_gain": null,
+      "cooled": null,
+      "integrated_focal_mm": null,
+      "notes": "La versión Pro es refrigerada; la no-Pro no.",
+      "verification": "parcial",
+      "pending": [
+        "reference_gain"
+      ],
+      "sources": [
+        "https://astronomyplus.com/collections/player-one/products/player-one-uranus-c-pro-imx585"
+      ]
+    },
+    {
+      "id": "svbony_sv605cc",
+      "manufacturer": "SVBONY",
+      "model": "SV605CC",
+      "aliases": [
+        "SV605CC",
+        "SVBONY SV605CC",
+        "SV605"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX533",
+      "sensor_size_mm": null,
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 3.76,
+      "resolution": [
+        3008,
+        3008
+      ],
+      "read_noise_e": {
+        "min": 1.0,
+        "max": 3.3
+      },
+      "full_well_e": 50000,
+      "adc_bits": 14,
+      "peak_qe_pct": null,
+      "reference_gain": {
+        "mode": "HCG",
+        "gain": 120,
+        "note": "HCG reduce el ruido a ganancia >=120."
+      },
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": null,
+      "verification": "parcial",
+      "pending": [
+        "peak_qe_pct (la ficha da 91% y 80%+)",
+        "bayer_pattern"
+      ],
+      "sources": [
+        "https://www.svbony.com/products/sv605cc-camera"
+      ]
+    },
+    {
+      "id": "svbony_sv705c",
+      "manufacturer": "SVBONY",
+      "model": "SV705C",
+      "aliases": [
+        "SV705C",
+        "SVBONY SV705C",
+        "SV705"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX585",
+      "sensor_size_mm": null,
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 2.9,
+      "resolution": [
+        3856,
+        2180
+      ],
+      "read_noise_e": {
+        "min": 0.7,
+        "max": 6.5
+      },
+      "full_well_e": 38000,
+      "adc_bits": 12,
+      "peak_qe_pct": 90,
+      "reference_gain": null,
+      "cooled": false,
+      "integrated_focal_mm": null,
+      "notes": null,
+      "verification": "parcial",
+      "pending": [
+        "bayer_pattern"
+      ],
+      "sources": [
+        "https://www.svbony.com/sv705c-color-planetary-camera-imx585/"
+      ]
+    },
+    {
+      "id": "atik_horizon_ii_mono",
+      "manufacturer": "Atik",
+      "model": "Horizon II Mono",
+      "aliases": [
+        "Atik Horizon II",
+        "ATIK HORIZON II",
+        "AtikHorizonII",
+        "ATIK-HorizonII"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Panasonic MN34230",
+      "sensor_size_mm": null,
+      "color": "mono",
+      "bayer_pattern": null,
+      "pixel_um": 3.8,
+      "resolution": [
+        4644,
+        3506
+      ],
+      "read_noise_e": {
+        "min": 1.0,
+        "max": null
+      },
+      "full_well_e": 20000,
+      "adc_bits": 12,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Read noise ~1 e- a ganancia x30.",
+      "verification": "parcial",
+      "pending": [
+        "peak_qe_pct",
+        "alias distinto mono/color en headers"
+      ],
+      "sources": [
+        "https://www.atik-cameras.com/news/horizon2-technical/"
+      ]
+    },
+    {
+      "id": "atik_horizon_ii_colour",
+      "manufacturer": "Atik",
+      "model": "Horizon II Colour",
+      "aliases": [
+        "Atik Horizon II",
+        "ATIK HORIZON II",
+        "AtikHorizonII",
+        "ATIK-HorizonII"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Panasonic MN34230",
+      "sensor_size_mm": null,
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 3.8,
+      "resolution": [
+        4644,
+        3506
+      ],
+      "read_noise_e": {
+        "min": 1.0,
+        "max": null
+      },
+      "full_well_e": 20000,
+      "adc_bits": 12,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Read noise ~1 e- a ganancia x30.",
+      "verification": "parcial",
+      "pending": [
+        "peak_qe_pct",
+        "bayer_pattern",
+        "alias distinto mono/color en headers"
+      ],
+      "sources": [
+        "https://www.atik-cameras.com/news/horizon2-technical/"
+      ]
+    },
+    {
+      "id": "atik_460ex_mono",
+      "manufacturer": "Atik",
+      "model": "460EX Mono",
+      "aliases": [
+        "Atik 460EX",
+        "ATIK 460EX",
+        "Atik460EX",
+        "ATIK-460EX"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony ICX694",
+      "sensor_size_mm": null,
+      "color": "mono",
+      "bayer_pattern": null,
+      "pixel_um": 4.54,
+      "resolution": [
+        2750,
+        2200
+      ],
+      "read_noise_e": {
+        "min": 5,
+        "max": null
+      },
+      "full_well_e": 18000,
+      "adc_bits": 16,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Valores aproximados (~) según tabla de Atik.",
+      "verification": "parcial",
+      "pending": [
+        "peak_qe_pct",
+        "alias distinto mono/color en headers"
+      ],
+      "sources": [
+        "https://www.atik-cameras.com/wp-content/uploads/2016/12/Atik-Cameras-Specification-Tables-Dec-2016.pdf"
+      ]
+    },
+    {
+      "id": "atik_460ex_colour",
+      "manufacturer": "Atik",
+      "model": "460EX Colour",
+      "aliases": [
+        "Atik 460EX",
+        "ATIK 460EX",
+        "Atik460EX",
+        "ATIK-460EX"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony ICX694",
+      "sensor_size_mm": null,
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 4.54,
+      "resolution": [
+        2750,
+        2200
+      ],
+      "read_noise_e": {
+        "min": 5,
+        "max": null
+      },
+      "full_well_e": 18000,
+      "adc_bits": 16,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Valores aproximados (~) según tabla de Atik.",
+      "verification": "parcial",
+      "pending": [
+        "peak_qe_pct",
+        "bayer_pattern",
+        "alias distinto mono/color en headers"
+      ],
+      "sources": [
+        "https://www.atik-cameras.com/wp-content/uploads/2016/12/Atik-Cameras-Specification-Tables-Dec-2016.pdf"
+      ]
+    },
+    {
+      "id": "atik_414ex_mono",
+      "manufacturer": "Atik",
+      "model": "414EX Mono",
+      "aliases": [
+        "Atik 414EX",
+        "ATIK 414EX",
+        "Atik414EX",
+        "ATIK-414EX"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony ICX825",
+      "sensor_size_mm": null,
+      "color": "mono",
+      "bayer_pattern": null,
+      "pixel_um": 6.45,
+      "resolution": [
+        1392,
+        1040
+      ],
+      "read_noise_e": {
+        "min": 4,
+        "max": null
+      },
+      "full_well_e": 18000,
+      "adc_bits": 16,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Valores aproximados (~) según tabla de Atik.",
+      "verification": "parcial",
+      "pending": [
+        "peak_qe_pct",
+        "alias distinto mono/color en headers"
+      ],
+      "sources": [
+        "https://www.atik-cameras.com/wp-content/uploads/2016/12/Atik-Cameras-Specification-Tables-Dec-2016.pdf"
+      ]
+    },
+    {
+      "id": "atik_414ex_colour",
+      "manufacturer": "Atik",
+      "model": "414EX Colour",
+      "aliases": [
+        "Atik 414EX",
+        "ATIK 414EX",
+        "Atik414EX",
+        "ATIK-414EX"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony ICX825",
+      "sensor_size_mm": null,
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 6.45,
+      "resolution": [
+        1392,
+        1040
+      ],
+      "read_noise_e": {
+        "min": 4,
+        "max": null
+      },
+      "full_well_e": 18000,
+      "adc_bits": 16,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Valores aproximados (~) según tabla de Atik.",
+      "verification": "parcial",
+      "pending": [
+        "peak_qe_pct",
+        "bayer_pattern",
+        "alias distinto mono/color en headers"
+      ],
+      "sources": [
+        "https://www.atik-cameras.com/wp-content/uploads/2016/12/Atik-Cameras-Specification-Tables-Dec-2016.pdf"
+      ]
+    },
+    {
+      "id": "atik_383lplus",
+      "manufacturer": "Atik",
+      "model": "383L+",
+      "aliases": [
+        "Atik 383L+",
+        "ATIK 383L+",
+        "Atik383L+",
+        "ATIK-383L+"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Kodak KAF-8300",
+      "sensor_size_mm": null,
+      "color": "mono",
+      "bayer_pattern": null,
+      "pixel_um": 5.4,
+      "resolution": [
+        3362,
+        2504
+      ],
+      "read_noise_e": {
+        "min": 7,
+        "max": null
+      },
+      "full_well_e": 26000,
+      "adc_bits": 16,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Valores aproximados (~) según tabla de Atik.",
+      "verification": "parcial",
+      "pending": [
+        "peak_qe_pct"
+      ],
+      "sources": [
+        "https://www.atik-cameras.com/wp-content/uploads/2016/12/Atik-Cameras-Specification-Tables-Dec-2016.pdf"
+      ]
+    },
+    {
+      "id": "atik_314lplus_mono",
+      "manufacturer": "Atik",
+      "model": "314L+ Mono",
+      "aliases": [
+        "Atik 314L+",
+        "ATIK 314L+",
+        "Atik314L+",
+        "ATIK-314L+"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony ICX285",
+      "sensor_size_mm": null,
+      "color": "mono",
+      "bayer_pattern": null,
+      "pixel_um": 6.45,
+      "resolution": [
+        1392,
+        1040
+      ],
+      "read_noise_e": {
+        "min": 4,
+        "max": null
+      },
+      "full_well_e": 19500,
+      "adc_bits": 16,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Valores aproximados (~) según tabla de Atik.",
+      "verification": "parcial",
+      "pending": [
+        "peak_qe_pct",
+        "alias distinto mono/color en headers"
+      ],
+      "sources": [
+        "https://www.atik-cameras.com/wp-content/uploads/2016/12/Atik-Cameras-Specification-Tables-Dec-2016.pdf"
+      ]
+    },
+    {
+      "id": "atik_314lplus_colour",
+      "manufacturer": "Atik",
+      "model": "314L+ Colour",
+      "aliases": [
+        "Atik 314L+",
+        "ATIK 314L+",
+        "Atik314L+",
+        "ATIK-314L+"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony ICX285",
+      "sensor_size_mm": null,
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 6.45,
+      "resolution": [
+        1392,
+        1040
+      ],
+      "read_noise_e": {
+        "min": 4,
+        "max": null
+      },
+      "full_well_e": 19500,
+      "adc_bits": 16,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Valores aproximados (~) según tabla de Atik.",
+      "verification": "parcial",
+      "pending": [
+        "peak_qe_pct",
+        "bayer_pattern",
+        "alias distinto mono/color en headers"
+      ],
+      "sources": [
+        "https://www.atik-cameras.com/wp-content/uploads/2016/12/Atik-Cameras-Specification-Tables-Dec-2016.pdf"
+      ]
+    },
+    {
+      "id": "atik_490ex_mono",
+      "manufacturer": "Atik",
+      "model": "490EX Mono",
+      "aliases": [
+        "Atik 490EX",
+        "ATIK 490EX",
+        "Atik490EX",
+        "ATIK-490EX"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony ICX814",
+      "sensor_size_mm": null,
+      "color": "mono",
+      "bayer_pattern": null,
+      "pixel_um": 3.69,
+      "resolution": [
+        3380,
+        2704
+      ],
+      "read_noise_e": {
+        "min": 5,
+        "max": null
+      },
+      "full_well_e": 12500,
+      "adc_bits": 16,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Valores aproximados (~) según tabla de Atik.",
+      "verification": "parcial",
+      "pending": [
+        "peak_qe_pct",
+        "alias distinto mono/color en headers"
+      ],
+      "sources": [
+        "https://www.atik-cameras.com/wp-content/uploads/2016/12/Atik-Cameras-Specification-Tables-Dec-2016.pdf"
+      ]
+    },
+    {
+      "id": "atik_490ex_colour",
+      "manufacturer": "Atik",
+      "model": "490EX Colour",
+      "aliases": [
+        "Atik 490EX",
+        "ATIK 490EX",
+        "Atik490EX",
+        "ATIK-490EX"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony ICX814",
+      "sensor_size_mm": null,
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 3.69,
+      "resolution": [
+        3380,
+        2704
+      ],
+      "read_noise_e": {
+        "min": 5,
+        "max": null
+      },
+      "full_well_e": 12500,
+      "adc_bits": 16,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Valores aproximados (~) según tabla de Atik.",
+      "verification": "parcial",
+      "pending": [
+        "peak_qe_pct",
+        "bayer_pattern",
+        "alias distinto mono/color en headers"
+      ],
+      "sources": [
+        "https://www.atik-cameras.com/wp-content/uploads/2016/12/Atik-Cameras-Specification-Tables-Dec-2016.pdf"
+      ]
+    },
+    {
+      "id": "atik_one_60",
+      "manufacturer": "Atik",
+      "model": "One 6.0",
+      "aliases": [
+        "Atik One 6.0",
+        "ATIK ONE 6.0",
+        "AtikOne6.0",
+        "ATIK-One6.0"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony ICX694",
+      "sensor_size_mm": null,
+      "color": "mono",
+      "bayer_pattern": null,
+      "pixel_um": 4.54,
+      "resolution": [
+        2750,
+        2200
+      ],
+      "read_noise_e": {
+        "min": 4,
+        "max": null
+      },
+      "full_well_e": 18000,
+      "adc_bits": 16,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": "Valores aproximados (~) según tabla de Atik.",
+      "verification": "parcial",
+      "pending": [
+        "peak_qe_pct"
+      ],
+      "sources": [
+        "https://www.atik-cameras.com/wp-content/uploads/2016/12/Atik-Cameras-Specification-Tables-Dec-2016.pdf"
+      ]
+    },
+    {
+      "id": "sbig_stf8300m",
+      "manufacturer": "SBIG",
+      "model": "STF-8300M",
+      "aliases": [
+        "SBIG STF-8300",
+        "STF-8300",
+        "STF8300",
+        "SBIG STF-8300 3 CCD Camera",
+        "STF-8300M"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Kodak KAF-8300",
+      "sensor_size_mm": null,
+      "color": "mono",
+      "bayer_pattern": null,
+      "pixel_um": 5.4,
+      "resolution": [
+        3326,
+        2504
+      ],
+      "read_noise_e": {
+        "min": 9.3,
+        "max": null
+      },
+      "full_well_e": 25500,
+      "adc_bits": 16,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": true,
+      "integrated_focal_mm": null,
+      "notes": null,
+      "verification": "parcial",
+      "pending": [
+        "peak_qe_pct",
+        "pixel_um (derivado: 17.96 mm / 3326 px)"
+      ],
+      "sources": [
+        "https://diffractionlimited.com/wp-content/uploads/2018/06/AAS_STF.pdf"
+      ]
+    },
+    {
+      "id": "zwo_seestar_s50",
+      "manufacturer": "ZWO",
+      "model": "Seestar S50",
+      "aliases": [
+        "Seestar S50",
+        "SEESTAR S50",
+        "Seestar",
+        "SEESTARS50"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX462",
+      "sensor_size_mm": [
+        3.132,
+        5.568
+      ],
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 2.9,
+      "resolution": [
+        1080,
+        1920
+      ],
+      "read_noise_e": null,
+      "full_well_e": null,
+      "adc_bits": null,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": false,
+      "integrated_focal_mm": 250,
+      "notes": "Sensor equivalente a ASI462MC; ver zwo_asi462mc para ruido/pozo. Imagen vertical 1080x1920. Escala ~2.37\"/px. Filtros internos: IRCUT y LP (dual-band).",
+      "verification": "parcial",
+      "pending": [
+        "read_noise_e",
+        "full_well_e",
+        "adc_bits",
+        "peak_qe_pct",
+        "bayer_pattern",
+        "INSTRUME real en headers"
+      ],
+      "sources": [
+        "https://www.physics.drexel.edu/~steinberg/astro4/SeeStar/__general/seestar%20specs.txt",
+        "https://zwoastro.com/product/seestar-s50/"
+      ]
+    },
+    {
+      "id": "zwo_seestar_s30",
+      "manufacturer": "ZWO",
+      "model": "Seestar S30",
+      "aliases": [
+        "Seestar S30",
+        "SEESTAR S30",
+        "SEESTARS30"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX662",
+      "sensor_size_mm": null,
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": null,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "read_noise_e": null,
+      "full_well_e": null,
+      "adc_bits": null,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": false,
+      "integrated_focal_mm": 150,
+      "notes": "Sensor equivalente a ASI662MC.",
+      "verification": "por_verificar",
+      "pending": [
+        "pixel_um (IMX662 = 2.9 µm según ASI662MC)",
+        "read_noise_e",
+        "full_well_e",
+        "adc_bits",
+        "peak_qe_pct",
+        "bayer_pattern",
+        "INSTRUME real en headers"
+      ],
+      "sources": [
+        "https://skiesandscopes.com/dwarf-3-vs-seestar-s30/"
+      ]
+    },
+    {
+      "id": "dwarflab_dwarf3",
+      "manufacturer": "DwarfLab",
+      "model": "DWARF 3",
+      "aliases": [
+        "DWARF 3",
+        "DWARF3",
+        "DWARF III",
+        "DWARFIII"
+      ],
+      "aliases_seen_in_headers": [],
+      "sensor": "Sony IMX678",
+      "sensor_size_mm": null,
+      "color": "osc",
+      "bayer_pattern": null,
+      "pixel_um": 2.0,
+      "resolution": [
+        3840,
+        2160
+      ],
+      "read_noise_e": null,
+      "full_well_e": null,
+      "adc_bits": null,
+      "peak_qe_pct": null,
+      "reference_gain": null,
+      "cooled": false,
+      "integrated_focal_mm": 150,
+      "notes": "Usa binning 2x2: las imágenes salen a 1920x1080 con pixel efectivo 4 µm. Sensor equivalente a ASI678MC.",
+      "verification": "por_verificar",
+      "pending": [
+        "read_noise_e",
+        "full_well_e",
+        "adc_bits",
+        "peak_qe_pct",
+        "bayer_pattern",
+        "INSTRUME real en headers"
+      ],
+      "sources": [
+        "https://astrobackyard.com/dwarf-3/",
+        "https://skiesandscopes.com/dwarf-3-vs-seestar-s30/"
+      ]
+    }
+  ]
+}
