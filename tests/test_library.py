@@ -1,4 +1,4 @@
-"""Biblioteca (library.py + library_dialog.py): carpeta base sintética, cifras por objeto y filtro, calibración,
+"""Biblioteca (library.py + library_window.py): carpeta base sintética, cifras por objeto y filtro, calibración,
 y comprobación de que no escribe nada. Offscreen.
 
 Uso: python tests/test_library.py <carpeta_app> [carpeta_capturas]
@@ -117,13 +117,13 @@ check((lib.format_duration(0), lib.format_duration(45), lib.format_duration(600)
 from PySide6.QtWidgets import QApplication              # noqa: E402
 
 app = QApplication.instance() or QApplication([])
-from fits_organizer.main import apply_dark_theme        # noqa: E402
-from fits_organizer.library_dialog import LibraryDialog  # noqa: E402
+from fits_organizer import main as M, library_window as L   # noqa: E402
 
-apply_dark_theme(app)
+M.SETTINGS_PATH = tmp / "settings.json"                 # no tocar los ajustes reales
+M.apply_dark_theme(app)
 
 
-def wait(cond, secs=30):
+def wait(cond, secs=60):
     t = time.time()
     while not cond() and time.time() - t < secs:
         app.processEvents()
@@ -133,31 +133,48 @@ def wait(cond, secs=30):
 
 for lang in ("es", "en"):
     i18n.set_language(lang)
-    dlg = LibraryDialog(None, str(base))
-    dlg.show()
-    check(wait(lambda: dlg.scan is not None), f"[{lang}] escaneo en hilo")
-    objects, calib = dlg.tree.topLevelItem(0), dlg.tree.topLevelItem(1)
+    win = L.LibraryWindow(str(base))
+    win.resize(1300, 720)
+    win.show()
+    check(wait(lambda: win._worker is None and win.scan is not None), f"[{lang}] escaneo en hilo")
+    objects, calib = win.tree.topLevelItem(0), win.tree.topLevelItem(1)
     check(objects.childCount() == 4 and calib.childCount() == 4, f"[{lang}] árbol de objetos y calibración")
-    check(dlg.windowTitle() == ("Biblioteca" if lang == "es" else "Library"), f"[{lang}] título")
-    check(not dlg.btn_open.isEnabled(), f"[{lang}] sin selección no se puede abrir")
-    dlg.tree.setCurrentItem(calib.child(0))
-    check(not dlg.btn_open.isEnabled(), f"[{lang}] la calibración no se abre en el visor")
-    row = next(objects.child(i) for i in range(objects.childCount()) if objects.child(i).text(0) == "M31")
-    dlg.tree.setCurrentItem(row.child(0))
-    check(dlg.btn_open.isEnabled(), f"[{lang}] fila de filtro seleccionada → abrir")
+    check(not win.btn_review.isEnabled() and not win.btn_organize.isEnabled(), f"[{lang}] sin selección, nada activo")
+    check(win.btn_review.text().endswith("Revisar tomas" if lang == "es" else "Review frames"), f"[{lang}] texto del botón")
+    check(win.btn_import.objectName() == "primary" and win.btn_undo_import.isHidden(), f"[{lang}] Importar azul, sin Deimportar")
+    rows = {objects.child(i).text(0): objects.child(i) for i in range(objects.childCount())}
+    rows["M31"].child(0).setSelected(True)
+    check(win.btn_review.isEnabled() and win.selected_paths() == [str(m31)], f"[{lang}] fila de filtro = su objeto")
+    rows["NGC7000"].setSelected(True)
+    check(not win.btn_review.isEnabled() and win.btn_organize.isEnabled() and len(win.selected_paths()) == 2,
+          f"[{lang}] dos objetos: organizar sí, revisar no")
     if OUT:
         app.processEvents()
-        dlg.grab().save(str(OUT / f"library_{lang}.png"))
-    dlg.btn_open.click()
-    check(dlg.open_path == m31 and not dlg.isVisible(), f"[{lang}] «abrir en el visor» devuelve la carpeta del objeto")
+        win.grab().save(str(OUT / f"library_{lang}.png"))
+    # se revisa NGC7000 (sin sesión): con análisis guardado la ventana mediría solas las tomas nuevas, en otros
+    # procesos que reimportan este script
+    rows["M31"].child(0).setSelected(False)
+    target = base / "NGC7000"
+    win.btn_review.click()
+    check(win.review is not None and wait(lambda: win.review.root == target and win.review.model.frames
+                                          and not win.review._busy),
+          f"[{lang}] Revisar tomas abre la ventana con el objeto")
+    check(not win.btn_organize.isEnabled(), f"[{lang}] con la revisión abierta no se organiza")
+    win.review.close()
+    check(wait(lambda: win.review is None and win._worker is None), f"[{lang}] al cerrar vuelve y refresca")
+    check(win.selected_paths() == [str(target)], f"[{lang}] conserva la selección")
+    win.close()
+    app.processEvents()
 
-d2 = LibraryDialog(None, "")
+d2 = L.LibraryWindow("")
 check(d2.base is None and not d2.btn_rescan.isEnabled(), "sin carpeta base: pide elegirla")
-d2.close()
-d3 = LibraryDialog(None, str(base))
-d3.reject()                                            # cerrar en pleno escaneo
-check(d3._worker is None, "cerrar durante el escaneo cancela el hilo")
-check(snapshot(base) == before, "la vista tampoco escribe nada")
+d2.set_base(base)
+check(M.load_settings()["library_base"] == str(base), "la carpeta base se recuerda")
+d2.close()                                              # cerrar en pleno escaneo
+check(d2._worker is None, "cerrar durante el escaneo cancela el hilo")
+d3 = L.LibraryWindow()
+check(d3.base == base, "al abrir la app empieza en la última carpeta base")
+d3.close()
 
 print("\nTODO OK" if not fails else "\nFALLOS: " + "; ".join(fails))
 sys.exit(1 if fails else 0)

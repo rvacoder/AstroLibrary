@@ -54,7 +54,7 @@ def main():
     # Ningún texto visible de la ventana usa ya «Útil»
     bad = [w.text() for w in win.findChildren(M.QPushButton) if re.search(r"[ÚúUu]til", w.text())]
     assert not bad, bad
-    print("4 ningún botón dice Útil/No Útil; Papelera:", win.btn_trash.text())
+    print("4 ningún botón dice Útil/No Útil")
     print("OK")
 
 

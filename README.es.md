@@ -31,7 +31,7 @@ estadística de la propia sesión, te deja revisarlas en un visor tipo **Blink**
 `organized/<FILTRO>/` o a `rejected/`. **Nunca borra ni sobrescribe nada**: lo rechazado puede ir a la Papelera del
 sistema, que es recuperable.
 
-> La interfaz está en **español e inglés** (selector arriba, en el centro). Los botones de movimiento
+> La interfaz está en **español e inglés** (selector arriba a la derecha de la pantalla principal). Los botones de movimiento
 > (ORGANIZE FILES, SEND TO SINGLE FOLDER, REORGANIZE) son los mismos en los dos idiomas.
 > *This README is also available in [English](README.md).*
 
@@ -44,7 +44,6 @@ sistema, que es recuperable.
 - [Requisitos](#requisitos)
 - [Instalación](#instalación)
 - [Guía de uso](#guía-de-uso)
-- [Biblioteca (solo lectura)](#biblioteca-solo-lectura)
 - [Cómo decide qué rechazar](#cómo-decide-qué-rechazar)
 - [El archivo de sesión `fits_organizer_session.json`](#el-archivo-de-sesión-fits_organizer_sessionjson)
 - [Archivos que la app ignora](#archivos-que-la-app-ignora)
@@ -55,9 +54,8 @@ sistema, que es recuperable.
 
 ## Idioma
 
-La app está en **español** e **inglés**. El idioma se elige en el desplegable del centro de la barra superior
-(*Español* / *English*) y cambia al momento, sin reiniciar: la ventana se reconstruye con la misma Carpeta Raíz y la
-misma toma seleccionada (si hay una operación en curso, espera a que termine). La primera vez la app usa el idioma del
+La app está en **español** e **inglés**. El idioma se elige en el desplegable de arriba a la derecha de la
+Biblioteca (*Español* / *English*) y cambia al momento, sin reiniciar, con la misma carpeta base. La primera vez la app usa el idioma del
 sistema (español si el sistema está en español; inglés en cualquier otro caso) y después recuerda tu elección en
 `fits_organizer_settings.json`.
 
@@ -95,6 +93,8 @@ motivos escritos en español, se convierten al abrirlos. Las notas de referencia
 
 ## Características
 
+- **Biblioteca** como pantalla principal: tus objetos con sus tomas, integración, noches y calibración, y desde
+  ella se importa y se organiza (uno o varios objetos a la vez).
 - **Visor Blink** con Play/Pause, velocidad de 0.1 a 2 s, zoom y estiramiento automático estilo PixInsight (STF).
   Debayer *superpixel* para OSC.
 - **Análisis batch en paralelo** con [`sep`](https://github.com/kbarbary/sep): FWHM, excentricidad, desviación de
@@ -242,12 +242,29 @@ antes de construir sale una consola con los errores. El workflow de GitHub Actio
 
 ## Guía de uso
 
-La **Carpeta Raíz** es la carpeta de un objeto (por ejemplo, `M42/`). La app busca dentro, de forma recursiva, los
-archivos `.fits`, `.fit` y `.fts`.
+La app abre en la **Biblioteca**, la pantalla principal. Trabaja con una **carpeta base** donde cada subcarpeta es un
+objeto (`<base>/M42/`, `<base>/IC342/`…). Dentro de cada objeto busca, de forma recursiva, los archivos `.fits`, `.fit`
+y `.fts`. La carpeta de cada objeto es su **Carpeta Raíz**.
+
+- Desde la **Biblioteca** se importa y se organiza (mover archivos).
+- Con **🔍 Revisar tomas** se abre la ventana de revisión de **un** objeto: visor Blink y análisis.
+
+### La Biblioteca
+
+![Biblioteca](screenshots/library.png)
+
+- **📂 Abrir carpeta** elige la carpeta base. La app la recuerda y al arrancar empieza en ella. Si la carpeta elegida es
+  un solo objeto (tiene su JSON de sesión o sus `Light/`, `organized/`…), la lista muestra solo ese objeto.
+- Cada objeto muestra sus tomas, la integración total (suma de `EXPTIME`) por filtro, las tomas aceptadas / rechazadas /
+  sin analizar (según su `fits_organizer_session.json`, si existe) y las noches (hora local − 12 h). Debajo, los lotes de
+  calibración de `_Calibracion/` (Dark, DarkFlat, Flat, Bias).
+- Selecciona uno o varios objetos (`Ctrl`/`⌘` o `Mayús` + clic). **Revisar tomas** (o doble clic) necesita exactamente
+  uno; al cerrar esa ventana se vuelve a la Biblioteca con las cifras actualizadas. `F5` vuelve a leer la carpeta base.
+- La lista en sí no escribe, mueve ni crea nada: solo se mueven archivos con los botones, tras confirmar.
 
 ### 0. Importar tomas nuevas (opcional)
-**📥 Importar** (Ctrl+I) trae las tomas de una noche desde el USB del ASIAIR / Stellavita, o desde cualquier carpeta, a tu
-**carpeta base** de trabajo. Al pulsar el botón se pide primero la carpeta base: el selector se abre en la última que usaste
+**📥 Importar** (Ctrl+I), en la Biblioteca, trae las tomas de una noche desde el USB del ASIAIR / Stellavita, o desde cualquier carpeta, a tu
+**carpeta base** de trabajo. Al pulsar el botón se pide primero la carpeta base: el selector se abre en la de la Biblioteca
 y, si lo cancelas, no se importa nada.
 
 - **Automático**: la app lista solo las **unidades externas** (USB, tarjeta SD, FireWire; en macOS también lo que el
@@ -277,8 +294,8 @@ y, si lo cancelas, no se importa nada.
 - **COPIAR ARCHIVOS / MOVER ARCHIVOS** y una casilla **ORGANIZAR**, las tres cubiertas por *Recordar mi elección* (se
   guarda en los ajustes de la app y siempre se puede cambiar).
 - **Al terminar la importación** la app lista los objetos importados, todos marcados, y pregunta cuáles analizar. Los
-  marcados se abren uno a uno y solo se analizan sus tomas nuevas (se conserva el análisis previo); el último se queda
-  abierto. Con ORGANIZAR marcada, además cada uno se organiza con ORGANIZE FILES según su nivel de rechazo (aceptadas →
+  marcados se abren uno a uno y solo se analizan sus tomas nuevas (se conserva el análisis previo); al terminar se
+  vuelve a la Biblioteca. Con ORGANIZAR marcada, además cada uno se organiza con ORGANIZE FILES según su nivel de rechazo (aceptadas →
   `organized/`, rechazadas → `rejected/`). Si hace falta confirmar un filtro o la pregunta corrector/reductor, se
   pregunta una vez por objeto. *No analizar* solo cierra el diálogo.
     MOVER vacía el USB: cada archivo se copia a un `.part`, se verifica (tamaño y encabezado legible), se renombra y solo
@@ -293,11 +310,11 @@ y, si lo cancelas, no se importa nada.
 ![Importar: qué importar](screenshots/en/import_select.png)
 ![Importar: resumen](screenshots/en/import_summary.png)
 
-### 1. Abrir carpeta (la Carpeta Raíz)
-**📂 Abrir carpeta** (junto a *Importar* en la barra superior) abre la Carpeta Raíz de un objeto.
-Lee los headers de cada toma: `FILTER`, `BAYERPAT`, `EXPTIME`, `CCD-TEMP`/`SET-TEMP` y, del equipo, `INSTRUME`,
-`FOCALLEN`, `XPIXSZ`, `XBINNING`, `GAIN`, `EGAIN`, `PIERSIDE` y `APTDIA`. Una toma sin `FILTER` (o con `None` /
-`No Filter`) se trata como **OSC**. La app recuerda la última carpeta abierta.
+### 1. Revisar tomas
+Selecciona un objeto y pulsa **🔍 Revisar tomas**. Se lee el header de cada toma: `FILTER`, `BAYERPAT`, `EXPTIME`,
+`CCD-TEMP`/`SET-TEMP` y, del equipo, `INSTRUME`, `FOCALLEN`, `XPIXSZ`, `XBINNING`, `GAIN`, `EGAIN`, `PIERSIDE` y
+`APTDIA`. Una toma sin `FILTER` (o con `None` / `No Filter`) se trata como **OSC**. **← Biblioteca** vuelve a la
+pantalla principal. También puedes arrancar la app con la carpeta de un objeto como argumento para ir directo.
 
 ### 2. Ejecutar Análisis Batch
 Mide cada toma en paralelo y la etiqueta como **Aceptada** o **Rechazada** según el nivel del panel de rechazo
@@ -326,18 +343,29 @@ botones **Todas · Aceptadas · Rechazadas** filtran la lista por estado.
 | `Ctrl+Shift+A` / `Ctrl+Shift+R` (`⌘⇧A` / `⌘⇧R`) | Aceptar / Rechazar manualmente |
 | `Ctrl+Shift+Z` (`⌘⇧Z`) | Quitar la marca manual |
 | `F5` | Recargar la carpeta |
+| `Ctrl+W` (`⌘W`) | Volver a la Biblioteca |
 
 El clic derecho en la lista ofrece además «Mostrar en el Explorador/Finder», «Copiar nombre» y «Copiar ruta completa».
 
-### 4. Organizar
+### 4. Organizar (en la Biblioteca)
 
-- **ORGANIZE FILES**: Aceptadas → `organized/<FILTRO>/`, Rechazadas → `rejected/`, y crea `all/`. Pide confirmación.
-- **SEND TO SINGLE FOLDER ↔ REORGANIZE**: mueve las Aceptadas a `all/` (por ejemplo, para apilar todo junto) y de
-  vuelta a `organized/<FILTRO>/`.
-- **🗑 Enviar Rechazadas a la Papelera**: usa la papelera del sistema, así que es recuperable.
+Organizar **no es lo mismo que analizar**: se puede ordenar sin haber analizado. Los botones actúan sobre los objetos
+seleccionados, cada uno con su propio nivel de rechazo y sus ajustes. Antes de mover nada se muestra un **resumen por
+objeto** y hay que confirmarlo.
 
-Cualquier botón de movimiento coloca **todas** las tomas según su estado actual, así que puedes cambiar marcas después
-de organizar y volver a pulsarlo. Si un nombre ya existe en el destino, se añade `_1`, `_2`…
+| Botón | Sin análisis | Con análisis o marcas ✋ |
+|---|---|---|
+| **ORGANIZE FILES** | Todas las tomas → `organized/<FILTRO>/` | Aceptadas → `organized/<FILTRO>/`, Rechazadas → `rejected/` |
+| **SEND TO SINGLE FOLDER** | Aceptadas → `all/` (tras organizar) | Igual, y las Rechazadas → `rejected/` |
+| **REORGANIZE** | Vuelta de `all/` a `organized/<FILTRO>/` | Igual |
+| **🗑 Enviar Rechazadas a la Papelera** | No hay rechazadas | Solo las Rechazadas, a la papelera del sistema (recuperable) |
+
+- ORGANIZE FILES lleva además las vistas previas JPG/PNG de las tomas a `previews/`.
+- Un FITS ilegible cuenta como rechazado y va a `rejected/`.
+- Los darks, flats o bias sueltos dentro de la carpeta de un objeto no son tomas suyas: no se mueven.
+- Una carpeta que contiene otros objetos, o con el JSON de sesión dañado, no se toca.
+- Cualquier botón de movimiento coloca **todas** las tomas según su estado actual, así que puedes cambiar marcas después
+  de organizar y volver a pulsarlo. Si un nombre ya existe en el destino, se añade `_1`, `_2`…
 
 Resultado típico:
 
@@ -369,20 +397,6 @@ respuesta.
 La casilla **Usar perfil del filtro** (desactivada por defecto) hace que los límites usen la longitud de onda, el
 ancho de banda y el tipo de cada filtro. Si un nombre de `FILTER` no se reconoce, un diálogo sugiere el filtro
 probable y permite confirmarlo, elegir otro, crear uno nuevo (se guarda en `data/user_filters.json`) u omitirlo.
-
-## Biblioteca (solo lectura)
-
-El botón **📚 Biblioteca** de la barra superior resume una carpeta base (la que usas para importar):
-
-- Cada carpeta de objeto (`<base>/<Objeto>/`) con su número de tomas, la integración total (suma de `EXPTIME`) por
-  filtro, las tomas aceptadas / rechazadas / sin analizar (según su `fits_organizer_session.json`, si existe) y las
-  noches detectadas (misma regla que Importar: hora local − 12 h).
-- Los lotes de calibración disponibles en `_Calibracion/` (Dark, DarkFlat, Flat, Bias).
-- **Analizar en el visor** (o doble clic) abre el objeto como Carpeta Raíz, igual que *Abrir carpeta*.
-
-La vista no escribe, mueve ni crea nada, y solo lee encabezados FITS: no se reanaliza ninguna imagen.
-
-![Biblioteca](screenshots/library.png)
 
 ## Cómo decide qué rechazar
 
@@ -471,8 +485,8 @@ Formato (resumido):
 **Migración**: las versiones anteriores al 2026-12-08 usaban `fits_analysis.json`. Al abrir una carpeta con ese
 archivo, se renombra a `fits_organizer_session.json` y se recuperan sus métricas y estados; no se borra nada.
 
-La app solo guarda en su propia carpeta `fits_organizer_settings.json`, con la última carpeta abierta y el idioma de
-la interfaz. Nada de objetos.
+La app solo guarda en su propia carpeta `fits_organizer_settings.json`, con la carpeta base, la última carpeta
+revisada y el idioma de la interfaz. Nada de objetos.
 
 ## Archivos que la app ignora
 
@@ -506,8 +520,9 @@ de la tabla están en la raíz. El núcleo no depende de Qt; la interfaz está e
 
 | Archivo | Contenido |
 |---|---|
-| `library.py` / `library_dialog.py` | Vista Biblioteca (solo lectura): escaneo de la carpeta base y su árbol |
-| `main.py` | Ventana principal, tema oscuro, tabla de tomas, resumen por filtro, visor Blink, selector de idioma |
+| `library.py` / `library_window.py` | Biblioteca (pantalla principal): escaneo de la carpeta base, árbol y botones |
+| `library_ops.py` | Organizar y Papelera sobre los objetos seleccionados (sin Qt) |
+| `main.py` | Ventana de revisión, tema oscuro, tabla de tomas, resumen por filtro, visor Blink |
 | `i18n.py` | Idioma de la interfaz: `tr(es, en)`, plurales, idioma del sistema |
 | `fits_processor.py` | Lectura FITS, filtro / OSC, debayer, STF |
 | `batch_analyzer.py` | Métricas por toma con `sep` (también coma por zonas y estrellas dobles) |

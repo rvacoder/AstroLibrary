@@ -25,7 +25,7 @@ from PySide6.QtCore import (QAbstractTableModel, QEvent, QLocale, QModelIndex, Q
                             QRectF, QThreadPool, QTimer, Signal)
 from PySide6.QtGui import QAction, QColor, QFontMetrics, QIcon, QKeySequence, QPalette, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QCheckBox,
-                               QComboBox, QFileDialog, QFrame, QHBoxLayout,
+                               QComboBox, QFrame, QHBoxLayout,
                                QHeaderView, QLabel, QMainWindow, QMessageBox, QProgressDialog,
                                QMenu, QPushButton, QSizePolicy, QSlider, QSplitter, QStyle, QStyledItemDelegate, QTableView, QTableWidget,
                                QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
@@ -35,7 +35,6 @@ from . import analysis_cache as ac
 from . import equipment as eq
 from . import field_check as fc
 from . import file_organizer as fo
-from . import import_log as il
 from . import filter_match as fm
 from . import rejection as rj
 from . import stack_detect as sd
@@ -47,9 +46,7 @@ from .fits_processor import REASONS_IN_REJECTED as fp_REASONS_IN_REJECTED
 from .filter_dialog import FilterConfirmDialog
 from .filter_names import refresh_filter_names
 from .ignored_dialog import IgnoredFilesDialog
-from .import_dialog import ImportDialog
-from .importer import human_size
-from .library_dialog import LibraryDialog
+from .library_ops import LEGACY_SESSION_KEYS, resolve_session
 from .optics_dialog import OpticsDialog, ask_corrector, session_trains, warn_spacing
 from .rejection_panel import RejectionPanel
 from .workers import AnalysisWorker, DisplayCache, PrefetchSignals, PrefetchTask, TaskWorker
@@ -71,11 +68,10 @@ def reanalyze_text() -> str:
 # de los objetos analizados: el nivel de rechazo, el perfil del filtro, la óptica, los estados y las marcas
 # viven en el JSON de sesión de cada Carpeta Raíz (analysis_cache.SESSION_FILENAME).
 SETTINGS_PATH = USER_DIR / "fits_organizer_settings.json"
-APP_SETTINGS_KEYS = ("last_root", "language", "import_base", "import_action", "import_remember", "import_organize", "last_import_base", "test_mode")   # language: "es" / "en" (sin clave = idioma del sistema)
+APP_SETTINGS_KEYS = ("last_root", "language", "import_base", "import_action", "import_remember", "import_organize", "last_import_base", "library_base", "test_mode")   # language: "es" / "en" (sin clave = idioma del sistema)
 # Claves de sesión que versiones anteriores guardaban aquí. migrate_app_settings las aparta en
 # "legacy_session": solo se usan para dar configuración a un fits_analysis.json antiguo (que se analizó con
 # ellas) al migrarlo. Nunca se aplican a una carpeta sin JSON. Se pueden borrar a mano.
-LEGACY_SESSION_KEYS = ("rejection", "filter_profile", "optics")
 LEGACY_SESSION = "legacy_session"
 
 
@@ -1302,6 +1298,12 @@ class RatioSplitter(QSplitter):
 
 
 class MainWindow(QMainWindow):
+    """Ventana de **revisión** de un objeto (visor Blink y análisis). La abre la Biblioteca
+    (``library_window.py``), que es la pantalla principal y donde se organizan los archivos."""
+
+    closed = Signal()                 # se cerró: volver a la Biblioteca
+    chain_finished = Signal(str)      # terminó (o se cortó) el proceso tras importar
+
     def __init__(self):
         super().__init__()
         self.setWindowTitle(APP_NAME)
@@ -1363,8 +1365,6 @@ class MainWindow(QMainWindow):
         self._update_counters()
 
     # ------------------------------------------------------------------ UI #
-    _library_base = ""       # última carpeta base vista en la Biblioteca (mientras la app esté abierta)
-
     def _build_ui(self) -> None:
         central = QWidget()
         outer = QVBoxLayout(central)
@@ -1373,19 +1373,9 @@ class MainWindow(QMainWindow):
 
         # Barra superior
         top = QHBoxLayout()
-        self.btn_open = QPushButton("📂 " + tr("Abrir carpeta", "Open Folder"))
-        self.btn_open.setObjectName("primary")
-        self.btn_import = QPushButton("📥 " + tr("Importar", "Import"))
-        self.btn_import.setObjectName("primary")
-        self.btn_import.setToolTip(tr("Trae las tomas nuevas (USB del ASIAIR / Stellavita, otro USB o una carpeta) a la carpeta base",
-                                      "Brings the new frames (ASIAIR / Stellavita USB, any other USB or a folder) into the base folder"))
-        self.btn_library = QPushButton("📚 " + tr("Biblioteca", "Library"))
-        self.btn_library.setToolTip(tr("Tus objetos de la carpeta base: tomas, integración, noches y calibración (solo lectura)",
-                                       "Your objects in the base folder: frames, integration, nights and calibration (read only)"))
-        self.btn_clear = QPushButton("🧹 Clear")
-        self.btn_clear.setObjectName("danger")
-        self.btn_clear.setToolTip(tr("Limpia la sesión actual (no borra archivos del disco)",
-                                        "Clears the current session (does not delete files from disk)"))
+        self.btn_back = QPushButton("← " + tr("Biblioteca", "Library"))
+        self.btn_back.setToolTip(tr("Cierra la revisión y vuelve a la Biblioteca",
+                                    "Closes the review and goes back to the Library"))
         self.root_label = ElidedLabel(tr("Ninguna carpeta abierta", "No folder open"))
         self.root_label.setObjectName("muted")
         self.root_label.setMinimumWidth(120)
@@ -1420,42 +1410,14 @@ class MainWindow(QMainWindow):
         self.btn_analyze.setText(analyze_text())
         self.btn_analyze.setMinimumWidth(w)
 
-        # Selector de idioma centrado: los dos lados tienen el mismo ancho (política Ignored + stretch igual)
-        self.lang_combo = QComboBox()
-        self.lang_combo.setObjectName("language")
-        for code, name in i18n.LANGUAGES.items():
-            self.lang_combo.addItem(name, code)
-        self.lang_combo.setCurrentIndex(max(self.lang_combo.findData(i18n.language()), 0))
-        self.lang_combo.setToolTip(tr("Idioma de la interfaz", "Interface language"))
-        self.lang_combo.setFocusPolicy(Qt.NoFocus)
-        self.lang_combo.activated.connect(self._on_language_chosen)
-
-        left_box, right_box = QWidget(), QWidget()
-        left_top = QHBoxLayout(left_box)
-        left_top.setContentsMargins(0, 0, 0, 0)
-        left_top.addWidget(self.btn_import)
-        left_top.addWidget(self.btn_open)
-        left_top.addWidget(self.btn_library)
-        left_top.addWidget(self.btn_clear)
-        left_top.addWidget(self.root_label, 1)
-        right_top = QHBoxLayout(right_box)
-        right_top.setContentsMargins(0, 0, 0, 0)
-        right_top.addStretch(1)
-        right_top.addWidget(self.chk_filter)
-        right_top.addSpacing(8)
-        right_top.addWidget(self.btn_reject)
-        right_top.addWidget(self.btn_analyze)
-        # Mismo stretch y política Ignored: con sitio, los dos lados miden igual (selector en el centro);
-        # sin sitio, cada lado conserva su mínimo y el selector se desplaza un poco.
-        self._top_sides = (left_box, right_box)
-        for box in self._top_sides:
-            box.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self._fit_top_sides()
-        top.addWidget(left_box, 1)
-        top.addSpacing(6)
-        top.addWidget(self.lang_combo)
-        top.addSpacing(6)
-        top.addWidget(right_box, 1)
+        top.addWidget(self.btn_back)
+        top.addWidget(self.root_label, 1)
+        top.addWidget(self.chk_filter)
+        top.addSpacing(8)
+        top.addWidget(self.btn_reject)
+        top.addWidget(self.btn_analyze)
+        for b in (self.btn_back, self.btn_analyze, self.btn_reject, self.chk_filter):
+            b.setFocusPolicy(Qt.NoFocus)
         outer.addLayout(top)
 
         # Panel izquierdo: filtros + tabla
@@ -1532,33 +1494,6 @@ class MainWindow(QMainWindow):
         self.viewer.metric_fn = self.model.shown
         right_lay.addWidget(self.viewer, 1)
 
-        actions = QFrame()
-        actions.setObjectName("panel")
-        act_lay = QHBoxLayout(actions)
-        act_lay.setContentsMargins(8, 8, 8, 8)
-        self.btn_organize = QPushButton(ORGANIZE_TEXT)
-        self.btn_organize.setObjectName("primary")
-        self.btn_toggle = QPushButton("SEND TO SINGLE FOLDER")
-        self.btn_toggle.setObjectName("toggle")
-        self.btn_trash = QPushButton("🗑 " + tr("Enviar Rechazadas a la Papelera", "Send Rejected to Trash"))
-        self.btn_trash.setObjectName("danger")
-        # Solo en modo pruebas: deshacer la última importación (import_log.py)
-        self.btn_undo_import = QPushButton("↩ " + tr("Deimportar", "Undo import"))
-        self.btn_undo_import.setToolTip(tr("Modo pruebas: deshace la última importación y deja las carpetas como antes",
-                                           "Test mode: undoes the last import and leaves the folders as they were"))
-        self.btn_undo_import.setFocusPolicy(Qt.NoFocus)
-        for b in (self.btn_organize, self.btn_toggle, self.btn_trash, self.btn_open, self.btn_import, self.btn_clear,
-                  self.btn_library,
-                  self.btn_analyze, self.btn_reject, self.chk_filter):
-            b.setFocusPolicy(Qt.NoFocus)
-        act_lay.addWidget(self.btn_organize)
-        act_lay.addWidget(self.btn_toggle)
-        act_lay.addStretch(1)
-        act_lay.addWidget(self.btn_trash)
-        act_lay.addWidget(self.btn_undo_import)
-        self.btn_undo_import.setVisible(test_mode())
-        right_lay.addWidget(actions)
-
         # Proporción pedida por el usuario: lista 2/5 · visor 3/5 (se mantiene al redimensionar / maximizar;
         # arrastrar el divisor cambia la proporción durante la sesión, Ver → Restablecer la vuelve a 2/5)
         left.setMinimumWidth(LEFT_MIN_W)
@@ -1581,26 +1516,6 @@ class MainWindow(QMainWindow):
         self.btn_ignored.setVisible(False)
         self.statusBar().addPermanentWidget(self.btn_ignored)
 
-    def _fit_top_sides(self) -> None:
-        """Mínimo de cada lado de la barra superior = lo que necesitan sus botones (cambia con el nivel)."""
-        for box in getattr(self, "_top_sides", ()):
-            box.setMinimumWidth(box.layout().minimumSize().width())
-
-    # ------------------------------------------------------------ idioma #
-    def _on_language_chosen(self, _index: int) -> None:
-        """Cambio de idioma en caliente: guarda la elección y reconstruye la ventana con la misma carpeta."""
-        code = self.lang_combo.currentData()
-        if code == i18n.language():
-            return
-        if self._busy or self._asking:
-            self.lang_combo.setCurrentIndex(max(self.lang_combo.findData(i18n.language()), 0))
-            QMessageBox.information(self, APP_NAME, tr(
-                "Hay una operación en curso. Cambia el idioma cuando termine.",
-                "An operation is in progress. Change the language when it finishes."))
-            return
-        save_settings(language=code)
-        switch_language(self, code)
-
     def _set_normal_geometry(self) -> None:
         """Tamaño «normal» (al des-maximizar): 1500×900 o el 90 % de la pantalla si es menor, centrado.
 
@@ -1620,29 +1535,17 @@ class MainWindow(QMainWindow):
 
     def _build_menu(self) -> None:
         m_file = self.menuBar().addMenu(tr("&Archivo", "&File"))
-        act_open = QAction(tr("Abrir carpeta…", "Open Folder…"), self)
-        act_open.setShortcut(QKeySequence.Open)
-        act_open.triggered.connect(self.open_folder)
-        m_file.addAction(act_open)
-        act_import = QAction(tr("Importar tomas…", "Import frames…"), self)
-        act_import.setShortcut(QKeySequence("Ctrl+I"))
-        act_import.triggered.connect(self.open_import)
-        m_file.addAction(act_import)
         act_reload = QAction(tr("Recargar carpeta", "Reload folder"), self)
         # F5 explícito: QKeySequence.Refresh en macOS es ⌘R y chocaría con «Panel de rechazo» (Ctrl+R = ⌘R)
         act_reload.setShortcut(QKeySequence(Qt.Key_F5))
         act_reload.triggered.connect(self.reload_folder)
         m_file.addAction(act_reload)
-        self.act_clear = QAction(tr("Clear (limpiar sesión)…", "Clear (clear session)…"), self)
-        self.act_clear.triggered.connect(self.clear_session)
-        m_file.addAction(self.act_clear)
         self.act_ignored = QAction(tr("Archivos ignorados (apilados, no FITS)…", "Ignored files (stacks, non-FITS)…"), self)
         self.act_ignored.triggered.connect(self.show_ignored)
         m_file.addAction(self.act_ignored)
         m_file.addSeparator()
-        act_quit = QAction(tr("Salir", "Quit"), self)
-        act_quit.setShortcut(QKeySequence.Quit)
-        act_quit.setMenuRole(QAction.QuitRole)     # macOS: va al menú de la app (⌘Q)
+        act_quit = QAction(tr("Volver a la Biblioteca", "Back to the Library"), self)
+        act_quit.setShortcut(QKeySequence("Ctrl+W"))
         act_quit.triggered.connect(self.close)
         m_file.addAction(act_quit)
 
@@ -1715,16 +1618,9 @@ class MainWindow(QMainWindow):
             QShortcut(seq, self, activated=self.trash_from_key)
 
     def _connect(self) -> None:
-        self.btn_open.clicked.connect(self.open_folder)
-        self.btn_import.clicked.connect(self.open_import)
-        self.btn_library.clicked.connect(self.open_library)
-        self.btn_clear.clicked.connect(self.clear_session)
+        self.btn_back.clicked.connect(self.close)
         self.btn_analyze.clicked.connect(self.analyze_clicked)
         self.model.manual_changed.connect(self._schedule_cache_save)
-        self.btn_organize.clicked.connect(self.process_and_organize)
-        self.btn_toggle.clicked.connect(self.toggle_layout)
-        self.btn_trash.clicked.connect(self.trash_rejected)
-        self.btn_undo_import.clicked.connect(self.undo_last_import)
         self.status_group.idClicked.connect(self.proxy.set_status)
         self.filter_combo.currentIndexChanged.connect(
             lambda _i: self.proxy.set_filter_name(self.filter_combo.currentData()))
@@ -1807,32 +1703,13 @@ class MainWindow(QMainWindow):
     def _update_buttons(self) -> None:
         has = bool(self.model.frames)
         idle = not self._busy
-        self.btn_open.setEnabled(idle)
-        self.btn_import.setEnabled(idle)
-        self.btn_library.setEnabled(idle)
-        self.btn_undo_import.setEnabled(idle)
-        can_clear = idle and (has or self.root is not None)
-        self.btn_clear.setEnabled(can_clear)
-        if hasattr(self, "act_clear"):
-            self.act_clear.setEnabled(can_clear)
+        self.btn_back.setEnabled(idle)
         self.btn_analyze.setEnabled(idle and has)
         if hasattr(self, "act_analyze"):
             self.act_analyze.setEnabled(idle and has)
         self.chk_filter.setEnabled(idle)
         if hasattr(self, "act_review_filters"):
             self.act_review_filters.setEnabled(idle and has)
-        self.btn_organize.setEnabled(idle and has and self.root is not None)
-        self.btn_toggle.setText("REORGANIZE" if self.mode == fo.MODE_ALL else "SEND TO SINGLE FOLDER")
-        self.btn_toggle.setEnabled(idle and self.mode != fo.MODE_NONE)
-        self.btn_toggle.setToolTip(
-            tr("Devuelve las aceptadas de all/ a organized/<FILTRO>/",
-               "Moves the accepted frames from all/ back to organized/<FILTER>/") if self.mode == fo.MODE_ALL
-            else tr("Mueve todas las aceptadas de organized/<FILTRO>/ a una sola carpeta all/",
-                    "Moves all accepted frames from organized/<FILTER>/ to a single folder all/"))
-        n_bad = sum(1 for f in self.model.frames if not f.useful)
-        self.btn_trash.setEnabled(idle and n_bad > 0)
-        self.btn_trash.setText("🗑 " + tr("Enviar Rechazadas a la Papelera ({n})", "Send Rejected to Trash ({n})",
-                                          n=n_bad))
 
     def _set_busy(self, busy: bool) -> None:
         self._busy = busy
@@ -1926,50 +1803,6 @@ class MainWindow(QMainWindow):
             self.table.scrollTo(idx)
 
     # ----------------------------------------------------------- abrir #
-    def open_folder(self) -> None:
-        last = str(self.root) if self.root else load_settings().get("last_root")
-        start = dialog_start_dir(last)
-        folder = QFileDialog.getExistingDirectory(self, tr("Selecciona la Carpeta Raíz", "Select the Root Folder"), start)
-        if folder:
-            self._load_root(Path(folder))
-
-    def open_library(self) -> None:
-        """Biblioteca (solo lectura): empieza en la última carpeta base vista (o la de Importar). Si el usuario elige
-        «Analizar en el visor», el objeto se abre como Carpeta Raíz."""
-        self._flush_cache_save()          # para que las cifras del objeto abierto estén al día
-        base = self._library_base or load_settings().get("import_base") or ""
-        dlg = LibraryDialog(self, base)
-        dlg.exec()
-        if dlg.base is not None:
-            self._library_base = str(dlg.base)       # solo en memoria: la Biblioteca no escribe nada
-        if dlg.open_path is not None:
-            self._load_root(dlg.open_path)
-        dlg.deleteLater()
-
-    def open_import(self) -> None:
-        """Importar: primero se elige la carpeta base (el selector abre en la última usada; cancelar no hace nada) y
-        después se abre el diálogo; al terminar se analizan los objetos que se marquen."""
-        base = self._ask_import_base()
-        if base is None:
-            return
-        save_settings(import_base=str(base))
-        dlg = ImportDialog(self, load_settings(), save_settings, str(base))
-        dlg.exec()
-        if dlg.analyze_paths:
-            self._start_import_chain(dlg.analyze_paths, dlg.analyze_organize)
-
-    def _ask_import_base(self) -> Optional[Path]:
-        """Selector de la carpeta base, abierto en la última usada. ``None`` si el usuario cancela."""
-        settings = load_settings()
-        start = Path(settings.get("import_base")
-                     or dialog_start_dir(str(self.root) if self.root else settings.get("last_root")))
-        while not start.is_dir() and start != start.parent:
-            start = start.parent
-        folder = QFileDialog.getExistingDirectory(
-            self, tr("Carpeta base donde importar (donde viven tus objetos)",
-                     "Base folder to import into (where your objects live)"), str(start))
-        return Path(folder) if folder else None
-
     # --------------------------------- tras importar: analizar (y organizar) por objeto #
     def _start_import_chain(self, paths: list, organize: bool = True) -> None:
         """Para cada objeto elegido: abrir → analizar solo las tomas nuevas (conserva el análisis previo) y, con
@@ -2008,9 +1841,10 @@ class MainWindow(QMainWindow):
     def _chain_abort(self) -> None:
         ch, self._chain = self._chain, None
         if ch is not None:
-            self.statusBar().showMessage(tr("Proceso tras importar interrumpido; quedan sin procesar: {n}",
-                                            "Processing after import stopped; left unprocessed: {n}",
-                                            n=len(ch["queue"]) + 1))
+            msg = tr("Proceso tras importar interrumpido; quedan sin procesar: {n}",
+                     "Processing after import stopped; left unprocessed: {n}", n=len(ch["queue"]) + 1)
+            self.statusBar().showMessage(msg)
+            self.chain_finished.emit(msg)
 
     def _chain_loaded(self, uids: set) -> None:
         """Objeto abierto: analiza las tomas sin medir (nuevas o cambiadas) y sigue con ORGANIZE."""
@@ -2076,80 +1910,7 @@ class MainWindow(QMainWindow):
                               l=", ".join(f"{n} ({w})" for n, w in ch["skipped"]))
         self.statusBar().showMessage(msg)
         self._update_counters()
-
-    # ------------------------------------------- deimportar (modo pruebas) #
-    def undo_last_import(self) -> None:
-        """Deshace la última importación de la carpeta base, con resumen y confirmación (Cancelar por defecto)."""
-        if self._busy or self._asking:
-            return
-        title = tr("Deimportar", "Undo import")
-        settings = load_settings()
-        base = settings.get("last_import_base") or settings.get("import_base")
-        record = il.last_import(base) if base else None
-        if record is None:
-            QMessageBox.information(self, title, tr("No hay ninguna importación que deshacer en la carpeta base.",
-                                                    "There is no import to undo in the base folder."))
-            return
-        plan = il.plan_undo(record)
-        if plan.blockers:
-            QMessageBox.warning(self, title, "\n\n".join(plan.blockers))
-            return
-        what = tr("Se devolverán {n} archivos a su ruta original en el origen y se quitarán de la carpeta base.",
-                  "{n} files will be returned to their original path on the source and removed from the base folder.",
-                  n=plan.files) if plan.move else \
-            tr("Se borrarán de la carpeta base las {n} copias que creó la importación (el origen no se toca).",
-               "The {n} copies created by the import will be deleted from the base folder (the source is not touched).",
-               n=plan.files)
-        info = [what,
-                tr("Importación: {d} · {a}", "Import: {d} · {a}", d=plan.started.replace("T", " "),
-                   a=tr("mover", "move") if plan.move else tr("copiar", "copy")),
-                tr("Objetos: {o}", "Objects: {o}", o=", ".join(plan.objects) or "—"),
-                tr("Origen: {s}", "Source: {s}", s=", ".join(plan.sources)),
-                tr("Carpeta base: {b}", "Base folder: {b}", b=plan.base),
-                tr("Tamaño: {s}", "Size: {s}", s=human_size(plan.total_bytes)),
-                tr("También se quita lo que ORGANIZAR y el análisis hayan generado de esas tomas.",
-                   "What ORGANIZE and the analysis generated for those frames is removed too.")]
-        if plan.problems:
-            info.append("⚠ " + "\n⚠ ".join(plan.problems[:8]))
-        box = QMessageBox(QMessageBox.Warning, title, tr("¿Deshacer la última importación?", "Undo the last import?"),
-                          parent=self)
-        box.setInformativeText("\n\n".join(info))
-        ok = box.addButton(tr("Deimportar", "Undo import"), QMessageBox.DestructiveRole)
-        cancel = box.addButton(tr("Cancelar", "Cancel"), QMessageBox.RejectRole)
-        box.setDefaultButton(cancel)
-        box.setEscapeButton(cancel)
-        box.exec()
-        if box.clickedButton() is not ok:
-            return
-        self._run_undo(record, plan)
-
-    def _run_undo(self, record: Path, plan: "il.UndoPlan") -> None:
-        # Si la carpeta abierta es una de las afectadas, se olvida antes: un guardado pendiente reescribiría su JSON
-        reopen = None
-        root = self.root
-        if root is not None and (root == plan.base or any(root == d or d in root.parents for d in plan.object_dirs)):
-            self._forget_session()
-            reopen = root
-        worker = TaskWorker(il.undo_import, record, parent=self)
-
-        def done(rep: "il.UndoReport") -> None:
-            self.statusBar().showMessage(" · ".join(rep.lines()))
-            text = "\n".join(rep.lines())
-            if rep.errors:
-                QMessageBox.warning(self, tr("Deimportar", "Undo import"), text + "\n\n" + "\n".join(rep.errors[:20]))
-            else:
-                QMessageBox.information(self, tr("Deimportar", "Undo import"), text)
-            if reopen is not None and reopen.is_dir() and fo.find_fits_files(reopen):
-                self._chain_when_free(lambda: self._load_root(reopen))
-
-        self._run_task(worker, tr("Deshaciendo la importación…", "Undoing the import…"), done,
-                       verb=tr("Deshaciendo", "Undoing"))
-
-    def _chain_when_free(self, fn: Callable, tries: int = 0) -> None:
-        if self._busy and tries < 400:
-            QTimer.singleShot(50, lambda: self._chain_when_free(fn, tries + 1))
-            return
-        fn()
+        self.chain_finished.emit(msg)
 
     def reload_folder(self) -> None:
         if self.root:
@@ -2222,8 +1983,8 @@ class MainWindow(QMainWindow):
                 parts.append(plural(n_rej, "{n} rechazada en organized/ o all/", "{n} rechazadas en organized/ o all/",
                                     "{n} rejected in organized/ or all/", "{n} rejected in organized/ or all/"))
             msg += (" · " + join_and(parts)
-                    + tr(": manda {f}; ORGANIZE FILES las pondrá en su sitio",
-                         ": {f} rules; ORGANIZE FILES will put them in place", f=ac.SESSION_FILENAME))
+                    + tr(": manda {f}; ORGANIZE FILES (en la Biblioteca) las pondrá en su sitio",
+                         ": {f} rules; ORGANIZE FILES (in the Library) will put them in place", f=ac.SESSION_FILENAME))
         ign = self._ignored_text()
         if ign:
             msg += f" · {ign}"
@@ -2312,17 +2073,7 @@ class MainWindow(QMainWindow):
         guardaba antes en sus preferencias (``legacy_session``) y la disposición de dónde están sus tomas:
         es la configuración con la que se analizó. Devuelve True si se usó ``legacy_session``.
         """
-        session = dict(cache.session or {})
-        legacy_used = False
-        if cache.legacy and cache.entries:
-            old = load_settings().get(LEGACY_SESSION)
-            if isinstance(old, dict):
-                for k in LEGACY_SESSION_KEYS:
-                    if k not in session and k in old:
-                        session[k] = old[k]
-                        legacy_used = True
-            if "layout" not in session:
-                session["layout"] = fo.detect_mode(self.root, frames)
+        session, legacy_used = resolve_session(cache, frames, self.root, load_settings().get(LEGACY_SESSION))
         self._set_session_config(session)
         refresh_filter_names(frames)      # las asignaciones FILTER → filtro de esta sesión
         return legacy_used
@@ -2442,79 +2193,6 @@ class MainWindow(QMainWindow):
             return
         self.reload_folder()
 
-    # ----------------------------------------------------------- clear #
-    def clear_session(self) -> None:
-        """Deja la app como recién abierta. No toca ningún archivo del disco."""
-        if self._busy:
-            QMessageBox.information(self, APP_NAME,
-                                    tr("Hay una operación en curso. Cancélala o espera a que termine antes de limpiar.",
-                                       "An operation is in progress. Cancel it or wait for it to finish before clearing."))
-            return
-        if not self.model.frames and self.root is None:
-            return
-        n = len(self.model.frames)
-        n_manual = sum(1 for f in self.model.frames if f.manual)
-        n_analyzed = sum(1 for f in self.model.frames if f.analyzed)
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Warning)
-        box.setWindowTitle(APP_NAME)
-        box.setText(tr("¿Limpiar la sesión actual?", "Clear the current session?"))
-        parts = [plural(n, "la toma cargada", "las {n} tomas cargadas", "the loaded frame", "the {n} loaded frames")]
-        if n_analyzed:
-            parts.append(tr("las métricas del análisis ({n} tomas analizadas)",
-                            "the analysis metrics ({n} analyzed frames)", n=n_analyzed))
-        if n_manual:
-            parts.append(plural(n_manual, "{n} marca manual", "{n} marcas manuales", "{n} manual mark",
-                                "{n} manual marks"))
-        box.setInformativeText(
-            tr("Se quitarán de la app {what}.", "The app will drop {what}.", what=join_and(parts))
-            + "\n\n" + tr("Los archivos en el disco NO se borran ni se mueven, y el análisis, las marcas y la "
-                           "configuración siguen guardados en {f}: al volver a abrir la carpeta se recuperan.",
-                           "Files on disk are NOT deleted or moved, and the analysis, marks and settings "
-                           "remain saved in {f}: reopening the folder restores them.", f=ac.SESSION_FILENAME))
-        box.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
-        box.setDefaultButton(QMessageBox.No)
-        yes = box.button(QMessageBox.Yes)
-        yes.setText(tr("Sí, limpiar", "Yes, clear"))
-        box.button(QMessageBox.No).setText(tr("Cancelar", "Cancel"))
-        box.exec()
-        if box.clickedButton() is not yes:
-            return
-
-        self._forget_session()
-        self.statusBar().showMessage(tr("Sesión limpiada · los archivos en disco no se modificaron",
-                                          "Session cleared · files on disk were not modified"))
-
-    def _forget_session(self) -> None:
-        """Guarda lo pendiente y deja la app sin ninguna carpeta abierta."""
-        self.viewer.stop()
-        self.pool.waitForDone()           # que ningún prefetch escriba en la caché tras limpiarla
-        self._flush_cache_save()          # el caché en disco queda al día antes de olvidar la sesión
-        self.acache = None
-        self._cache_info = ""
-        self._ignored = []
-        self._update_ignored_button()
-        self._load_changes = ""
-        self._field_modes, self._field_notes = {}, {}
-        self.model.central_pct = {}
-        self.cache.invalidate()
-        self.root = None
-        self._set_session_config(None)    # configuración por defecto: nada de la carpeta queda en memoria
-        self._current_uid = None
-        self._worker = None
-        self.model.set_frames([])
-        self.status_group.button(0).setChecked(True)
-        self.proxy.set_status(0)
-        self.filter_combo.setCurrentIndex(0)
-        self._update_filter_combo()
-        self.root_label.setText(tr("Ninguna carpeta abierta", "No folder open"))
-        self.root_label.setToolTip("")
-        self.viewer.clear(tr("Abre una Carpeta Raíz para empezar", "Open a Root Folder to start"))
-        self._update_counters()
-        self._update_buttons()
-        self._refresh_analysis_button()
-        self._refresh_panel()
-
     # ---------------------------------------------------------- visor #
     def _on_current_row(self, current: QModelIndex, _prev: QModelIndex) -> None:
         if not current.isValid():
@@ -2599,11 +2277,11 @@ class MainWindow(QMainWindow):
         if self.root is not None:
             loc = fo.location_of(f.path, self.root)
             if f.useful and loc == fo.LOC_REJECTED:
-                msg += " · " + tr("está en rejected/: ORGANIZE FILES la moverá a organized/",
-                                  "it is in rejected/: ORGANIZE FILES will move it to organized/")
+                msg += " · " + tr("está en rejected/: ORGANIZE FILES (en la Biblioteca) la moverá a organized/",
+                                  "it is in rejected/: ORGANIZE FILES (in the Library) will move it to organized/")
             elif not f.useful and loc in (fo.LOC_ORGANIZED, fo.LOC_ALL):
-                msg += " · " + tr("está en {loc}/: ORGANIZE FILES la moverá a rejected/",
-                                  "it is in {loc}/: ORGANIZE FILES will move it to rejected/", loc=loc)
+                msg += " · " + tr("está en {loc}/: ORGANIZE FILES (en la Biblioteca) la moverá a rejected/",
+                                  "it is in {loc}/: ORGANIZE FILES (in the Library) will move it to rejected/", loc=loc)
         self.statusBar().showMessage(msg)
 
     def clear_current_manual(self) -> None:
@@ -3007,8 +2685,8 @@ class MainWindow(QMainWindow):
             return ""
         pairs = ", ".join(f"organized/{a} → {b}" for a, b in sorted(stale.items()))
         btn = "REORGANIZE" if self.mode == fo.MODE_ALL else "ORGANIZE FILES"
-        return tr("carpetas con nombre de filtro antiguo: {p} (pulsa {b} para unificarlas)",
-                  "folders with an old filter name: {p} (press {b} to unify them)", p=pairs, b=btn)
+        return tr("carpetas con nombre de filtro antiguo: {p} (usa {b} en la Biblioteca para unificarlas)",
+                  "folders with an old filter name: {p} (use {b} in the Library to unify them)", p=pairs, b=btn)
 
     def review_filters(self) -> None:
         """Edición → Revisar filtros detectados… (también desde Datos del equipo)."""
@@ -3048,7 +2726,6 @@ class MainWindow(QMainWindow):
 
     def _update_reject_button(self) -> None:
         self.btn_reject.setText("🎚 " + tr("Rechazo: {l}", "Rejection: {l}", l=self.rej_config.label))
-        self._fit_top_sides()
 
     def open_rejection_panel(self) -> None:
         if self.reject_panel is None:
@@ -3113,53 +2790,9 @@ class MainWindow(QMainWindow):
                                         n=len(marked)))
 
     # ------------------------------------------------------ organización #
-    def process_and_organize(self) -> None:
-        if not self.root:
-            return
-        frames = self.model.frames
-        n_ok = sum(1 for f in frames if f.useful)
-        n_back = sum(1 for f in frames if f.useful and fo.location_of(f.path, self.root) == fo.LOC_REJECTED)
-        n_out = sum(1 for f in frames if not f.useful
-                    and fo.location_of(f.path, self.root) in (fo.LOC_ORGANIZED, fo.LOC_ALL))
-        n_prev = self._previews_to_move()
-        if not any(f.analyzed for f in frames):
-            r = QMessageBox.question(self, f"{APP_NAME} · {ORGANIZE_TEXT}",
-                                     tr("Todavía no se ha ejecutado el análisis batch.\n"
-                                        "¿Organizar igualmente con el estado actual?",
-                                        "The batch analysis has not been run yet.\n"
-                                        "Organize anyway with the current state?"))
-            if r != QMessageBox.Yes:
-                return
-        r = QMessageBox.question(
-            self, f"{APP_NAME} · {ORGANIZE_TEXT}",
-            tr("Se moverán {ok} tomas aceptadas a organized/<FILTRO>/ y {bad} rechazadas a rejected/ "
-               "dentro de:\n\n{root}\n\n",
-               "{ok} accepted frames will be moved to organized/<FILTER>/ and {bad} rejected to rejected/ "
-               "inside:\n\n{root}\n\n", ok=n_ok, bad=len(frames) - n_ok, root=self.root)
-            + (tr("{n} de las aceptadas están ahora en rejected/: salen de ahí.\n",
-                  "{n} of the accepted are now in rejected/: they leave it.\n", n=n_back)
-               if n_back else "")
-            + (tr("{n} rechazadas salen de organized/ / all/ hacia rejected/.\n",
-                  "{n} rejected leave organized/ / all/ for rejected/.\n", n=n_out)
-               if n_out else "")
-            + (plural(n_prev, "{n} vista previa (JPG/PNG de las tomas) irá a {d}/.\n",
-                      "{n} vistas previas (JPG/PNG de las tomas) irán a {d}/.\n",
-                      "{n} preview (JPG/PNG of the frames) will go to {d}/.\n",
-                      "{n} previews (JPG/PNG of the frames) will go to {d}/.\n", d=fo.PREVIEWS_DIR) if n_prev else "")
-            + ("\n" if n_back or n_out or n_prev else "") + tr("¿Continuar?", "Continue?"))
-        if r != QMessageBox.Yes:
-            return
-        self._move(fo.MODE_ORGANIZED, tr("Organizando tomas…", "Organizing frames…"), previews=True)
-
-    def toggle_layout(self) -> None:
-        target = fo.MODE_ORGANIZED if self.mode == fo.MODE_ALL else fo.MODE_ALL
-        title = tr("Reorganizando por filtro…", "Reorganizing by filter…") if target == fo.MODE_ORGANIZED \
-            else tr("Enviando a carpeta única all/…", "Sending to single folder all/…")
-        self._move(target, title)
-
     def _move(self, mode: str, title: str, previews: bool = False, then: Optional[Callable] = None) -> None:
-        """ORGANIZE FILES (``previews=True``: también las vistas previas a previews/), SEND TO SINGLE FOLDER y
-        REORGANIZE (estos dos no tocan previews/)."""
+        """ORGANIZE FILES de la cadena tras importar (``previews=True``: también las vistas previas a previews/).
+        El resto de la organización está en la Biblioteca (``library_ops.py``)."""
         uid = self._current_uid
         if previews:
             worker = TaskWorker(fo.organize_with_previews, self.model.frames, self.root, self._ignored,
@@ -3185,27 +2818,11 @@ class MainWindow(QMainWindow):
 
         self._run_task(worker, title, done, verb=tr("Moviendo", "Moving"))
 
-    def trash_rejected(self) -> None:
-        """Botón «Enviar Rechazadas a la Papelera»."""
-        bad = [f for f in self.model.frames if not f.useful]
-        if not bad or self._busy:
-            return
-        r = QMessageBox.warning(
-            self, APP_NAME,
-            tr("Se enviarán {n} tomas rechazadas a la Papelera del sistema y se quitarán de la sesión.\n\n"
-               "Podrás recuperarlas desde la Papelera. ¿Continuar?",
-               "{n} rejected frames will be sent to the system Trash and removed from the session.\n\n"
-               "You can recover them from the Trash. Continue?", n=len(bad)),
-            QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel)
-        if r != QMessageBox.Yes:
-            return
-        self._trash(bad)
-
     def trash_from_key(self) -> None:
         """Tecla Supr / Delete (⌫ en macOS) en cualquier parte de la ventana.
 
         Siempre pregunta, nombrando el archivo de la **toma seleccionada**. Botones: «Enviar a Papelera»
-        (por defecto: basta Enter) y Cancelar (Esc). Las Rechazadas en bloque solo desde su botón.
+        (por defecto: basta Enter) y Cancelar (Esc). Las Rechazadas en bloque, desde la Biblioteca.
         """
         if self._busy or not self.model.frames or self._asking:
             return
@@ -3316,7 +2933,9 @@ class MainWindow(QMainWindow):
             except RuntimeError:
                 pass   # el QThread ya fue destruido
         self.pool.waitForDone(3000)
+        self._chain = None
         super().closeEvent(event)
+        self.closed.emit()
 
 
 ASSETS_DIR = RESOURCE_DIR / "assets"
@@ -3347,39 +2966,6 @@ def _set_windows_app_id() -> None:
         pass   # no es crítico: solo cambia la agrupación / icono en la barra de tareas
 
 
-_WINDOWS: list = []     # ventana principal viva (se sustituye al cambiar de idioma)
-
-
-def switch_language(old: "MainWindow", code: str) -> "MainWindow":
-    """Pone el idioma ``code`` y sustituye ``old`` por una ventana nueva con la misma Carpeta Raíz.
-
-    Todos los textos se crean al construir la ventana, así que reconstruirla es la forma segura de
-    traducirlo todo. Antes se guarda el JSON de sesión (única fuente de la carpeta) y la ventana nueva
-    lo vuelve a leer: no se pierde nada ni se toca ningún archivo de tomas.
-    """
-    old._flush_cache_save()
-    if old.reject_panel is not None:
-        old.reject_panel.close()
-    root = old.root
-    cur = old._current_frame()
-    maximized = old.isMaximized()
-    geom = old.geometry()
-    i18n.set_language(code)
-    new = MainWindow()
-    if maximized:
-        new.showMaximized()
-    else:
-        new.setGeometry(geom)
-        new.show()
-    _WINDOWS[:] = [new]
-    old.close()
-    old.deleteLater()
-    if root is not None:
-        new._pending_path = cur.path if cur is not None else None
-        new._load_root(root)
-    return new
-
-
 def initial_language(settings: dict, system_name: str) -> str:
     """Idioma al arrancar: el guardado en las preferencias o, si no hay, el del sistema (es/en; otro → en)."""
     saved = settings.get("language")
@@ -3396,11 +2982,9 @@ def main() -> int:
     app.setWindowIcon(app_icon())             # ventana principal, diálogos y barra de tareas / Dock
     apply_dark_theme(app)
     i18n.set_language(initial_language(load_settings(), QLocale.system().name()))
-    win = MainWindow()
-    _WINDOWS[:] = [win]
-    win.showMaximized()                       # abre maximizada; «restaurar» vuelve a _set_normal_geometry
-    if len(sys.argv) > 1 and Path(sys.argv[1]).is_dir():
-        QTimer.singleShot(0, lambda: _WINDOWS[0]._load_root(Path(sys.argv[1])))
+    from .library_window import show_library  # aquí: library_window importa este módulo
+    arg = Path(sys.argv[1]) if len(sys.argv) > 1 else None
+    show_library(arg if arg is not None and arg.is_dir() else None)
     return app.exec()
 
 

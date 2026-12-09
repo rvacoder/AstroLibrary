@@ -1,0 +1,299 @@
+"""
+library_ops.py
+==============
+
+Organización de archivos desde la **Biblioteca**, sobre uno o varios objetos a la vez. Sin Qt.
+
+El escaneo (``library.py``) sigue siendo de solo lectura; **todo lo que escribe o mueve** pasa por aquí y solo
+después de que el usuario confirme el resumen. Cada objeto es una Carpeta Raíz con su propio
+``fits_organizer_session.json`` (nivel de rechazo, perfil del filtro, óptica, disposición, estados y marcas).
+
+Qué mueve cada acción (las carpetas son las de siempre, ``file_organizer.apply_layout``):
+
+* **ORGANIZE FILES / REORGANIZE**: aceptadas → ``organized/<FILTRO>/``; rechazadas → ``rejected/``. **No exige
+  análisis**: una toma sin veredicto (sin métricas ni marca manual) cuenta como aceptada y solo se ordena por
+  filtro. Con análisis o marcas, además se separan las rechazadas. Un FITS ilegible va a ``rejected/``.
+  ORGANIZE FILES lleva también las vistas previas JPG/PNG a ``previews/``.
+* **SEND TO SINGLE FOLDER**: aceptadas → ``all/``; rechazadas → ``rejected/``.
+* **Rechazadas a la Papelera**: solo las tomas con veredicto Rechazada.
+
+Los darks, flats y bias sueltos dentro de un objeto no son tomas del objeto: no se mueven ni van a la Papelera
+(tampoco cuentan en las cifras de la Biblioteca).
+"""
+
+from __future__ import annotations
+
+import os
+from collections import Counter
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Optional
+
+from . import analysis_cache as ac
+from . import equipment as eq
+from . import field_check as fc
+from . import file_organizer as fo
+from . import importer as im
+from . import rejection as rj
+from .filter_names import refresh_filter_names
+from .i18n import tr
+
+# Claves de configuración que versiones antiguas guardaban en los ajustes de la app (solo para migrar)
+LEGACY_SESSION_KEYS = ("rejection", "filter_profile", "optics")
+_CALIB_KINDS = (im.KIND_DARK, im.KIND_DARKFLAT, im.KIND_FLAT, im.KIND_BIAS)
+
+ProgressCb = Callable[[int, int, str], None]
+CancelCb = Callable[[], bool]
+
+
+def _noop(_d: int, _t: int, _m: str) -> None:
+    pass
+
+
+def _never() -> bool:
+    return False
+
+
+def is_calibration(frame) -> bool:
+    return im.kind_from_imagetyp(getattr(frame.detection, "imagetyp", "")) in _CALIB_KINDS
+
+
+def resolve_session(cache: "ac.AnalysisCache", frames: list, root: Path, legacy: Optional[dict]) -> tuple[dict, bool]:
+    """Bloque ``session`` con el que se trabaja una carpeta: el de su JSON.
+
+    Un JSON antiguo (``fits_analysis.json``) toma la configuración que la app guardaba en sus preferencias
+    (``legacy``) y la disposición de dónde están sus tomas. Devuelve ``(sesión, se_usó_legacy)``.
+    """
+    session = dict(cache.session or {})
+    legacy_used = False
+    if cache.legacy and cache.entries:
+        if isinstance(legacy, dict):
+            for key in LEGACY_SESSION_KEYS:
+                if key not in session and key in legacy:
+                    session[key] = legacy[key]
+                    legacy_used = True
+        if "layout" not in session:
+            session["layout"] = fo.detect_mode(root, frames)
+    return session, legacy_used
+
+
+@dataclass
+class ObjectState:
+    """Un objeto cargado tal como lo vería la ventana de revisión (estados ya etiquetados)."""
+    name: str
+    root: Path
+    frames: list = field(default_factory=list)       # todas las tomas leídas (se guardan en el JSON)
+    ignored: list = field(default_factory=list)
+    cache: Optional["ac.AnalysisCache"] = None
+    session: dict = field(default_factory=dict)
+    mode: str = fo.MODE_NONE
+    level: str = ""
+    error: str = ""                                  # no se toca nada de este objeto
+
+    @property
+    def subs(self) -> list:
+        """Tomas del objeto (sin calibración suelta): lo único que se mueve o va a la Papelera."""
+        return [f for f in self.frames if not is_calibration(f)]
+
+
+def _nested_objects(root: Path) -> list[str]:
+    """Subcarpetas que son a su vez un objeto (tienen su JSON): la carpeta elegida agrupa varios objetos."""
+    found = []
+    try:
+        with os.scandir(root) as it:
+            for entry in it:
+                if entry.is_dir(follow_symlinks=False) and entry.name.lower() not in fo.MANAGED_DIRS:
+                    path = Path(entry.path)
+                    if (path / ac.SESSION_FILENAME).is_file() or (path / ac.LEGACY_FILENAME).is_file():
+                        found.append(entry.name)
+    except OSError:
+        return []
+    return sorted(found)
+
+
+def load_object(root: Path, legacy: Optional[dict] = None, progress: ProgressCb = _noop,
+                cancelled: CancelCb = _never) -> ObjectState:
+    """Lee un objeto y etiqueta sus tomas con **su** configuración. No mueve nada.
+
+    Usa la configuración global de filtros y óptica (como la ventana de revisión): no cargar dos a la vez.
+    """
+    root = Path(root)
+    state = ObjectState(root.name, root)
+    nested = _nested_objects(root)
+    if nested:
+        state.error = tr("contiene otros objetos ({n}); elige cada uno por separado",
+                         "contains other objects ({n}); select each one separately", n=", ".join(nested[:3]))
+        return state
+    frames, cache, report = ac.load_project_cached(root, progress, cancelled)
+    if cancelled():
+        return state
+    if report.corrupt:
+        state.error = tr("su {f} no se puede leer: no se toca", "its {f} cannot be read: left untouched",
+                         f=ac.SESSION_FILENAME)
+        return state
+    session, _used = resolve_session(cache, frames, root, legacy)
+    settings = eq.FilterSettings.from_dict(session.get("filter_profile"))
+    eq.set_filter_settings(settings)
+    optics = fc.OpticsSettings.from_dict(session.get("optics"))
+    fc.set_optics_settings(optics)
+    config = rj.RejectionConfig.from_dict(session.get("rejection"))
+    refresh_filter_names(frames)
+    if any(f.analyzed for f in frames):
+        rj.apply_labels(frames, rj.run(frames, config, modes_out={}, notes={}))
+    layout = session.get("layout")
+    state.frames, state.cache, state.ignored = frames, cache, list(report.ignored)
+    state.mode = layout if layout in (fo.MODE_ORGANIZED, fo.MODE_ALL) else fo.MODE_NONE
+    state.session = {"rejection": config.to_dict(), "filter_profile": settings.to_dict(),
+                     "optics": optics.to_dict(), "layout": state.mode}
+    state.level = config.label
+    return state
+
+
+def load_objects(roots: list, legacy: Optional[dict] = None, progress: ProgressCb = _noop,
+                 cancelled: CancelCb = _never) -> list[ObjectState]:
+    states = []
+    for root in roots:
+        if cancelled():
+            break
+        name = Path(root).name
+
+        def inner(done: int, total: int, msg: str, name=name) -> None:
+            progress(done, total, f"{name} · {msg}")
+
+        try:
+            states.append(load_object(root, legacy, inner, cancelled))
+        except Exception as exc:  # noqa: BLE001 - un objeto raro no detiene a los demás
+            states.append(ObjectState(name, Path(root), error=f"{type(exc).__name__}: {exc}"))
+    return states
+
+
+# --------------------------------------------------------------------------- #
+# Resumen previo
+# --------------------------------------------------------------------------- #
+
+@dataclass
+class ObjectPlan:
+    """Qué haría una acción sobre un objeto (para el resumen que se confirma)."""
+    accepted_moves: int = 0           # aceptadas que cambian de sitio
+    rejected_moves: int = 0           # rechazadas que van a rejected/
+    in_place: int = 0
+    unjudged: int = 0                 # sin análisis ni marca: se ordenan por filtro
+    leave_rejected: int = 0           # aceptadas que salen de rejected/
+    previews: int = 0
+    calibration: int = 0              # calibración suelta que no se mueve
+    rejected: int = 0                 # candidatas a la Papelera
+    filters: dict = field(default_factory=dict)      # filtro → aceptadas que se mueven
+
+    @property
+    def moves(self) -> int:
+        return self.accepted_moves + self.rejected_moves + self.previews
+
+
+def _unjudged(frame) -> bool:
+    return not (frame.analyzed or frame.manual or frame.error)
+
+
+def plan_object(state: ObjectState, mode: str, previews: bool = False) -> ObjectPlan:
+    plan = ObjectPlan(calibration=len(state.frames) - len(state.subs))
+    filters: Counter = Counter()
+    for f in state.subs:
+        plan.unjudged += _unjudged(f)
+        if not f.useful:
+            plan.rejected += 1
+        dest = fo.target_dir_for(f, state.root, mode)
+        if os.path.normcase(str(f.path.parent)) == os.path.normcase(str(dest)):
+            plan.in_place += 1
+            continue
+        if f.useful:
+            plan.accepted_moves += 1
+            filters[f.filter_name] += 1
+            plan.leave_rejected += fo.location_of(f.path, state.root) == fo.LOC_REJECTED
+        else:
+            plan.rejected_moves += 1
+    if previews:
+        plan.previews = sum(1 for it in state.ignored if getattr(it, "to_move", False))
+    plan.filters = dict(sorted(filters.items(), key=lambda kv: kv[0].lower()))
+    return plan
+
+
+# --------------------------------------------------------------------------- #
+# Ejecución
+# --------------------------------------------------------------------------- #
+
+@dataclass
+class RunReport:
+    objects: int = 0
+    moved: int = 0
+    previews: int = 0
+    trashed: int = 0
+    errors: list = field(default_factory=list)
+    cancelled: bool = False
+
+
+def _save(state: ObjectState, report: RunReport) -> None:
+    state.session["layout"] = state.mode
+    state.cache.session = state.session
+    if not state.cache.save(state.frames):
+        report.errors.append(tr("{obj}: no se pudo guardar {f}: {err}", "{obj}: could not save {f}: {err}",
+                                obj=state.name, f=ac.SESSION_FILENAME, err=state.cache.last_error))
+
+
+def _prefixed(progress: ProgressCb, name: str) -> ProgressCb:
+    return lambda done, total, msg: progress(done, total, f"{name} · {msg}")
+
+
+def move_objects(states: list, mode: str, previews: bool = False, progress: ProgressCb = _noop,
+                 cancelled: CancelCb = _never) -> RunReport:
+    """ORGANIZE FILES (``previews=True``), REORGANIZE y SEND TO SINGLE FOLDER sobre objetos ya cargados."""
+    report = RunReport()
+    for state in states:
+        if cancelled():
+            report.cancelled = True
+            break
+        if state.error:
+            continue
+        inner = _prefixed(progress, state.name)
+        try:
+            res = fo.apply_layout(state.subs, state.root, mode, inner, cancelled)
+            if previews and not res.cancelled and any(getattr(it, "to_move", False) for it in state.ignored):
+                prev = fo.move_previews(state.ignored, state.root, inner, cancelled)
+                report.previews += prev.moved
+                res.errors.extend(prev.errors)
+                res.cancelled = prev.cancelled
+        except OSError as exc:
+            report.errors.append(f"{state.name}: {exc}")
+            continue
+        state.mode = mode
+        _save(state, report)
+        report.objects += 1
+        report.moved += res.moved
+        report.errors.extend(f"{state.name}: {e}" for e in res.errors)
+        report.cancelled = res.cancelled
+        if res.cancelled:
+            break
+    return report
+
+
+def trash_rejected(states: list, progress: ProgressCb = _noop, cancelled: CancelCb = _never) -> RunReport:
+    """Envía a la Papelera las tomas rechazadas de objetos ya cargados y las quita de su sesión."""
+    report = RunReport()
+    for state in states:
+        if cancelled():
+            report.cancelled = True
+            break
+        bad = [] if state.error else [f for f in state.subs if not f.useful]
+        if not bad:
+            continue
+        res = fo.trash_frames(bad, _prefixed(progress, state.name), cancelled)
+        removed = set(res.removed_uids)
+        state.frames = [f for f in state.frames if f.uid not in removed]
+        if not any(f.useful for f in state.subs):
+            state.mode = fo.MODE_NONE
+        _save(state, report)
+        report.objects += 1
+        report.trashed += len(removed)
+        report.errors.extend(f"{state.name}: {e}" for e in res.errors)
+        report.cancelled = res.cancelled
+        if res.cancelled:
+            break
+    return report

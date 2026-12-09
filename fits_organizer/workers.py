@@ -49,6 +49,9 @@ class TaskWorker(QThread):
     def cancel(self) -> None:
         self._cancel.set()
 
+    def cancelled(self) -> bool:
+        return self._cancel.is_set()
+
     def run(self) -> None:  # noqa: D401 - API de Qt
         try:
             out = self._fn(*self._args, progress=self.progress.emit, cancelled=self._cancel.is_set)

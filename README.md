@@ -32,7 +32,7 @@ your equipment and on the statistics of the session itself, lets you review them
 you decide, moves them to `organized/<FILTER>/` or to `rejected/`. **It never deletes or overwrites anything**:
 rejected frames can go to the system Trash, where they can be recovered.
 
-> The interface is available in **English and Spanish** (selector at the top, in the center). The move buttons
+> The interface is available in **English and Spanish** (selector at the top right of the main screen). The move buttons
 > (ORGANIZE FILES, SEND TO SINGLE FOLDER, REORGANIZE) are the same in both languages.
 > *Este README también está en [español](README.es.md).*
 
@@ -45,7 +45,6 @@ rejected frames can go to the system Trash, where they can be recovered.
 - [Requirements](#requirements)
 - [Installation](#installation)
 - [User guide](#user-guide)
-- [Library (read only)](#library-read-only)
 - [How it decides what to reject](#how-it-decides-what-to-reject)
 - [The session file `fits_organizer_session.json`](#the-session-file-fits_organizer_sessionjson)
 - [Files the app ignores](#files-the-app-ignores)
@@ -56,9 +55,8 @@ rejected frames can go to the system Trash, where they can be recovered.
 
 ## Language
 
-The app is available in **English** and **Spanish**. Pick the language in the drop-down at the center of the top bar
-(*English* / *Español*). It switches immediately, without restarting: the window is rebuilt with the same Root Folder
-and the same selected frame (if an operation is running, wait for it to finish). On first launch the app follows the
+The app is available in **English** and **Spanish**. Pick the language in the drop-down at the top right of the Library
+(*English* / *Español*). It switches immediately, without restarting, with the same base folder. On first launch the app follows the
 system language (Spanish if the system is in Spanish, English otherwise) and then remembers your choice in
 `fits_organizer_settings.json`.
 
@@ -96,6 +94,8 @@ filter table (`data/filters.json`) are only in Spanish.
 
 ## Features
 
+- **Library** as the main screen: your targets with their frames, integration, nights and calibration, and from it
+  you import and organize (one or several targets at once).
 - **Blink viewer** with Play/Pause, speed from 0.1 to 2 s, zoom and PixInsight-style automatic stretch (STF).
   *Superpixel* debayer for OSC.
 - **Parallel batch analysis** with [`sep`](https://github.com/kbarbary/sep): FWHM, eccentricity, roundness deviation,
@@ -242,13 +242,30 @@ before building to get a console with the errors. The GitHub Actions workflow
 
 ## User guide
 
-The **Root Folder** is the folder of one target (for example, `M42/`). The app searches it recursively for `.fits`,
-`.fit` and `.fts` files.
+The app opens in the **Library**, the main screen. It works with a **base folder** in which each subfolder is a target
+(`<base>/M42/`, `<base>/IC342/`…). Inside each target it searches recursively for `.fits`, `.fit` and `.fts` files.
+The folder of each target is its **Root Folder**.
+
+- From the **Library** you import and organize (move files).
+- **🔍 Review frames** opens the review window of **one** target: Blink viewer and analysis.
+
+### The Library
+
+![Library](screenshots/en/library.png)
+
+- **📂 Open Folder** chooses the base folder. The app remembers it and starts there next time. If the chosen folder is a
+  single target (it has its session JSON or its `Light/`, `organized/`… folders), the list shows just that target.
+- Each target shows its frames, total integration (sum of `EXPTIME`) per filter, accepted / rejected / not analyzed
+  frames (from its `fits_organizer_session.json`, if any) and nights (local time − 12 h). Below, the calibration batches
+  in `_Calibracion/` (Dark, DarkFlat, Flat, Bias).
+- Select one or several targets (`Ctrl`/`⌘` or `Shift` + click). **Review frames** (or a double-click) needs exactly one;
+  closing that window brings you back to the Library with updated figures. `F5` reads the base folder again.
+- The list itself never writes, moves or creates anything: files are only moved by the buttons, after you confirm.
 
 ### 0. Import new frames (optional)
-**📥 Import** (Ctrl+I) brings the frames of a night from the ASIAIR / Stellavita USB drive, or from any folder, into your
-working **base folder**. Pressing the button first asks for the base folder: the folder picker opens on the last one you
-used, and cancelling it imports nothing.
+**📥 Import** (Ctrl+I), in the Library, brings the frames of a night from the ASIAIR / Stellavita USB drive, or from any folder, into your
+working **base folder**. Pressing the button first asks for the base folder: the folder picker opens on the Library's one,
+and cancelling it imports nothing.
 
 - **Automatic**: the app lists only **external drives** (USB, SD card, FireWire; on macOS also anything the system
   reports as not internal, such as Thunderbolt). Internal NVMe/SATA disks, network drives, disk images and drives whose
@@ -277,8 +294,8 @@ used, and cancelling it imports nothing.
 - **COPY FILES / MOVE FILES** and an **ORGANIZE** checkbox, all three covered by *Remember my choice* (stored in the app
   settings, you can change it any time).
 - **When the import ends** the app lists the imported objects, all ticked, and asks which ones to analyze. The ticked
-  ones are opened one by one and only their new frames are analyzed (the previous analysis is kept); the last one stays
-  open. With ORGANIZE ticked, each one is also organized with ORGANIZE FILES using its rejection level (accepted →
+  ones are opened one by one and only their new frames are analyzed (the previous analysis is kept); when it ends you are
+  back in the Library. With ORGANIZE ticked, each one is also organized with ORGANIZE FILES using its rejection level (accepted →
   `organized/`, rejected → `rejected/`). If a filter or the corrector/reducer question needs confirming, it is asked
   once per object. *Do not analyze* just closes the dialog.
     MOVE empties the USB drive: each file is copied to a `.part`, verified (size and readable header), renamed, and only
@@ -294,11 +311,11 @@ used, and cancelling it imports nothing.
 ![Import: choose what to import](screenshots/en/import_select.png)
 ![Import: summary](screenshots/en/import_summary.png)
 
-### 1. Open Folder (the Root Folder)
-**📂 Open Folder** (next to *Import* in the top bar) opens the Root Folder of one target.
-It reads the headers of every frame: `FILTER`, `BAYERPAT`, `EXPTIME`, `CCD-TEMP`/`SET-TEMP` and, for the equipment,
-`INSTRUME`, `FOCALLEN`, `XPIXSZ`, `XBINNING`, `GAIN`, `EGAIN`, `PIERSIDE` and `APTDIA`. A frame without `FILTER` (or
-with `None` / `No Filter`) is treated as **OSC**. The app remembers the last folder you opened.
+### 1. Review frames
+Select a target and press **🔍 Review frames**. The headers of every frame are read: `FILTER`, `BAYERPAT`, `EXPTIME`,
+`CCD-TEMP`/`SET-TEMP` and, for the equipment, `INSTRUME`, `FOCALLEN`, `XPIXSZ`, `XBINNING`, `GAIN`, `EGAIN`, `PIERSIDE`
+and `APTDIA`. A frame without `FILTER` (or with `None` / `No Filter`) is treated as **OSC**. **← Library** goes back to
+the main screen. You can also start the app with a target folder as an argument to go straight to it.
 
 ### 2. Run Batch Analysis
 It measures every frame in parallel and labels it **Accepted** or **Rejected** according to the level of the rejection
@@ -328,19 +345,29 @@ buttons filter the list by status.
 | `Ctrl+Shift+A` / `Ctrl+Shift+R` (`⌘⇧A` / `⌘⇧R`) | Accept / Reject manually |
 | `Ctrl+Shift+Z` (`⌘⇧Z`) | Remove the manual mark |
 | `F5` | Reload the folder |
+| `Ctrl+W` (`⌘W`) | Back to the Library |
 
 Right-clicking the list also offers "Show in Explorer/Finder", "Copy name" and "Copy full path".
 
-### 4. Organize
+### 4. Organize (in the Library)
 
-- **ORGANIZE FILES**: Accepted → `organized/<FILTER>/`, Rejected → `rejected/`, and it creates `all/`. Asks for
-  confirmation.
-- **SEND TO SINGLE FOLDER ↔ REORGANIZE**: moves the Accepted frames to `all/` (for example, to stack everything
-  together) and back to `organized/<FILTER>/`.
-- **🗑 Send Rejected to Trash**: uses the system Trash, so it can be undone.
+Organizing is **not the same as analyzing**: you can sort files without having analyzed them. The buttons act on the
+selected targets, each with its own rejection level and settings. Before anything moves, a **summary per target** is
+shown and you have to confirm it.
 
-Every move button places **all** frames according to their current status, so you can change marks after organizing
-and press it again. If a name already exists at the destination, `_1`, `_2`… is appended.
+| Button | Without analysis | With analysis or ✋ marks |
+|---|---|---|
+| **ORGANIZE FILES** | Every frame → `organized/<FILTER>/` | Accepted → `organized/<FILTER>/`, Rejected → `rejected/` |
+| **SEND TO SINGLE FOLDER** | Accepted → `all/` (after organizing) | Same, and Rejected → `rejected/` |
+| **REORGANIZE** | Back from `all/` to `organized/<FILTER>/` | Same |
+| **🗑 Send Rejected to Trash** | There are no rejected frames | Only the Rejected ones, to the system Trash (recoverable) |
+
+- ORGANIZE FILES also moves the JPG/PNG previews of the frames to `previews/`.
+- An unreadable FITS counts as rejected and goes to `rejected/`.
+- Loose darks, flats or bias inside a target folder are not its frames: they are not moved.
+- A folder that contains other targets, or with a damaged session JSON, is left untouched.
+- Every move button places **all** frames according to their current status, so you can change marks after organizing
+  and press it again. If a name already exists at the destination, `_1`, `_2`… is appended.
 
 Typical result:
 
@@ -372,20 +399,6 @@ remembers the answer.
 The **Use filter profile** checkbox (off by default) makes the limits use the wavelength, bandwidth and type of each
 filter. If a `FILTER` name is not recognized, a dialog suggests the most likely filter and lets you confirm it, pick
 another one, create a new one (saved in `data/user_filters.json`) or skip it.
-
-## Library (read only)
-
-The **📚 Library** button on the top bar gives an overview of a base folder (the one you import into):
-
-- Every object folder (`<base>/<Object>/`) with its number of frames, total integration (sum of `EXPTIME`) per filter,
-  accepted / rejected / not analyzed frames (from its `fits_organizer_session.json`, if any) and the nights detected
-  (same rule as Import: local time − 12 h).
-- The calibration batches available in `_Calibracion/` (Dark, DarkFlat, Flat, Bias).
-- **Open in viewer** (or double-click) opens the object as the Root Folder, as *Open Folder* does.
-
-The view never writes, moves or creates anything, and it only reads FITS headers: nothing is re-analyzed.
-
-![Library](screenshots/en/library.png)
 
 ## How it decides what to reject
 
@@ -474,8 +487,8 @@ Format (summarized):
 **Migration**: versions before 2026-12-08 used `fits_analysis.json`. When you open a folder with that file, it is
 renamed to `fits_organizer_session.json` and its metrics and statuses are recovered; nothing is deleted.
 
-In its own folder the app only stores `fits_organizer_settings.json`, with the last folder opened and the interface
-language. Nothing about targets.
+In its own folder the app only stores `fits_organizer_settings.json`, with the base folder, the last folder reviewed and
+the interface language. Nothing about targets.
 
 ## Files the app ignores
 
@@ -510,8 +523,9 @@ code comments are in Spanish.
 
 | File | Contents |
 |---|---|
-| `library.py` / `library_dialog.py` | Library view (read only): scan of the base folder and its tree |
-| `main.py` | Main window, dark theme, frame table, per-filter summary, Blink viewer, language selector |
+| `library.py` / `library_window.py` | Library (main screen): scan of the base folder, tree and buttons |
+| `library_ops.py` | Organize and Trash on the selected targets (no Qt) |
+| `main.py` | Review window, dark theme, frame table, per-filter summary, Blink viewer |
 | `i18n.py` | Interface language: `tr(es, en)`, plurals, system language |
 | `fits_processor.py` | FITS reading, filter / OSC, debayer, STF |
 | `batch_analyzer.py` | Per-frame metrics with `sep` (also coma by zones and double stars) |

@@ -15,7 +15,7 @@ sys.path.insert(0, str(APP))
 sys.path.insert(0, str(APP / "tests"))
 from make_fits import make_fits                                  # noqa: E402
 from PySide6.QtWidgets import QApplication                       # noqa: E402
-from fits_organizer import i18n, main as M                       # noqa: E402
+from fits_organizer import i18n, library_window as L, main as M  # noqa: E402
 
 
 def run() -> None:
@@ -46,33 +46,33 @@ def run() -> None:
             make_fits(base / obj / "Light" / f"Light_{obj}_300s_{i:03d}.fits", filt="Ha", date_obs=f"2026-12-0{i + 1}T11:00:00")
 
     i18n.set_language("es")
-    win = M.MainWindow()
+    win = L.LibraryWindow(str(base))
     win.show()
-    app.processEvents()
+    check(wait(lambda: win._worker is None and win.scan is not None), "la Biblioteca escanea al abrir")
 
     # barra superior: Importar primero, luego Abrir carpeta
-    lay = win.btn_import.parentWidget().layout()
+    lay = win.centralWidget().layout().itemAt(0).layout()
     order = [lay.itemAt(i).widget() for i in range(lay.count()) if lay.itemAt(i).widget() is not None]
-    check(order.index(win.btn_import) < order.index(win.btn_open), "Importar va antes que Abrir carpeta")
-    check("Abrir carpeta" in win.btn_open.text() and "Raíz" not in win.btn_open.text(), "botón renombrado (es)")
+    check(order.index(win.btn_import) < order.index(win.btn_choose) and "Abrir carpeta" in win.btn_choose.text(), "botón Abrir carpeta (es)")
     check("import_organize" in M.APP_SETTINGS_KEYS, "import_organize es ajuste de la app")
 
-    ini = win.statusBar().currentMessage()
     asked = []
-    M.QFileDialog.getExistingDirectory = staticmethod(lambda *a, **k: asked.append(a[2]) or "")
-    M.ImportDialog.exec = lambda self: check(False, "cancelar el selector no abre Importar")
+    L.QFileDialog.getExistingDirectory = staticmethod(lambda *a, **k: asked.append(a[2]) or "")
+    L.ImportDialog.exec = lambda self: check(False, "cancelar el selector no abre Importar")
     M.save_settings(import_base=str(base))
     win.open_import()
     check(asked == [str(base)] and M.load_settings()["import_base"] == str(base), "selector en la última base; cancelar no hace nada")
-    win._start_import_chain([base / "NGC1499"], organize=False)
-    check(wait(lambda: win._chain is None), "solo analizar: termina")
+    def chain(paths, organize=True):
+        win._run_import_chain(paths, organize)
+        return wait(lambda: win.review is None and win._worker is None)
+
+    check(chain([base / "NGC1499"], organize=False), "solo analizar: termina y vuelve a la Biblioteca")
     check(len(list((base / "NGC1499" / "Light").glob("*.fits"))) == 3 and (base / "NGC1499" / "fits_organizer_session.json").is_file(),
           "solo analizar: analiza sin mover nada")
     check(win.btn_undo_import.isHidden(), "Deimportar oculto sin modo pruebas")
     check(win.btn_import.objectName() == "primary", "Importar en azul")
 
-    win._start_import_chain([base / "M31", base / "NGC1499"])
-    check(wait(lambda: win._chain is None), "la cadena termina")
+    check(chain([base / "M31", base / "NGC1499"]), "la cadena termina")
     for obj in ("M31", "NGC1499"):
         org = list((base / obj).rglob("*.fits"))
         check(len(org) == 3, f"{obj}: 3 tomas siguen presentes")
@@ -84,8 +84,7 @@ def run() -> None:
 
     # objeto sin FITS → se omite sin romper la cadena
     (base / "Vacio" / "Light").mkdir(parents=True)
-    win._start_import_chain([base / "Vacio", base / "M31"])
-    check(wait(lambda: win._chain is None), "cadena con objeto vacío termina")
+    check(chain([base / "Vacio", base / "M31"]), "cadena con objeto vacío termina")
     check("Vacio" in win.statusBar().currentMessage() and "1 de 2" in win.statusBar().currentMessage(),
           "objeto vacío listado como no organizado: " + win.statusBar().currentMessage())
     win.close()

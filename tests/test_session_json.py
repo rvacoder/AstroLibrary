@@ -67,7 +67,7 @@ def main():
 
     from PySide6.QtWidgets import QApplication, QMessageBox
     from PySide6.QtCore import QEventLoop, QTimer
-    from fits_organizer import main as M, analysis_cache as ac, file_organizer as fo, rejection as rj, equipment as eq, field_check as fc
+    from fits_organizer import library_ops as ops, main as M, analysis_cache as ac, file_organizer as fo, rejection as rj, equipment as eq, field_check as fc
     M.SETTINGS_PATH = settings
     app = QApplication([]); M.apply_dark_theme(app)
     QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.Yes)
@@ -92,6 +92,12 @@ def main():
     def open_root(win, root):
         win._load_root(root); wait(win); wait(win)
 
+    def organize(root, mode):
+        states = ops.load_objects([root])
+        assert not states[0].error, states[0].error
+        rep = ops.move_objects(states, mode, previews=mode == fo.MODE_ORGANIZED)
+        assert not rep.errors, rep.errors
+
     def sess(root):
         return json.loads((root / ac.SESSION_FILENAME).read_text(encoding="utf-8"))
 
@@ -115,9 +121,10 @@ def main():
     man = sorted(win.model.frames, key=lambda f: f.name)[2]
     win.model.set_useful(man.uid, not man.useful, manual=True)
     man_state = man.useful
-    win.process_and_organize(); wait(win)
-    win.toggle_layout(); wait(win)                      # → all/
     win._flush_cache_save()
+    organize(A, fo.MODE_ORGANIZED)                      # ORGANIZE FILES y SEND TO SINGLE FOLDER de la Biblioteca
+    organize(A, fo.MODE_ALL)                            # → all/
+    open_root(win, A)
     d = sess(A)
     assert d["format"] == ac.SESSION_FORMAT and d["schema"] == ac.SCHEMA_VERSION
     assert d["session"]["rejection"]["level"] == 3 and d["session"]["optics"]["central_pct"] == 40
@@ -183,11 +190,12 @@ def main():
     print("4 migración: fits_analysis.json → fits_organizer_session.json, métricas intactas, nivel antiguo (4) y "
           "disposición all · aviso:", msg[msg.find("sesión antigua"):][:90])
 
-    # --- 5 Clear deja la configuración por defecto -------------------------------------------------
-    win.clear_session(); app.processEvents()
+    # --- 5 una ventana nueva sin carpeta arranca con la configuración por defecto ------------------
+    win.close(); app.processEvents()
+    win = M.MainWindow(); win.show(); app.processEvents()
     assert win.rej_config.level == rj.DEFAULT_LEVEL and win.mode == fo.MODE_NONE
     assert fc.get_optics_settings().central_pct == fc.DEFAULT_CENTRAL
-    print("5 Clear: nada de la carpeta queda en memoria (configuración por defecto)")
+    print("5 ventana nueva: nada de la carpeta queda en memoria (configuración por defecto)")
     win.close()
     print("OK")
 
