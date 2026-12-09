@@ -159,7 +159,7 @@ class ImportDialog(QDialog):
         page = QWidget()
         lay = QVBoxLayout(page)
         modes = QHBoxLayout()
-        self.btn_auto = QPushButton(tr("Automático (USB / discos)", "Automatic (USB / drives)"))
+        self.btn_auto = QPushButton(tr("Automático (USB / discos externos)", "Automatic (USB / external drives)"))
         self.btn_manual = QPushButton(tr("Manual (arrastrar o elegir carpeta)", "Manual (drop or choose a folder)"))
         group = QButtonGroup(self)
         for i, b in enumerate((self.btn_auto, self.btn_manual)):
@@ -178,7 +178,8 @@ class ImportDialog(QDialog):
         al = QVBoxLayout(auto)
         al.setContentsMargins(0, 0, 0, 0)
         row = QHBoxLayout()
-        row.addWidget(QLabel(tr("Unidades con tomas FITS (ASIAIR, Stellavita u otras):", "Drives with FITS frames (ASIAIR, Stellavita or others):")))
+        row.addWidget(QLabel(tr("Unidades externas con tomas FITS (ASIAIR, Stellavita u otras):",
+                                "External drives with FITS frames (ASIAIR, Stellavita or others):")))
         row.addStretch(1)
         self.btn_refresh = QPushButton("⟳ " + tr("Actualizar", "Refresh"))
         self.btn_refresh.clicked.connect(self.refresh_sources)
@@ -366,11 +367,12 @@ class ImportDialog(QDialog):
             self.source_list.addItem(it)
         self.source_list.blockSignals(False)
         if not found:
-            it = QListWidgetItem(tr("No se encontró ninguna unidad con tomas FITS. Conéctala y pulsa Actualizar, "
-                                    "o usa el modo Manual.",
-                                    "No drive with FITS frames was found. Plug it in and press Refresh, "
-                                    "or use Manual mode."))
+            it = QListWidgetItem(tr("No hay ninguna unidad externa (USB o tarjeta) con tomas FITS. Conéctala y pulsa Actualizar. "
+                                    "Los discos internos y de red no se recorren: usa el modo Manual.",
+                                    "No external drive (USB or card) with FITS frames. Plug it in and press Refresh. "
+                                    "Internal and network drives are not searched: use Manual mode."))
             it.setFlags(Qt.NoItemFlags)
+            it.setToolTip(it.text())
             self.source_list.addItem(it)
         elif len(found) == 1 and self.btn_auto.isChecked():
             self.source_list.setCurrentRow(0)

@@ -248,13 +248,16 @@ The **Root Folder** is the folder of one target (for example, `M42/`). The app s
 **📥 Import** (Ctrl+I) brings the frames of a night from the ASIAIR / Stellavita USB drive, or from any folder, into your
 working **base folder**. The base folder is shared by both modes and remembered.
 
-- **Automatic**: the app lists every drive (Windows: all letters except the system drive; macOS: `/Volumes`) and
+- **Automatic**: the app lists only **external drives** (USB, SD card, FireWire; on macOS also anything the system
+  reports as not internal, such as Thunderbolt). Internal NVMe/SATA disks, network drives, disk images and drives whose
+  type cannot be determined are never searched (use Manual mode for those). An SSD in a USB enclosure counts as
+  external; on Windows a Thunderbolt NVMe enclosure reports itself as NVMe, so it needs Manual mode. On those drives it
   recognizes by content an **ASIAIR** (`ASIAIR/` with `Autorun/`, `Plan/` or `log/`) or a **Stellavita**
   (`StellaVita/` with `sequence/` or `flatassistant/`). It shows the targets, the kind of frame (Light, Dark, Flat,
   Bias), the number of files, size and nights, and lets you tick what to import. Live, Preview, Video, logs and
   thumbnails are ignored. The object name comes from the folder (ASIAIR) or the sequence (Stellavita), because neither
   writes `OBJECT` in the FITS; `IC342`, `IC_342` and `IC 342` are the same object (also `M74` = `M_74` = `M 74`).
-  **Any other USB drive or disk** (not the system drive) that contains FITS files is listed too: the whole drive is
+  **Any other external drive** that contains FITS files is listed too: the whole drive is
   searched in a background thread (with progress and a Cancel button; system folders such as `System Volume
   Information` or `$RECYCLE.BIN` are skipped). The kind comes from `IMAGETYP` (the name prefix Light/Dark/Flat/Bias is
   the fallback) and the object from the file name (`Light_M31_300s_…` → `M31`, catalogs M, NGC, IC, C, Sh2, LDN), or

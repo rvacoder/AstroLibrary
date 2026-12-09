@@ -248,13 +248,16 @@ archivos `.fits`, `.fit` y `.fts`.
 **📥 Importar** (Ctrl+I) trae las tomas de una noche desde el USB del ASIAIR / Stellavita, o desde cualquier carpeta, a tu
 **carpeta base** de trabajo. La carpeta base es la misma en los dos modos y se recuerda.
 
-- **Automático**: la app lista todas las unidades (Windows: todas las letras salvo la del sistema; macOS: `/Volumes`) y
-  reconoce por contenido un **ASIAIR** (`ASIAIR/` con `Autorun/`, `Plan/` o `log/`) o un **Stellavita** (`StellaVita/`
+- **Automático**: la app lista solo las **unidades externas** (USB, tarjeta SD, FireWire; en macOS también lo que el
+  sistema declare como no interno, p. ej. Thunderbolt). Los discos NVMe/SATA internos, las unidades de red, las imágenes
+  de disco y las unidades cuyo tipo no se pueda determinar nunca se recorren (para esos, modo Manual). Un SSD en carcasa
+  USB cuenta como externo; en Windows una carcasa NVMe Thunderbolt se declara como NVMe y necesita el modo Manual. En
+  esas unidades reconoce por contenido un **ASIAIR** (`ASIAIR/` con `Autorun/`, `Plan/` o `log/`) o un **Stellavita** (`StellaVita/`
   con `sequence/` o `flatassistant/`). Muestra los objetos, el tipo de toma (Light, Dark, Flat, Bias), la cantidad,
   el tamaño y las noches, y permite marcar qué importar. Live, Preview, Video, los logs y las miniaturas se ignoran.
   El objeto sale de la carpeta (ASIAIR) o de la secuencia (Stellavita), porque ninguno escribe `OBJECT` en el FITS;
   `IC342`, `IC_342` e `IC 342` son el mismo objeto (y `M74` = `M_74` = `M 74`).
-  **Cualquier otro USB o disco** (que no sea el del sistema) con archivos FITS también aparece en la lista: se busca en
+  **Cualquier otra unidad externa** con archivos FITS también aparece en la lista: se busca en
   toda la unidad en un hilo aparte (con progreso y botón Cancelar; se saltan carpetas del sistema como `System Volume
   Information` o `$RECYCLE.BIN`). El tipo sale de `IMAGETYP` (el prefijo Light/Dark/Flat/Bias del nombre es el
   respaldo) y el objeto del nombre del archivo (`Light_M31_300s_…` → `M31`; catálogos M, NGC, IC, C, Sh2, LDN) o de una

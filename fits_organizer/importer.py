@@ -35,6 +35,7 @@ from datetime import datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 from typing import Callable, Iterable, Optional, Sequence
 
+from .drive_types import external_drives
 from .fits_processor import FITS_EXTENSIONS
 from .i18n import plural, tr
 
@@ -355,45 +356,8 @@ def object_from_folders(dirs: Sequence[str]) -> Optional[str]:
 # --------------------------------------------------------------------------- #
 
 def detect_drives() -> list[Path]:
-    """Unidades candidatas. Windows: todas las letras montadas salvo la del sistema (no se confía en «extraíble»);
-    macOS: ``/Volumes/*`` salvo el volumen de arranque; Linux: ``/media`` y ``/run/media``."""
-    found: list[Path] = []
-    if sys.platform.startswith("win"):
-        import ctypes
-        kernel = ctypes.windll.kernel32           # type: ignore[attr-defined]
-        old = kernel.SetErrorMode(0x0001)        # SEM_FAILCRITICALERRORS: sin diálogo «inserte un disco»
-        try:
-            mask = kernel.GetLogicalDrives()
-            system = os.environ.get("SystemDrive", "C:").upper().rstrip("\\/")
-            for i in range(26):
-                if not mask & (1 << i):
-                    continue
-                letter = chr(65 + i)
-                root = f"{letter}:\\"
-                if f"{letter}:" == system or kernel.GetDriveTypeW(root) in (0, 1, 5):   # sin tipo / sin raíz / CD
-                    continue
-                if os.path.isdir(root):
-                    found.append(Path(root))
-        finally:
-            kernel.SetErrorMode(old)
-    elif sys.platform == "darwin":
-        vols = Path("/Volumes")
-        if vols.is_dir():
-            for p in sorted(vols.iterdir()):
-                try:
-                    if p.is_dir() and not os.path.samefile(p, "/"):
-                        found.append(p)
-                except OSError:
-                    continue
-    else:
-        for parent in (Path("/media"), Path("/run/media"), Path("/mnt")):
-            if parent.is_dir():
-                for p in sorted(parent.iterdir()):
-                    if p.is_dir():
-                        subs = [s for s in sorted(p.iterdir()) if s.is_dir()] if parent.name == "media" and \
-                            p.parent.name in ("media",) and (p / "ASIAIR").exists() is False else []
-                        found.extend(subs or [p])
-    return found
+    """Unidades candidatas del modo Automático: **solo las externas** (USB, SD…), según ``drive_types``."""
+    return external_drives()
 
 
 def drive_label(path: Path) -> str:
@@ -423,7 +387,7 @@ class SourceInfo:
     @property
     def name(self) -> str:
         if self.kind == SRC_GENERIC:
-            return tr("USB / disco", "USB / disk")
+            return tr("USB / disco externo", "USB / external disk")
         return "ASIAIR" if self.kind == SRC_ASIAIR else "Stellavita"
 
     @property
