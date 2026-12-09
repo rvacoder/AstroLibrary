@@ -29,11 +29,11 @@ the folders created by ASIAIR, NINA, StellaVita and similar tools.
 
 The app measures every frame (FWHM, eccentricity, SNR, background, stars…), suggests which frames to reject based on
 your equipment and on the statistics of the session itself, lets you review them in a **Blink**-style viewer and, when
-you decide, moves them to `organized/<FILTER>/` or to `rejected/`. **It never deletes or overwrites anything**:
+you decide, moves them to `light/<FILTER>/` or to `rejected/`. **It never deletes or overwrites anything**:
 rejected frames can go to the system Trash, where they can be recovered.
 
 > The interface is available in **English and Spanish** (selector at the top right of the main screen). The move buttons
-> (ORGANIZE FILES, SEND TO SINGLE FOLDER, REORGANIZE) are the same in both languages.
+> (ORGANIZE FILES, PREPARE FOR APP, RESTORE FROM ALL) are the same in both languages.
 > *Este README también está en [español](README.es.md).*
 
 ## Contents
@@ -56,7 +56,7 @@ rejected frames can go to the system Trash, where they can be recovered.
 ## Language
 
 The app is available in **English** and **Spanish**. Pick the language in the drop-down at the top right of the Library
-(*English* / *Español*). It switches immediately, without restarting, with the same base folder. On first launch the app follows the
+(*English* / *Español*). It switches immediately, without restarting, with the same library. On first launch the app follows the
 system language (Spanish if the system is in Spanish, English otherwise) and then remembers your choice in
 `fits_organizer_settings.json`.
 
@@ -94,8 +94,8 @@ filter table (`data/filters.json`) are only in Spanish.
 
 ## Features
 
-- **Library** as the main screen: your targets with their frames, integration, nights and calibration, and from it
-  you import and organize (one or several targets at once).
+- **Library** as the main screen: your library sorted by camera, year, session and target, with frames, integration,
+  nights and calibration; from it you import and organize.
 - **Blink viewer** with Play/Pause, speed from 0.1 to 2 s, zoom and PixInsight-style automatic stretch (STF).
   *Superpixel* debayer for OSC.
 - **Parallel batch analysis** with [`sep`](https://github.com/kbarbary/sep): FWHM, eccentricity, roundness deviation,
@@ -106,9 +106,10 @@ filter table (`data/filters.json`) are only in Spanish.
   of the image so that good frames are not rejected because of the corners.
 - **Manual marks ✋**: accept or reject any frame by hand; the mark is kept when you reanalyze, change the level or
   organize.
-- **Import** the night's frames from the ASIAIR / Stellavita USB drive (automatic) or any folder (manual) into a base
-  folder: one folder per target, a shared calibration library, safe copy or move and a summary before doing anything.
-- **Organization by filter**: `organized/<FILTER>/`, `all/` and `rejected/`, with unified filter names
+- **Import** the night's frames from the ASIAIR / Stellavita USB drive (automatic) or any folder (manual) into your
+  library: each frame goes to its camera, session, target and filter; darks and bias to the monthly master calibration;
+  safe copy or move and a summary before doing anything.
+- **Organization by filter**: analyzing moves the frames to `light/<FILTER>/` or `rejected/`, with unified filter names
   (Blue/B → **B**, Hydrogen-alpha/Ha → **Ha**, Sulphur II/S → **SII**…).
 - **Ignores** stacked images, calibration masters, processed intermediates and non-FITS files, so they are never moved
   by mistake. ASIAIR JPG previews are set aside in `previews/`.
@@ -242,71 +243,74 @@ before building to get a console with the errors. The GitHub Actions workflow
 
 ## User guide
 
-The app opens in the **Library**, the main screen. It works with a **base folder** in which each subfolder is a target
-(`<base>/M42/`, `<base>/IC342/`…). Inside each target it searches recursively for `.fits`, `.fit` and `.fts` files.
-The folder of each target is its **Root Folder**.
+The app opens in the **Library**, the main screen. It works with a **library**: a folder that the app lays out like this:
 
-- From the **Library** you import and organize (move files).
-- **🔍 Review frames** opens the review window of **one** target: Blink viewer and analysis.
+```
+MyLibrary/
+├── library.db                              ← catalog (SQLite); rebuilt by rescanning
+└── ASI2600MC/                              ← one folder per camera
+    ├── 00_CALIBRACION_MAESTRA/
+    │   └── 2026-12/
+    │       ├── Bias/
+    │       └── Darks/
+    └── 2026/
+        └── Session_2026-12-02_Scope_0.8x/   ← first night, telescope and reducer
+            ├── Flats/
+            ├── DarkFlats/                  ← optional
+            └── NGC5139/
+                ├── fits_organizer_session.json   ← what the app knows about this target
+                ├── light/<FILTER>/               ← accepted frames by filter
+                ├── all/                          ← only while prepared for APP
+                ├── rejected/
+                ├── stacked/                      ← your masters (.fits / .xisf)
+                └── processed/                    ← your TIFF / JPG / PNG
+```
+
+- The **camera** comes from `INSTRUME` (plus `BAYERPAT` to tell color from mono).
+- A **session** is an unchanged optical train (same camera, telescope and reducer). Nights up to 7 days apart with the
+  same train stay in the same session; the name uses the first night. The camera rotation angle is not taken into account.
+- The **night** is the date of (local time − 12 h).
+- `library.db` is only an index: delete it and it is rebuilt when the library is read. The status of each frame lives in
+  the `fits_organizer_session.json` of its target.
+- Folders organized with earlier versions (`<target>/organized/`, `_Calibracion/`) are still shown; they are not
+  migrated automatically.
 
 ### The Library
 
 ![Library](screenshots/en/library.png)
 
-- **📂 Open Folder** chooses the base folder. The app remembers it and starts there next time. If the chosen folder is a
-  single target (it has its session JSON or its `Light/`, `organized/`… folders), the list shows just that target.
-- Each target shows its frames, total integration (sum of `EXPTIME`) per filter, accepted / rejected / not analyzed
-  frames (from its `fits_organizer_session.json`, if any) and nights (local time − 12 h). Below, the calibration batches
-  in `_Calibracion/` (Dark, DarkFlat, Flat, Bias).
-- Select one or several targets (`Ctrl`/`⌘` or `Shift` + click). **Review frames** (or a double-click) needs exactly one;
-  closing that window brings you back to the Library with updated figures. `F5` reads the base folder again.
-- The list itself never writes, moves or creates anything: files are only moved by the buttons, after you confirm.
+- **📂 Select library** chooses the root folder of the library. The app remembers it and opens it on the next start.
+- The tree shows camera → year → session (with its flats) → target → filter. Each target shows its frames, total
+  integration (sum of `EXPTIME`), accepted / rejected / not analyzed and nights. Below, the master calibration by camera
+  and month.
+- **🔍 Review frames** (or a double-click) opens **one** target: Blink viewer and analysis. Closing it brings you back to
+  the Library. `F5` reads the library again.
+- To organize you can select one or several targets (`Ctrl`/`⌘` or `Shift` + click).
+- Reading the library moves no frames (it only updates `library.db`).
 
-### 0. Import new frames (optional)
-**📥 Import** (Ctrl+I), in the Library, brings the frames of a night from the ASIAIR / Stellavita USB drive, or from any folder, into your
-working **base folder**. Pressing the button first asks for the base folder: the folder picker opens on the Library's one,
-and cancelling it imports nothing.
+### 0. Import new frames
+**📥 Import** (Ctrl+I) brings frames from the ASIAIR / Stellavita USB drive, or from any folder, into the selected
+library.
 
 - **Automatic**: the app lists only **external drives** (USB, SD card, FireWire; on macOS also anything the system
-  reports as not internal, such as Thunderbolt). Internal NVMe/SATA disks, network drives, disk images and drives whose
-  type cannot be determined are never searched (use Manual mode for those). An SSD in a USB enclosure counts as
-  external; on Windows a Thunderbolt NVMe enclosure reports itself as NVMe, so it needs Manual mode. On those drives it
-  recognizes by content an **ASIAIR** (`ASIAIR/` with `Autorun/`, `Plan/` or `log/`) or a **Stellavita**
-  (`StellaVita/` with `sequence/` or `flatassistant/`). It shows the targets, the kind of frame (Light, Dark, Flat,
-  DarkFlat, Bias), the number of files, size and nights, and lets you tick what to import. Live, Preview, Video, logs and
-  thumbnails are ignored. The object name comes from the folder (ASIAIR) or the sequence (Stellavita), because neither
-  writes `OBJECT` in the FITS; `IC342`, `IC_342` and `IC 342` are the same object (also `M74` = `M_74` = `M 74`).
-  **Any other external drive** that contains FITS files is listed too: the whole drive is
-  searched in a background thread (with progress and a Cancel button; system folders such as `System Volume
-  Information` or `$RECYCLE.BIN` are skipped). The kind comes from `IMAGETYP` (the name prefix Light/Dark/Flat/DarkFlat/Bias is
-  the fallback) and the object from the file name (`Light_M31_300s_…` → `M31`, catalogs M, NGC, IC, C, Sh2, LDN), or
-  from a catalog-named folder. Lights whose object cannot be deduced are grouped as **No object**: double-click the
-  row and type the name before importing.
-- **Manual**: drop folders or FITS files on the big area, or click it to choose a folder (usually the USB drive).
-  Only `.fit`/`.fits`/`.fts` are used; the kind comes from `IMAGETYP`, the object from the folder or file name.
-- **Where it goes**: `<base>/<Object>/Light/` for lights (each object folder is a Root Folder you can open), and a shared
-  calibration library: `<base>/_Calibracion/Dark|DarkFlat|Bias/<date>_<exposure,gain,temp>/` and
-  `<base>/_Calibracion/Flat/<date>_<filter>/`. Calibration is not copied into each object and is never paired
-  automatically (dark flats, written as `Dark Flat`, `DarkFlat` or `FlatDark`, are their own
-  type and are never mixed with darks); the summary only warns when the imported lights have a filter without flats (suggesting the most
-  recent flat batch in the library) or when flats have a different size than the lights.
-- **Night**: `DATE-OBS` (UTC) converted to your computer's time zone; night = date of (local time − 12 h).
-- **COPY FILES / MOVE FILES** and an **ORGANIZE** checkbox, all three covered by *Remember my choice* (stored in the app
-  settings, you can change it any time).
-- **When the import ends** the app lists the imported objects, all ticked, and asks which ones to analyze. The ticked
-  ones are opened one by one and only their new frames are analyzed (the previous analysis is kept); when it ends you are
-  back in the Library. With ORGANIZE ticked, each one is also organized with ORGANIZE FILES using its rejection level (accepted →
-  `organized/`, rejected → `rejected/`). If a filter or the corrector/reducer question needs confirming, it is asked
-  once per object. *Do not analyze* just closes the dialog.
-    MOVE empties the USB drive: each file is copied to a `.part`, verified (size and readable header), renamed, and only
-  then deleted from the drive. Nothing is ever overwritten: same name and size is skipped (a file already in the
-  object, even if you organized it, counts), same name with another size gets a `_1` suffix. If anything fails, that
-  file stays on the drive. Only empty folders inside the imported image folders are removed; logs and other folders
-  are never touched.
-- A **summary** (targets, nights, files, size, free space, what is skipped, copy or move) is always shown before doing
-  anything, and the import is blocked if there is not enough free space. The progress shows speed and can be
-  cancelled at any time without leaving partial files. Each import writes a record of what it did in
-  `<base>/_Importaciones/`.
+  reports as not internal). Internal disks, network drives and disk images are never searched. It recognizes by content
+  an **ASIAIR** or a **Stellavita**; any other external drive with FITS files is listed too. The kind comes from
+  `IMAGETYP` (or the name) and the target from the folder, the sequence or the file name; `IC342`, `IC_342` and `IC 342`
+  are the same. Lights with no object are imported if you type the name (double-click the row).
+- **Manual**: drop folders or FITS files on the big area, or click it to choose a folder.
+- **Telescope and reducer**: the app proposes them from `FOCALLEN` among the ones you have saved, and you confirm them in
+  the summary. If none matches, several could, or `FOCALLEN` is missing, you have to pick one or create a new one (name
+  and focal length, or name and factor). The choice is remembered. In the summary you can also change which session some
+  nights go to.
+- **Where it goes**: lights to `<session>/<Target>/light/<FILTER>/`; flats and dark flats to the session (if none is
+  close, to the most recent earlier one of the same train, with a warning); darks and bias to
+  `00_CALIBRACION_MAESTRA/<YYYY-MM>/`.
+- **COPY FILES / MOVE FILES**, with *Remember my choice*. MOVE copies, verifies and only then deletes from the source.
+  Nothing is ever overwritten: a frame already in the library is skipped; if the name matches but the content differs, it
+  gets a `_1` suffix.
+- A **summary** is always shown before doing anything, and the import is blocked if there is not enough space. It can be
+  cancelled without leaving partial files. Each import is recorded in `<library>/_Importaciones/`.
+- Importing does not analyze or ask what to analyze: do it afterwards, one target at a time, with **Review frames**.
 
 ![Import: choose what to import](screenshots/en/import_select.png)
 ![Import: summary](screenshots/en/import_summary.png)
@@ -349,39 +353,25 @@ buttons filter the list by status.
 
 Right-clicking the list also offers "Show in Explorer/Finder", "Copy name" and "Copy full path".
 
-### 4. Organize (in the Library)
+### 4. Organize
 
-Organizing is **not the same as analyzing**: you can sort files without having analyzed them. The buttons act on the
-selected targets, each with its own rejection level and settings. Before anything moves, a **summary per target** is
-shown and you have to confirm it.
+**Analyzing a target places its frames automatically**: accepted ones in `light/<FILTER>/`, rejected ones in
+`rejected/`. If you change marks or the level, they are placed again when you close the review window.
 
-| Button | Without analysis | With analysis or ✋ marks |
-|---|---|---|
-| **ORGANIZE FILES** | Every frame → `organized/<FILTER>/` | Accepted → `organized/<FILTER>/`, Rejected → `rejected/` |
-| **SEND TO SINGLE FOLDER** | Accepted → `all/` (after organizing) | Same, and Rejected → `rejected/` |
-| **REORGANIZE** | Back from `all/` to `organized/<FILTER>/` | Same |
-| **🗑 Send Rejected to Trash** | There are no rejected frames | Only the Rejected ones, to the system Trash (recoverable) |
+From the Library, on the selected targets and with a summary first:
 
-- ORGANIZE FILES also moves the JPG/PNG previews of the frames to `previews/`.
-- An unreadable FITS counts as rejected and goes to `rejected/`.
-- Loose darks, flats or bias inside a target folder are not its frames: they are not moved.
-- A folder that contains other targets, or with a damaged session JSON, is left untouched.
-- Every move button places **all** frames according to their current status, so you can change marks after organizing
-  and press it again. If a name already exists at the destination, `_1`, `_2`… is appended.
+| Button | What it does |
+|---|---|
+| **ORGANIZE FILES** | Sorts without analysis: `light/<FILTER>/` (and `rejected/` if there is analysis or ✋ marks) |
+| **PREPARE FOR APP** | Moves the accepted frames from `light/<FILTER>/` to `all/`, all together, for *Astro Pixel Processor* |
+| **RESTORE FROM ALL** | Puts every frame in `all/` back in its filter |
+| **🗑 Send Rejected to Trash** | Only the rejected ones, to the system Trash (recoverable) |
 
-Typical result:
-
-```
-M42/
-├── fits_organizer_session.json     ← what the app knows about this target
-├── organized/
-│   ├── Ha/
-│   ├── OIII/
-│   └── SII/
-├── all/                            ← empty unless you use SEND TO SINGLE FOLDER
-├── rejected/
-└── previews/                       ← ASIAIR JPG previews, if any
-```
+- `all/` is temporary: when you review a target its frames go back to their filters, and on startup the app offers to
+  restore them. The move is recorded inside the target, so an interrupted one can be undone.
+- The JPG/PNG previews of the frames go to `previews/`. An unreadable FITS counts as rejected.
+- Loose darks, flats or bias inside a target are not moved. Nothing is overwritten: if the name exists, `_1`, `_2`… is
+  appended.
 
 ### Accept or reject by hand (✋)
 `Space`/`X`, the checkbox, the right-click menu or *Edit → Accept / Reject manually* set the status of a frame with the
@@ -425,7 +415,7 @@ Everything the app knows about a target is in **`fits_organizer_session.json`, i
 else. The target folder carries its own analysis with it, and the app is portable.
 
 - **If you delete the JSON, the app knows nothing about that folder**: when you reopen it, every frame shows up
-  unanalyzed, without marks and with the default settings, **even if `organized/`, `all/` or `rejected/` exist**. The
+  unanalyzed, without marks and with the default settings, **even if `light/`, `all/` or `rejected/` exist**. The
   app does not infer a frame's status from the subfolder it is in.
 - If the JSON and the subfolder disagree (for example, you moved an Accepted frame to `rejected/` by hand), **the JSON
   wins**: the status bar warns you and ORGANIZE FILES puts the frame back where it belongs.
@@ -468,7 +458,7 @@ Format (summarized):
   },
   "frames": [                        // one entry per frame
     {
-      "rel_path": "organized/Ha/Light_M42_Ha_0001.fits",
+      "rel_path": "light/Ha/Light_M42_Ha_0001.fits",
       "name": "Light_M42_Ha_0001.fits", "size": 50112000, "mtime": 1733700000.0, "qhash": "…",
       "algo_version": 3, "analyzed_at": "…", "e_per_adu": 0.25,
       "metrics": { "fwhm": 3.1, "eccentricity": 0.42, "background": 812.0, "bg_rate": 2.7,
@@ -487,7 +477,7 @@ Format (summarized):
 **Migration**: versions before 2026-12-08 used `fits_analysis.json`. When you open a folder with that file, it is
 renamed to `fits_organizer_session.json` and its metrics and statuses are recovered; nothing is deleted.
 
-In its own folder the app only stores `fits_organizer_settings.json`, with the base folder, the last folder reviewed and
+In its own folder the app only stores `fits_organizer_settings.json`, with the library folder, the last folder reviewed and
 the interface language. Nothing about targets.
 
 ## Files the app ignores
@@ -523,7 +513,8 @@ code comments are in Spanish.
 
 | File | Contents |
 |---|---|
-| `library.py` / `library_window.py` | Library (main screen): scan of the base folder, tree and buttons |
+| `library.py` / `library_window.py` | Library (main screen): scan of the library, tree and buttons |
+| `structure.py` · `catalog.py` · `sessions.py` | Library paths, `library.db` (equipment and sessions) and grouping of nights into sessions |
 | `library_ops.py` | Organize and Trash on the selected targets (no Qt) |
 | `main.py` | Review window, dark theme, frame table, per-filter summary, Blink viewer |
 | `i18n.py` | Interface language: `tr(es, en)`, plurals, system language |
@@ -536,7 +527,7 @@ code comments are in Spanish.
 | `filter_names.py` · `filter_match.py` · `filter_dialog.py` | Unified name of each filter, recognition and dialogs |
 | `importer.py` · `import_dialog.py` | Import from ASIAIR / Stellavita USB drives or folders (core without Qt, and dialog) |
 | `import_log.py` | Record of each import and how to undo it |
-| `file_organizer.py` | `organized/`, `all/`, `rejected/`, `previews/`, moves and Trash |
+| `file_organizer.py` | `light/`, `all/` (with journal), `rejected/`, `previews/`, moves and Trash |
 | `analysis_cache.py` | Per-folder session JSON (save, restore, migrate) |
 | `stack_detect.py` · `ignored_dialog.py` | Detection of stacks, masters and non-FITS files, and its dialog |
 | `workers.py` | Threads, multiprocess analysis and Blink preloading |
@@ -549,6 +540,7 @@ code comments are in Spanish.
 ## Tests
 
 ```bash
+python -m pytest tests/test_libreria.py   # library, sessions, library.db, all/ and undo import (needs pytest)
 python tests/test_rejection_json.py .     # rejection engine with real metrics, no Qt or FITS
 python tests/test_i18n.py .               # no untranslated Spanish text; reasons in both languages
 python tests/test_import.py .             # import core with synthetic ASIAIR / Stellavita folders, no Qt

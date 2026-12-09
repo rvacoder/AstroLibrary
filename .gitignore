@@ -11,6 +11,8 @@ fits_organizer_settings.json
 
 # Datos del usuario: nunca subir sesiones, FITS ni filtros propios
 fits_organizer_session.json
+fits_organizer_all.json
+library.db
 fits_organizer_session.*.json
 fits_analysis.json
 fits_analysis.json.migrated

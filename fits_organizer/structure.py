@@ -1,0 +1,81 @@
+"""
+structure.py
+============
+
+Nombres y rutas de la **librería**. Sin Qt ni disco (salvo comprobar si una carpeta es de cámara).
+
+    <librería>/
+        library.db                                     catálogo (ver ``catalog.py``)
+        <CÁMARA>/
+            00_CALIBRACION_MAESTRA/<AAAA-MM>/{Bias,Darks}/
+            <AAAA>/Session_<AAAA-MM-DD>_<TUBO>[_<REDUCTOR>]/
+                Flats/  DarkFlats/
+                <OBJETO>/{light/<FILTRO>,all,rejected,stacked,processed}/
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from pathlib import Path
+from typing import Optional
+
+MASTER_DIR = "00_CALIBRACION_MAESTRA"
+BIAS_DIR, DARKS_DIR = "Bias", "Darks"
+FLATS_DIR, DARKFLATS_DIR = "Flats", "DarkFlats"
+SESSION_CALIB_DIRS = (FLATS_DIR, DARKFLATS_DIR)
+SESSION_PREFIX = "Session_"
+STACKED_DIR, PROCESSED_DIR = "stacked", "processed"
+OBJECT_SUBDIRS = ("light", "all", "rejected", STACKED_DIR, PROCESSED_DIR)
+
+_SESSION_RE = re.compile(r"^Session_(\d{4}-\d{2}-\d{2})_([^_]+)(?:_([^_]+))?$")
+_YEAR_RE = re.compile(r"^\d{4}$")
+_VENDOR_WORDS = {"zwo", "touptek", "pro", "camera", "ccd", "cmos"}
+
+
+def slug(text: str) -> str:
+    """Nombre corto para carpetas: sin acentos, espacios ni ``_`` (que separa los campos de ``Session_``)."""
+    plain = unicodedata.normalize("NFKD", str(text or "")).encode("ascii", "ignore").decode()
+    return re.sub(r"[^A-Za-z0-9.\-]+", "", plain).strip(".-")[:40]
+
+
+def camera_slug(instrume: str, bayer: str = "") -> str:
+    """``ZWO ASI2600MM Pro`` → ``ASI2600MM``. Si el nombre acaba en el número del modelo, la matriz de Bayer
+    decide entre color (``C``) y mono (``M``): la resolución no los distingue."""
+    words = [w for w in re.split(r"[\s_]+", str(instrume or "").strip()) if w.lower() not in _VENDOR_WORDS]
+    name = slug("".join(words))
+    if not name:
+        return "Camera-OSC" if bayer else "Camera-Mono"
+    if name[-1].isdigit():
+        name += "C" if bayer else "M"
+    return name
+
+
+def session_name(date: str, telescope: str, reducer: Optional[str] = None) -> str:
+    return SESSION_PREFIX + date + "_" + telescope + ("_" + reducer if reducer else "")
+
+
+def parse_session_name(name: str) -> Optional[tuple[str, str, Optional[str]]]:
+    """``(fecha de inicio, tubo, reductor | None)`` o ``None``."""
+    m = _SESSION_RE.match(name)
+    return (m.group(1), m.group(2), m.group(3)) if m else None
+
+
+def is_year(name: str) -> bool:
+    return bool(_YEAR_RE.match(name))
+
+
+def is_camera_dir(path: Path) -> bool:
+    """¿Es una carpeta de cámara de la librería? (calibración maestra o algún ``<año>/Session_…``)"""
+    path = Path(path)
+    try:
+        for child in path.iterdir():
+            if not child.is_dir():
+                continue
+            if child.name == MASTER_DIR:
+                return True
+            if is_year(child.name) and any(s.is_dir() and parse_session_name(s.name) for s in child.iterdir()):
+                return True
+    except OSError:
+        return False
+    return False

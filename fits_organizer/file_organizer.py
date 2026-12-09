@@ -2,12 +2,15 @@
 file_organizer.py
 =================
 
-Gestión de la estructura de carpetas dentro de la Carpeta Raíz:
+Gestión de la estructura de carpetas dentro de la Carpeta Raíz (la carpeta de un objeto):
 
-    <raíz>/
-        organized/<FILTRO>/   tomas aceptadas agrupadas por filtro
-        all/                  tomas aceptadas en una sola carpeta
+    <objeto>/
+        light/<FILTRO>/       tomas aceptadas agrupadas por filtro
+        all/                  temporal: aceptadas juntas para APP, con registro para devolverlas (``restore_all``)
         rejected/             tomas rechazadas
+        stacked/ processed/   resultados del usuario: no se leen ni se tocan
+
+``organized/<FILTRO>/`` es la disposición anterior: se lee igual y ORGANIZE la pasa a ``light/``.
 
 Todas las operaciones son reversibles (solo se mueven archivos, nunca se
 borran, salvo el envío explícito a la Papelera con send2trash).
@@ -18,6 +21,7 @@ progreso ``progress(done, total, mensaje)`` y una función ``cancelled()``.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -32,10 +36,13 @@ from . import stack_detect as sd
 from .i18n import plural, tr
 from .fits_processor import REASON_UNREADABLE, FrameInfo, is_fits_file, read_frame_info
 
-ORGANIZED_DIR = "organized"
+LIGHT_DIR = "light"
+ORGANIZED_DIR = "organized"           # disposición anterior
 ALL_DIR = "all"
 REJECTED_DIR = "rejected"
-MANAGED_DIRS = (ORGANIZED_DIR, ALL_DIR, REJECTED_DIR)
+MANAGED_DIRS = (LIGHT_DIR, ORGANIZED_DIR, ALL_DIR, REJECTED_DIR)
+RESULT_DIRS = ("stacked", "processed")        # masters y exportaciones del usuario: fuera del recorrido
+ALL_JOURNAL = "fits_organizer_all.json"       # de dónde salió cada toma que está en all/
 # Vistas previas JPG/PNG de las tomas (ASIAIR las guarda junto al FITS). Solo ORGANIZE FILES las mueve aquí
 # (plana, mismo nombre; colisión → _1, _2…). No se crea si no hay previews.
 PREVIEWS_DIR = "previews"
@@ -98,7 +105,7 @@ def location_of(path: Path, root: Path) -> str:
     except ValueError:
         return LOC_RAW
     first = rel.parts[0].lower() if len(rel.parts) > 1 else ""
-    if first == ORGANIZED_DIR:
+    if first == ORGANIZED_DIR or (first == LIGHT_DIR and len(rel.parts) > 2):
         return LOC_ORGANIZED
     if first == ALL_DIR:
         return LOC_ALL
@@ -109,12 +116,35 @@ def location_of(path: Path, root: Path) -> str:
     return LOC_RAW
 
 
+def _walk_dirs(root: Path, dirpath: str, dirnames: list) -> list:
+    """Subcarpetas a recorrer: sin ocultas y, en el primer nivel, sin ``stacked/`` ni ``processed/``."""
+    top = Path(dirpath) == root
+    return sorted(d for d in dirnames if not d.startswith(".") and not (top and d.lower() in RESULT_DIRS))
+
+
+def _skip_all_duplicates(paths: list, root: Path) -> list:
+    """Una toma en ``all/`` que también está fuera (mismo nombre y tamaño) se cuenta una sola vez."""
+    in_all = [p for p in paths if location_of(p, root) == LOC_ALL]
+    if not in_all:
+        return paths
+
+    def key(p: Path):
+        try:
+            return p.name.lower(), p.stat().st_size
+        except OSError:
+            return p.name.lower(), None
+
+    skip = set(in_all)
+    outside = {key(p) for p in paths if p not in skip}
+    return [p for p in paths if p not in skip or key(p) not in outside]
+
+
 def find_fits_files(root: Path) -> list[Path]:
     """Busca recursivamente .fits/.fit/.fts (sin seguir enlaces, ignora ocultos)."""
     root = Path(root)
     found: list[Path] = []
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
+        dirnames[:] = _walk_dirs(root, dirpath, dirnames)
         for name in sorted(filenames):
             p = Path(dirpath) / name
             if is_fits_file(p):
@@ -138,7 +168,7 @@ def find_non_fits_files(root: Path) -> list[Path]:
     root = Path(root)
     found: list[Path] = []
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
+        dirnames[:] = _walk_dirs(root, dirpath, dirnames)
         for name in sorted(filenames):
             if name.startswith(".") or sd.APP_FILES.match(name):
                 continue
@@ -179,7 +209,7 @@ def load_project(root: Path, progress: ProgressCb = _noop_progress,
     (decisiones del usuario, guardadas en el caché).
     """
     root = Path(root)
-    paths = find_fits_files(root)
+    paths = _skip_all_duplicates(find_fits_files(root), root)
     infos: list[FrameInfo] = []
     total = len(paths)
     for i, p in enumerate(paths):
@@ -305,19 +335,25 @@ def _move(src: Path, dest_dir: Path) -> Path:
 
 
 def ensure_structure(root: Path) -> None:
-    for d in MANAGED_DIRS:
+    for d in (LIGHT_DIR, REJECTED_DIR):
         (Path(root) / d).mkdir(parents=True, exist_ok=True)
 
 
 def _remove_empty_filter_dirs(root: Path) -> None:
-    org = Path(root) / ORGANIZED_DIR
-    if not org.is_dir():
-        return
-    for sub in org.iterdir():
-        if sub.is_dir():
+    for name in (LIGHT_DIR, ORGANIZED_DIR):
+        top = Path(root) / name
+        if not top.is_dir():
+            continue
+        for sub in top.iterdir():
+            if sub.is_dir():
+                try:
+                    if not any(sub.iterdir()):
+                        sub.rmdir()
+                except OSError:
+                    pass
+        if name == ORGANIZED_DIR:
             try:
-                if not any(sub.iterdir()):
-                    sub.rmdir()
+                top.rmdir()                  # disposición anterior: fuera si quedó vacía
             except OSError:
                 pass
 
@@ -328,11 +364,11 @@ def target_dir_for(frame: FrameInfo, root: Path, mode: str) -> Path:
         return root / REJECTED_DIR
     if mode == MODE_ALL:
         return root / ALL_DIR
-    return root / ORGANIZED_DIR / frame.filter_name
+    return root / LIGHT_DIR / frame.filter_name
 
 
 def stale_filter_dirs(root: Path, frames: Iterable[FrameInfo]) -> dict[str, str]:
-    """Carpetas ``organized/<nombre>/`` con aceptadas cuyo filtro canónico es otro.
+    """Carpetas ``light/<nombre>/`` (u ``organized/<nombre>/``) con aceptadas cuyo filtro canónico es otro.
 
     Devuelve ``{carpeta actual: nombre canónico}`` (p. ej. ``{"Blue": "B", "HA": "Ha"}``) para
     avisar de que ORGANIZE FILES / REORGANIZE las unificará. No toca el disco.
@@ -361,13 +397,13 @@ def _only_tracked(folder: Path, frames: list[FrameInfo]) -> bool:
 
 
 def _fix_filter_dir_case(root: Path, frames: list[FrameInfo]) -> None:
-    """``organized/HA`` → ``organized/Ha`` cuando solo cambia mayúsculas/minúsculas.
+    """``light/HA`` → ``light/Ha`` cuando solo cambia mayúsculas/minúsculas.
 
-    En Windows/macOS (sin distinguir mayúsculas) mover a ``organized/Ha`` dejaría las tomas en
+    En Windows/macOS (sin distinguir mayúsculas) mover a ``light/Ha`` dejaría las tomas en
     ``HA``: se renombra la carpeta (vía nombre temporal) y se actualiza ``frame.path``.
     Si falla, se deja como está (las tomas siguen siendo accesibles).
     """
-    org = Path(root) / ORGANIZED_DIR
+    org = Path(root) / LIGHT_DIR
     if not org.is_dir():
         return
     wanted = {f.filter_name for f in frames if f.useful}
@@ -407,19 +443,23 @@ def apply_layout(frames: list[FrameInfo], root: Path, mode: str,
                  cancelled: CancelCb = _never) -> OperationResult:
     """Coloca cada toma donde le corresponde y actualiza ``frame.path``.
 
-    * Aceptadas   -> ``organized/<FILTRO>/`` (mode=organized) o ``all/`` (mode=all)
+    * Aceptadas   -> ``light/<FILTRO>/`` (mode=organized) o ``all/`` (mode=all, anotando antes en ``ALL_JOURNAL``)
     * No aceptadas -> ``rejected/``
 
-    Se usa para los tres botones:
-        ORGANIZE FILES             -> apply_layout(mode=organized)
-        SEND TO SINGLE FOLDER      -> apply_layout(mode=all)
-        REORGANIZE                 -> apply_layout(mode=organized)
+    Se usa para organizar, PREPARE FOR APP (mode=all) y al terminar un análisis.
     """
     root = Path(root)
     ensure_structure(root)
     if mode == MODE_ORGANIZED:
-        _fix_filter_dir_case(root, frames)       # organized/HA → organized/Ha (nombre canónico)
+        _fix_filter_dir_case(root, frames)       # light/HA → light/Ha (nombre canónico)
     res = OperationResult()
+    targets: dict = {}
+    if mode == MODE_ALL:
+        try:
+            targets = _journal_moves(frames, root)
+        except OSError as exc:                   # sin registro no se mueve nada a all/
+            res.errors.append(f"{ALL_JOURNAL}: {exc}")
+            return res
     total = len(frames)
     for i, f in enumerate(frames):
         if cancelled():
@@ -432,9 +472,16 @@ def apply_layout(frames: list[FrameInfo], root: Path, mode: str,
         if not is_fits_file(f.path):
             res.skipped += 1            # nunca se mueve un archivo que no es FITS
             continue
-        dest_dir = target_dir_for(f, root, mode)
         try:
-            new_path = _move(f.path, dest_dir)
+            target = targets.get(f.uid)
+            if target is not None:
+                if target.exists():
+                    raise FileExistsError(str(target))
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(f.path), str(target))
+                new_path = target
+            else:
+                new_path = _move(f.path, target_dir_for(f, root, mode))
             if new_path == f.path:
                 res.skipped += 1
             else:
@@ -443,7 +490,139 @@ def apply_layout(frames: list[FrameInfo], root: Path, mode: str,
         except Exception as exc:  # noqa: BLE001
             res.errors.append(f"{f.name}: {exc}")
     _remove_empty_filter_dirs(root)
+    _trim_journal(root)
     progress(total, total, tr("Movimiento completado", "Move complete"))
+    return res
+
+
+# --------------------------------------------------------------------------- #
+# all/ temporal y reversible (para APP)
+# --------------------------------------------------------------------------- #
+
+def read_all_journal(root: Path) -> list:
+    """Entradas ``{name, size, from, to}`` (rutas relativas al objeto) de las tomas llevadas a ``all/``."""
+    try:
+        data = json.loads((Path(root) / ALL_JOURNAL).read_text(encoding="utf-8"))
+        entries = data["entries"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    return [e for e in entries if isinstance(e, dict) and all(
+        isinstance(e.get(k), str) and ".." not in Path(e[k]).parts and not Path(e[k]).is_absolute()
+        for k in ("name", "from", "to"))]
+
+
+def _write_all_journal(root: Path, entries: list) -> None:
+    path = Path(root) / ALL_JOURNAL
+    if not entries:
+        path.unlink(missing_ok=True)
+        return
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump({"format": "fits-organizer-all", "version": 1, "entries": entries}, fh, ensure_ascii=False, indent=1)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, path)
+
+
+def _journal_moves(frames: list, root: Path) -> dict:
+    """Decide el nombre de cada aceptada dentro de ``all/`` y lo anota **antes** de mover. ``{uid: destino}``."""
+    folder = root / ALL_DIR
+    entries = read_all_journal(root)
+    taken = {p.name.lower() for p in folder.iterdir()} if folder.is_dir() else set()
+    targets: dict = {}
+    for f in frames:
+        if not f.useful or location_of(f.path, root) == LOC_ALL or not f.path.is_file() or not is_fits_file(f.path):
+            continue
+        stem, suffix, name, k = f.path.stem, f.path.suffix, f.path.name, 0
+        while name.lower() in taken:
+            k += 1
+            name = f"{stem}_{k}{suffix}"
+        taken.add(name.lower())
+        targets[f.uid] = folder / name
+        entries = [e for e in entries if e["to"] != f"{ALL_DIR}/{name}"]
+        entries.append({"name": f.path.name, "size": f.path.stat().st_size,
+                        "from": f"{LIGHT_DIR}/{f.filter_name}/{f.path.name}", "to": f"{ALL_DIR}/{name}"})
+    if targets:
+        _write_all_journal(root, entries)
+    return targets
+
+
+def _trim_journal(root: Path) -> None:
+    """Quita del registro lo que ya no está en ``all/``."""
+    entries = read_all_journal(root)
+    if entries:
+        left = [e for e in entries if (Path(root) / e["to"]).is_file()]
+        if len(left) != len(entries):
+            _write_all_journal(root, left)
+
+
+def _loose_in_all(root: Path) -> list[Path]:
+    folder = Path(root) / ALL_DIR
+    try:
+        return sorted(p for p in folder.iterdir() if p.is_file() and is_fits_file(p))
+    except OSError:
+        return []
+
+
+def is_prepared(root: Path) -> bool:
+    """¿Quedan tomas en ``all/`` (preparado para APP, o un cierre a medias)?"""
+    root = Path(root)
+    if any((root / e["to"]).is_file() for e in read_all_journal(root)):
+        return True
+    for path in _loose_in_all(root):             # sin registro: solo cuenta lo que es una toma
+        info = read_frame_info(path, root)
+        if info.detection is None or info.detection.kind is None:
+            return True
+    return False
+
+
+def restore_all(root: Path, progress: ProgressCb = _noop_progress, cancelled: CancelCb = _never) -> OperationResult:
+    """Devuelve las tomas de ``all/`` a su ``light/<FILTRO>/``. Se puede repetir si queda a medias.
+
+    Las del registro se reconocen por nombre y tamaño; las que no estén anotadas van al filtro de su encabezado.
+    Apilados y masters que se hayan guardado en ``all/`` se quedan."""
+    root = Path(root)
+    res = OperationResult()
+    entries = read_all_journal(root)
+    left: list = []
+    handled: set = set()
+    for i, e in enumerate(entries):
+        source, origin = root / e["to"], root / e["from"]
+        if cancelled():
+            res.cancelled = True
+            left.extend(entries[i:])
+            break
+        progress(i, len(entries), tr("Moviendo {name}", "Moving {name}", name=e["name"]))
+        handled.add(source.name.lower())
+        try:
+            if source.is_file() and source.stat().st_size == e["size"]:
+                origin.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(source), str(unique_destination(origin.parent, e["name"])))
+                res.moved += 1
+            elif not (origin.is_file() and origin.stat().st_size == e["size"]):
+                if source.is_file():
+                    left.append(e)
+                    res.errors.append(tr("{name}: cambió en all/; se deja ahí", "{name}: changed in all/; left there",
+                                         name=e["name"]))
+                else:
+                    res.errors.append(tr("{name}: no está ni en all/ ni en su filtro",
+                                         "{name}: neither in all/ nor in its filter folder", name=e["name"]))
+        except OSError as exc:
+            left.append(e)
+            res.errors.append(f"{e['name']}: {exc}")
+    if not res.cancelled:
+        for path in _loose_in_all(root):
+            if path.name.lower() in handled:
+                continue
+            info = read_frame_info(path, root)
+            if info.no_image or info.error or (info.detection is not None and info.detection.kind is not None):
+                continue
+            try:
+                _move(path, root / LIGHT_DIR / info.filter_name)
+                res.moved += 1
+            except OSError as exc:
+                res.errors.append(f"{path.name}: {exc}")
+    _write_all_journal(root, left)
     return res
 
 

@@ -1,0 +1,248 @@
+"""
+catalog.py
+==========
+
+``<librería>/library.db``: catálogo SQLite de cámaras, telescopios, reductores, sesiones y objetos. Sin Qt.
+
+Es **solo un índice**: la verdad de cada toma sigue en el JSON de sesión de su objeto y la estructura sale de las
+carpetas. ``refresh`` lo reconstruye reescaneando la librería; si se borra solo se pierden los nombres largos de los
+equipos y las respuestas recordadas (los telescopios y reductores se recuperan de los nombres de las sesiones).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import sqlite3
+import statistics
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Optional
+
+from . import structure as st
+from .importer import is_fits_name, night_of, read_header
+
+DB_NAME = "library.db"
+FOCAL_TOLERANCE = 0.03          # FOCALLEN frente a focal del tubo × factor del reductor
+REMEMBER_TOLERANCE = 0.02       # dos FOCALLEN que son «el mismo tren»
+
+# i18n: off  (SQL)
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS cameras (slug TEXT PRIMARY KEY, instrume TEXT);
+CREATE TABLE IF NOT EXISTS telescopes (slug TEXT PRIMARY KEY, name TEXT, focal_mm REAL);
+CREATE TABLE IF NOT EXISTS reducers (slug TEXT PRIMARY KEY, name TEXT, factor REAL);
+CREATE TABLE IF NOT EXISTS sessions (path TEXT PRIMARY KEY, camera TEXT, year TEXT, date TEXT, telescope TEXT,
+                                     reducer TEXT, first_night TEXT, last_night TEXT);
+CREATE TABLE IF NOT EXISTS objects (path TEXT PRIMARY KEY, session TEXT, camera TEXT, name TEXT, frames INTEGER);
+CREATE TABLE IF NOT EXISTS trains (camera TEXT, focal INTEGER, telescope TEXT, reducer TEXT,
+                                   PRIMARY KEY (camera, focal));
+"""
+# i18n: on
+
+
+@dataclass
+class Telescope:
+    slug: str
+    name: str
+    focal_mm: float
+
+
+@dataclass
+class Reducer:
+    slug: str
+    name: str
+    factor: float
+
+
+@dataclass
+class Session:
+    """Una carpeta ``Session_…`` de la librería, tal como está en disco."""
+    path: Path
+    camera: str
+    year: str
+    date: str
+    telescope: str
+    reducer: Optional[str]
+    first_night: str = ""
+    last_night: str = ""
+    focal: Optional[float] = None                  # mediana de FOCALLEN de sus tomas
+    objects: dict = field(default_factory=dict)    # nombre de carpeta → nº de FITS
+
+    @property
+    def name(self) -> str:
+        return self.path.name
+
+
+class Catalog:
+    def __init__(self, root: Path):
+        self.root = Path(root)
+        self.path = self.root / DB_NAME
+
+    @property
+    def exists(self) -> bool:
+        return self.path.is_file()
+
+    @contextlib.contextmanager
+    def _db(self):
+        """Conexión que crea el esquema, confirma y **cierra** (en Windows un archivo abierto no se puede mover)."""
+        try:
+            con = sqlite3.connect(self.path, timeout=10)
+            con.executescript(_SCHEMA)
+        except sqlite3.DatabaseError:
+            con.close()
+            os.replace(self.path, self.path.with_name(f"{DB_NAME}.corrupt-{int(time.time())}"))
+            con = sqlite3.connect(self.path, timeout=10)
+            con.executescript(_SCHEMA)
+        try:
+            with con:
+                yield con
+        finally:
+            con.close()
+
+    def _query(self, sql: str, args: tuple = ()) -> list:
+        if not self.exists:
+            return []
+        with self._db() as con:
+            return con.execute(sql, args).fetchall()
+
+    # ---------------------------------------------------------- equipos #
+    def telescopes(self) -> list[Telescope]:
+        return [Telescope(*r) for r in self._query("SELECT slug, name, focal_mm FROM telescopes ORDER BY name")]
+
+    def reducers(self) -> list[Reducer]:
+        return [Reducer(*r) for r in self._query("SELECT slug, name, factor FROM reducers ORDER BY name")]
+
+    def add_telescope(self, name: str, focal_mm: float) -> str:
+        key = st.slug(name)
+        if not key or not focal_mm or focal_mm <= 0:
+            raise ValueError("telescope")
+        with self._db() as con:
+            con.execute("INSERT OR REPLACE INTO telescopes VALUES (?, ?, ?)", (key, name.strip(), float(focal_mm)))
+        return key
+
+    def add_reducer(self, name: str, factor: float) -> str:
+        key = st.slug(name)
+        if not key or not factor or factor <= 0:
+            raise ValueError("reducer")
+        with self._db() as con:
+            con.execute("INSERT OR REPLACE INTO reducers VALUES (?, ?, ?)", (key, name.strip(), float(factor)))
+        return key
+
+    def candidates(self, focal: Optional[float]) -> list[tuple[str, Optional[str]]]:
+        """Combinaciones (tubo, reductor) cuya focal resultante está dentro de la tolerancia, la más cercana antes."""
+        if not focal:
+            return []
+        out = []
+        for tel in self.telescopes():
+            for red, factor in [(None, 1.0)] + [(r.slug, r.factor) for r in self.reducers()]:
+                error = abs(tel.focal_mm * factor - focal) / focal
+                if error <= FOCAL_TOLERANCE:
+                    out.append((error, tel.slug, red or ""))
+        return [(tel, red or None) for _e, tel, red in sorted(out)]
+
+    def remember(self, camera: str, focal: Optional[float], telescope: str, reducer: Optional[str]) -> None:
+        with self._db() as con:
+            con.execute("INSERT OR REPLACE INTO trains VALUES (?, ?, ?, ?)",
+                        (camera, round(focal or 0), telescope, reducer))
+
+    def remembered(self, camera: str, focal: Optional[float]) -> Optional[tuple[str, Optional[str]]]:
+        for stored, tel, red in self._query("SELECT focal, telescope, reducer FROM trains WHERE camera = ?", (camera,)):   # i18n: ok
+            if (not focal and not stored) or (focal and stored and abs(stored - focal) / focal <= REMEMBER_TOLERANCE):
+                return tel, red
+        return None
+
+    # ---------------------------------------------------------- índice #
+    def refresh(self, sessions: Optional[list] = None) -> list["Session"]:
+        """Reescribe sesiones, objetos y cámaras a partir de las carpetas y recupera equipos que falten."""
+        sessions = find_sessions(self.root) if sessions is None else sessions
+        with self._db() as con:
+            con.execute("DELETE FROM sessions")
+            con.execute("DELETE FROM objects")
+            for s in sessions:
+                rel = s.path.relative_to(self.root).as_posix()
+                con.execute("INSERT OR IGNORE INTO cameras VALUES (?, ?)", (s.camera, ""))
+                con.execute("INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                            (rel, s.camera, s.year, s.date, s.telescope, s.reducer, s.first_night, s.last_night))
+                for name, frames in s.objects.items():
+                    con.execute("INSERT INTO objects VALUES (?, ?, ?, ?, ?)",
+                                (f"{rel}/{name}", rel, s.camera, name, frames))
+        self._recover_equipment(sessions)
+        return sessions
+
+    def _recover_equipment(self, sessions: list) -> None:
+        """Tubos y reductores que aparecen en nombres de sesión pero no en el catálogo (p. ej. se borró)."""
+        known = {t.slug: t for t in self.telescopes()}
+        for s in sessions:
+            if s.telescope not in known and not s.reducer and s.focal:
+                self.add_telescope(s.telescope, round(s.focal))
+                known[s.telescope] = Telescope(s.telescope, s.telescope, round(s.focal))
+        reducers = {r.slug for r in self.reducers()}
+        for s in sessions:
+            if s.reducer and s.reducer not in reducers and s.focal and s.telescope in known:
+                self.add_reducer(s.reducer, round(s.focal / known[s.telescope].focal_mm, 3))
+                reducers.add(s.reducer)
+
+
+def _subdirs(folder: Path) -> list[Path]:
+    try:
+        with os.scandir(folder) as it:
+            return sorted((Path(e.path) for e in it
+                           if e.is_dir(follow_symlinks=False) and not e.name.startswith((".", "$"))),
+                          key=lambda p: p.name.lower())
+    except OSError:
+        return []
+
+
+def camera_dirs(root: Path) -> list[Path]:
+    return [p for p in _subdirs(root) if not p.name.startswith("_") and st.is_camera_dir(p)]
+
+
+def _read_session(path: Path, camera: str, year: str, parsed: tuple) -> Session:
+    date, telescope, reducer = parsed
+    session = Session(path, camera, year, date, telescope, reducer)
+    nights, focals = [], []
+    for child in _subdirs(path):
+        count = 0
+        for dirpath, _dirs, files in os.walk(child):
+            rel = Path(dirpath).relative_to(child).parts
+            if rel and rel[0] in (st.STACKED_DIR, st.PROCESSED_DIR):
+                continue
+            for name in files:
+                if not is_fits_name(name):
+                    continue
+                file = Path(dirpath) / name
+                header = read_header(file)
+                if header is None:
+                    continue
+                count += 1
+                try:
+                    mtime = file.stat().st_mtime
+                except OSError:
+                    mtime = None
+                nights.append(night_of(header.get("DATE-OBS"), name, mtime))
+                focal = header.get("FOCALLEN")
+                if isinstance(focal, (int, float)) and focal > 0:
+                    focals.append(float(focal))
+        if child.name not in st.SESSION_CALIB_DIRS:
+            session.objects[child.name] = count
+    session.first_night = min(nights, default=date)
+    session.last_night = max(nights, default=date)
+    session.focal = statistics.median(focals) if focals else None
+    return session
+
+
+def find_sessions(root: Path, cameras: Optional[set] = None) -> list[Session]:
+    """Sesiones que hay en disco (lee los encabezados para saber qué noches abarca cada una). No escribe."""
+    out = []
+    for camera in camera_dirs(root):
+        if cameras is not None and camera.name not in cameras:
+            continue
+        for year in _subdirs(camera):
+            if not st.is_year(year.name):
+                continue
+            for folder in _subdirs(year):
+                parsed = st.parse_session_name(folder.name)
+                if parsed:
+                    out.append(_read_session(folder, camera.name, year.name, parsed))
+    return out

@@ -46,7 +46,7 @@ from .fits_processor import REASONS_IN_REJECTED as fp_REASONS_IN_REJECTED
 from .filter_dialog import FilterConfirmDialog
 from .filter_names import refresh_filter_names
 from .ignored_dialog import IgnoredFilesDialog
-from .library_ops import LEGACY_SESSION_KEYS, resolve_session
+from .library_ops import LEGACY_SESSION_KEYS, _nested_objects, is_calibration, resolve_session
 from .optics_dialog import OpticsDialog, ask_corrector, session_trains, warn_spacing
 from .rejection_panel import RejectionPanel
 from .workers import AnalysisWorker, DisplayCache, PrefetchSignals, PrefetchTask, TaskWorker
@@ -68,7 +68,7 @@ def reanalyze_text() -> str:
 # de los objetos analizados: el nivel de rechazo, el perfil del filtro, la óptica, los estados y las marcas
 # viven en el JSON de sesión de cada Carpeta Raíz (analysis_cache.SESSION_FILENAME).
 SETTINGS_PATH = USER_DIR / "fits_organizer_settings.json"
-APP_SETTINGS_KEYS = ("last_root", "language", "import_base", "import_action", "import_remember", "import_organize", "last_import_base", "library_base", "test_mode")   # language: "es" / "en" (sin clave = idioma del sistema)
+APP_SETTINGS_KEYS = ("last_root", "language", "import_base", "import_action", "import_remember", "last_import_base", "library_base", "test_mode")   # language: "es" / "en" (sin clave = idioma del sistema)
 # Claves de sesión que versiones anteriores guardaban aquí. migrate_app_settings las aparta en
 # "legacy_session": solo se usan para dar configuración a un fits_analysis.json antiguo (que se analizó con
 # ellas) al migrarlo. Nunca se aplican a una carpeta sin JSON. Se pueden borrar a mano.
@@ -1302,7 +1302,6 @@ class MainWindow(QMainWindow):
     (``library_window.py``), que es la pantalla principal y donde se organizan los archivos."""
 
     closed = Signal()                 # se cerró: volver a la Biblioteca
-    chain_finished = Signal(str)      # terminó (o se cortó) el proceso tras importar
 
     def __init__(self):
         super().__init__()
@@ -1315,7 +1314,7 @@ class MainWindow(QMainWindow):
         self._busy = False
         self._current_uid: Optional[int] = None
         self._pending_path = None             # toma a seleccionar tras recargar (cambio de idioma)
-        self._chain: Optional[dict] = None    # ORGANIZAR tras importar: cola de objetos {queue, cur, stage, done, skipped}
+        self._layout_dirty = False            # marcas o nivel cambiados: recolocar las tomas al cerrar
         migrate_app_settings()
         # Configuración de la sesión (del JSON de la Carpeta Raíz; por defecto hasta abrir una):
         # nivel de rechazo + Avanzada, perfil del filtro (opcional) + asignaciones FILTER → filtro,
@@ -1620,6 +1619,7 @@ class MainWindow(QMainWindow):
     def _connect(self) -> None:
         self.btn_back.clicked.connect(self.close)
         self.btn_analyze.clicked.connect(self.analyze_clicked)
+        self.model.manual_changed.connect(self._mark_dirty)
         self.model.manual_changed.connect(self._schedule_cache_save)
         self.status_group.idClicked.connect(self.proxy.set_status)
         self.filter_combo.currentIndexChanged.connect(
@@ -1771,7 +1771,6 @@ class MainWindow(QMainWindow):
         worker.start()
 
     def _show_error(self, text: str) -> None:
-        self._chain = None                # un error corta ORGANIZAR tras importar
         QMessageBox.critical(self, APP_NAME, tr("Se produjo un error:", "An error occurred:") + f"\n\n{text[-2000:]}")
 
     def _frames_in_view_order(self) -> list[FrameInfo]:
@@ -1803,115 +1802,6 @@ class MainWindow(QMainWindow):
             self.table.scrollTo(idx)
 
     # ----------------------------------------------------------- abrir #
-    # --------------------------------- tras importar: analizar (y organizar) por objeto #
-    def _start_import_chain(self, paths: list, organize: bool = True) -> None:
-        """Para cada objeto elegido: abrir → analizar solo las tomas nuevas (conserva el análisis previo) y, con
-        ``organize``, ORGANIZE FILES con el nivel de rechazo del objeto. Usa los mismos diálogos de progreso (cancelables) y de confirmación de
-        filtros / óptica que el uso manual, una vez por objeto; nada se supone."""
-        self._chain = {"queue": [Path(p) for p in paths], "cur": None, "stage": None, "done": [], "skipped": [],
-                       "total": len(paths), "organize": organize}
-        self._chain_next()
-
-    def _chain_next(self) -> None:
-        ch = self._chain
-        if ch is None:
-            return
-        if not ch["queue"]:
-            self._chain_finish()
-            return
-        ch["cur"] = ch["queue"].pop(0)
-        ch["stage"] = "load"
-        self._chain_when_idle(lambda: self._load_root(ch["cur"]))
-
-    def _chain_when_idle(self, fn: Callable, tries: int = 0) -> None:
-        """Ejecuta ``fn`` cuando no hay ninguna tarea en curso (el hilo anterior termina un instante después de su señal)."""
-        if self._chain is None:
-            return
-        if self._busy and tries < 400:
-            QTimer.singleShot(50, lambda: self._chain_when_idle(fn, tries + 1))
-            return
-        fn()
-
-    def _chain_skip(self, why: str) -> None:
-        ch = self._chain
-        if ch is not None and ch["cur"] is not None:
-            ch["skipped"].append((ch["cur"].name, why))
-        self._chain_next()
-
-    def _chain_abort(self) -> None:
-        ch, self._chain = self._chain, None
-        if ch is not None:
-            msg = tr("Proceso tras importar interrumpido; quedan sin procesar: {n}",
-                     "Processing after import stopped; left unprocessed: {n}", n=len(ch["queue"]) + 1)
-            self.statusBar().showMessage(msg)
-            self.chain_finished.emit(msg)
-
-    def _chain_loaded(self, uids: set) -> None:
-        """Objeto abierto: analiza las tomas sin medir (nuevas o cambiadas) y sigue con ORGANIZE."""
-        ch = self._chain
-        if ch is None or ch["cur"] != self.root:
-            return
-        frames = self.model.frames
-        if not frames:
-            self._chain_skip(tr("sin tomas FITS", "no FITS frames"))
-            return
-        scope = {f.uid for f in frames if self._analyzable(f) and (not f.analyzed or f.uid in uids)}
-        ch["stage"] = "analyze"
-        if scope:
-            self.run_analysis(only_uids=scope)
-            if ch["stage"] == "analyze" and not self._busy:
-                self._chain_skip(tr("filtros sin confirmar", "filters not confirmed"))    # el usuario canceló el diálogo
-        else:
-            self._chain_after_analysis(True)
-
-    def _chain_after_analysis(self, completed: bool) -> None:
-        ch = self._chain
-        if ch is None or ch["stage"] != "analyze":
-            return
-        if not completed:
-            self._chain_abort()
-            return
-        ch["stage"] = "organize"
-
-        def go() -> None:
-            self._maybe_ask_corrector()         # coma sin respuesta: se pregunta antes de decidir qué se rechaza
-            if ch["organize"]:
-                self._chain_organize()
-            else:
-                self._chain_organized()         # solo analizar: siguiente objeto sin mover nada
-
-        self._chain_when_idle(go)
-
-    def _chain_organize(self) -> None:
-        ch = self._chain
-        if ch is None or ch["stage"] != "organize":
-            return
-        self._move(fo.MODE_ORGANIZED, tr("Organizando tomas…", "Organizing frames…"), previews=True,
-                   then=self._chain_organized)
-
-    def _chain_organized(self) -> None:
-        ch = self._chain
-        if ch is None:
-            return
-        ch["done"].append(ch["cur"].name)
-        self._chain_next()
-
-    def _chain_finish(self) -> None:
-        ch, self._chain = self._chain, None
-        if ch is None:
-            return
-        msg = tr("Tras importar: {n} de {t} objetos analizados y organizados",
-                 "After import: {n} of {t} objects analyzed and organized", n=len(ch["done"]), t=ch["total"]) \
-            if ch["organize"] else \
-            tr("Tras importar: {n} de {t} objetos analizados", "After import: {n} of {t} objects analyzed",
-               n=len(ch["done"]), t=ch["total"])
-        if ch["skipped"]:
-            msg += " · " + tr("sin procesar: {l}", "not processed: {l}",
-                              l=", ".join(f"{n} ({w})" for n, w in ch["skipped"]))
-        self.statusBar().showMessage(msg)
-        self._update_counters()
-        self.chain_finished.emit(msg)
-
     def reload_folder(self) -> None:
         if self.root:
             self._load_root(self.root)
@@ -1980,8 +1870,8 @@ class MainWindow(QMainWindow):
                 parts.append(plural(n_acc, "{n} aceptada en rejected/", "{n} aceptadas en rejected/",
                                     "{n} accepted in rejected/", "{n} accepted in rejected/"))
             if n_rej:
-                parts.append(plural(n_rej, "{n} rechazada en organized/ o all/", "{n} rechazadas en organized/ o all/",
-                                    "{n} rejected in organized/ or all/", "{n} rejected in organized/ or all/"))
+                parts.append(plural(n_rej, "{n} rechazada en light/ o all/", "{n} rechazadas en light/ o all/",
+                                    "{n} rejected in light/ or all/", "{n} rejected in light/ or all/"))
             msg += (" · " + join_and(parts)
                     + tr(": manda {f}; ORGANIZE FILES (en la Biblioteca) las pondrá en su sitio",
                          ": {f} rules; ORGANIZE FILES (in the Library) will put them in place", f=ac.SESSION_FILENAME))
@@ -2025,11 +1915,7 @@ class MainWindow(QMainWindow):
             self._schedule_cache_save()   # al día (o al formato nuevo, con bloque «session»)
         self._refresh_analysis_button()
         QTimer.singleShot(0, self._maybe_ask_corrector)
-        chain_here = self._chain is not None and self._chain["stage"] == "load" and self._chain["cur"] == self.root
-        if chain_here:
-            # ORGANIZAR tras importar: la cadena decide qué se analiza (nuevas o sin medir) y luego organiza
-            QTimer.singleShot(0, lambda u=set(auto_uids): self._chain_when_idle(lambda: self._chain_loaded(u)))
-        elif auto_uids:
+        if auto_uids:
             # Política: con caché previo, las tomas nuevas o modificadas se miden solas al abrir (solo esas;
             # el resto sale del JSON). Version/e-/ADU distintas NO se disparan solas: quedan para el botón.
             QTimer.singleShot(0, lambda u=auto_uids, r=self.root: self._auto_analyze_changes(u, r))
@@ -2277,11 +2163,11 @@ class MainWindow(QMainWindow):
         if self.root is not None:
             loc = fo.location_of(f.path, self.root)
             if f.useful and loc == fo.LOC_REJECTED:
-                msg += " · " + tr("está en rejected/: ORGANIZE FILES (en la Biblioteca) la moverá a organized/",
-                                  "it is in rejected/: ORGANIZE FILES (in the Library) will move it to organized/")
+                msg += " · " + tr("está en rejected/: al cerrar la revisión pasará a light/",
+                                  "it is in rejected/: it will move to light/ when the review closes")
             elif not f.useful and loc in (fo.LOC_ORGANIZED, fo.LOC_ALL):
-                msg += " · " + tr("está en {loc}/: ORGANIZE FILES (en la Biblioteca) la moverá a rejected/",
-                                  "it is in {loc}/: ORGANIZE FILES (in the Library) will move it to rejected/", loc=loc)
+                msg += " · " + tr("está en {loc}/: al cerrar la revisión pasará a rejected/",
+                                  "it is in {loc}/: it will move to rejected/ when the review closes", loc=loc)
         self.statusBar().showMessage(msg)
 
     def clear_current_manual(self) -> None:
@@ -2308,6 +2194,7 @@ class MainWindow(QMainWindow):
                 f.useful = not f.error
         if any(f.analyzed for f in self.model.frames):
             self._apply_rejection()
+        self._layout_dirty = True
         self.model.refresh_all()
         self._on_model_data_changed()
         self._update_counters()
@@ -2564,8 +2451,9 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(msg)
         self._on_model_data_changed()
         self._refresh_panel()
-        if self._chain is not None and self._chain["stage"] == "analyze":
-            self._chain_after_analysis(completed)       # la cadena pregunta por la óptica y organiza
+        if completed:
+            # Al analizar, las tomas se colocan solas: aceptadas en light/<FILTRO>/, rechazadas en rejected/
+            QTimer.singleShot(0, self._after_analysis)
         else:
             QTimer.singleShot(0, self._maybe_ask_corrector)
 
@@ -2677,14 +2565,14 @@ class MainWindow(QMainWindow):
                                      + (f" · {stale}" if stale else ""))
 
     def _stale_dirs_text(self) -> str:
-        """Aviso de carpetas organized/<nombre antiguo>/ que no coinciden con el nombre canónico."""
+        """Aviso de carpetas light/<nombre antiguo>/ que no coinciden con el nombre canónico."""
         if self.root is None:
             return ""
         stale = fo.stale_filter_dirs(self.root, self.model.frames)
         if not stale:
             return ""
-        pairs = ", ".join(f"organized/{a} → {b}" for a, b in sorted(stale.items()))
-        btn = "REORGANIZE" if self.mode == fo.MODE_ALL else "ORGANIZE FILES"
+        pairs = ", ".join(f"{a} → {b}" for a, b in sorted(stale.items()))
+        btn = "ORGANIZE FILES"
         return tr("carpetas con nombre de filtro antiguo: {p} (usa {b} en la Biblioteca para unificarlas)",
                   "folders with an old filter name: {p} (use {b} in the Library to unify them)", p=pairs, b=btn)
 
@@ -2763,6 +2651,7 @@ class MainWindow(QMainWindow):
                                             l=self.rej_config.label, p=prof, r=rejected)
                                          + (f" · {field_txt}" if field_txt else ""))
             self._update_counters()
+            self._layout_dirty = True
             self._schedule_cache_save()   # estados nuevos; las métricas del caché no se tocan
 
     def reset_manual(self) -> None:
@@ -2790,33 +2679,51 @@ class MainWindow(QMainWindow):
                                         n=len(marked)))
 
     # ------------------------------------------------------ organización #
-    def _move(self, mode: str, title: str, previews: bool = False, then: Optional[Callable] = None) -> None:
-        """ORGANIZE FILES de la cadena tras importar (``previews=True``: también las vistas previas a previews/).
-        El resto de la organización está en la Biblioteca (``library_ops.py``)."""
+    # Analizar coloca las tomas. El resto (organizar sin analizar, PREPARE FOR APP) está en la Biblioteca.
+    def _misplaced_frames(self) -> list:
+        """Tomas del objeto si alguna no está en la carpeta de su estado; lista vacía si no hay nada que mover."""
+        if self.root is None or _nested_objects(self.root):
+            return []                     # una carpeta que agrupa varios objetos no se ordena como si fuera uno
+        subs = [f for f in self.model.frames if not is_calibration(f)]
+        moved = any(f.path.parent != fo.target_dir_for(f, self.root, fo.MODE_ORGANIZED) for f in subs)
+        return subs if moved else []
+
+    def _after_analysis(self) -> None:
+        self._maybe_ask_corrector()       # coma sin respuesta: puede cambiar qué se rechaza
+        self._auto_organize()
+
+    def _auto_organize(self, tries: int = 0) -> None:
+        if self._busy:                    # el hilo del análisis termina un instante después de su señal
+            if tries < 200:
+                QTimer.singleShot(50, lambda: self._auto_organize(tries + 1))
+            return
+        frames = self._misplaced_frames()
+        if not frames:
+            self._layout_dirty = False
+            return
         uid = self._current_uid
-        if previews:
-            worker = TaskWorker(fo.organize_with_previews, self.model.frames, self.root, self._ignored,
-                                parent=self)
-        else:
-            worker = TaskWorker(fo.apply_layout, self.model.frames, self.root, mode, parent=self)
+        previous = self.statusBar().currentMessage()
+        worker = TaskWorker(fo.apply_layout, frames, self.root, fo.MODE_ORGANIZED, parent=self)
 
         def done(res: fo.OperationResult) -> None:
-            self.mode = mode              # disposición elegida: se guarda en el JSON (session.layout)
-            self._save_cache()            # rutas nuevas (mtime y tamaño no cambian al mover)
-            self._update_ignored_button()  # previews movidas (ya en previews/)
+            self._placed(res)
             self.model.refresh_all()
             self._update_buttons()
             self._refresh_analysis_button()
-            self.statusBar().showMessage(res.summary())
-            if res.errors:
-                QMessageBox.warning(self, APP_NAME, tr("Algunos archivos no se pudieron mover:",
-                                                       "Some files could not be moved:") + "\n\n"
-                                    + "\n".join(res.errors[:30]))
+            self.statusBar().showMessage(previous + " · " + tr(
+                "{n} tomas colocadas en light/ y rejected/", "{n} frames placed in light/ and rejected/", n=res.moved))
             self._select_uid(uid)
-            if then is not None:
-                self._chain_when_idle(then)
 
-        self._run_task(worker, title, done, verb=tr("Moviendo", "Moving"))
+        self._run_task(worker, tr("Organizando tomas…", "Organizing frames…"), done, verb=tr("Moviendo", "Moving"))
+
+    def _placed(self, res: "fo.OperationResult") -> None:
+        self.mode = fo.MODE_ORGANIZED
+        self._layout_dirty = False
+        self._save_cache()                # rutas nuevas (mtime y tamaño no cambian al mover)
+        if res.errors:
+            QMessageBox.warning(self, APP_NAME, tr("Algunos archivos no se pudieron mover:",
+                                                   "Some files could not be moved:") + "\n\n"
+                                + "\n".join(res.errors[:30]))
 
     def trash_from_key(self) -> None:
         """Tecla Supr / Delete (⌫ en macOS) en cualquier parte de la ventana.
@@ -2888,6 +2795,9 @@ class MainWindow(QMainWindow):
                        verb=tr("Enviando a la Papelera", "Sending to Trash"))
 
     # ------------------------------------------------------------- caché #
+    def _mark_dirty(self, *_args) -> None:
+        self._layout_dirty = True
+
     def _schedule_cache_save(self) -> None:
         if self.acache is not None:
             self._save_timer.start()
@@ -2933,7 +2843,11 @@ class MainWindow(QMainWindow):
             except RuntimeError:
                 pass   # el QThread ya fue destruido
         self.pool.waitForDone(3000)
-        self._chain = None
+        # Marcas o nivel cambiados tras analizar: las tomas quedan en su carpeta al salir
+        if self._layout_dirty and not self._busy:
+            frames = self._misplaced_frames()
+            if frames:
+                self._placed(fo.apply_layout(frames, self.root, fo.MODE_ORGANIZED))
         super().closeEvent(event)
         self.closed.emit()
 

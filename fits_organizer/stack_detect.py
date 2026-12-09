@@ -293,7 +293,7 @@ def apply_folder_context(dets: Iterable[tuple[Detection, int, int, str]]) -> Non
 # --------------------------------------------------------------------------- #
 
 # Archivos propios de la app o del sistema que no se listan como «ignorados»
-APP_FILES = re.compile(r"^(fits_organizer_session|fits_analysis)(\.corrupt-[\d-]+)?\.json(\.tmp|\.migrated)?$|"
+APP_FILES = re.compile(r"^(fits_organizer_session|fits_organizer_all|fits_analysis)(\.corrupt-[\d-]+)?\.json(\.tmp|\.migrated)?$|"
                        r"^thumbs\.db$|^desktop\.ini$|"
                        r"^\.ds_store$", re.I)
 

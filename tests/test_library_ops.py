@@ -1,5 +1,5 @@
 """Organizar desde la Biblioteca (library_ops.py + LibraryWindow.start_action): varios objetos, sin y con análisis,
-SEND TO SINGLE FOLDER / REORGANIZE, Papelera (simulada) y confirmación. FITS sintéticos en una carpeta temporal; los
+PREPARE FOR APP / RESTORE FROM ALL, Papelera (simulada) y confirmación. FITS sintéticos en una carpeta temporal; los
 ajustes de la app se redirigen allí.
 
 Uso: QT_QPA_PLATFORM=offscreen python tests/test_library_ops.py <carpeta_app> [carpeta_capturas]
@@ -71,8 +71,8 @@ def main() -> None:
 
     rep = ops.move_objects(states, fo.MODE_ORGANIZED, previews=True)
     check(not rep.errors and rep.objects == 2 and rep.moved == 5 and rep.previews == 1, f"organizar sin análisis {rep}")
-    check((m31 / "organized" / "Ha" / "Light_M31_0.fits").is_file() and (m31 / "organized" / "OIII" / "Light_M31_2.fits").is_file()
-          and (ngc / "organized" / "L" / "Light_NGC1499_0.fits").is_file(), "ordenadas por filtro")
+    check((m31 / "light" / "Ha" / "Light_M31_0.fits").is_file() and (m31 / "light" / "OIII" / "Light_M31_2.fits").is_file()
+          and (ngc / "light" / "L" / "Light_NGC1499_0.fits").is_file(), "ordenadas por filtro")
     check(not list((m31 / "rejected").glob("*")), "sin veredicto no hay rechazadas")
     check((m31 / "Light" / "Dark_300s_0.fits").is_file(), "el dark suelto no se toca")
     check((m31 / "previews" / "Light_M31_0.jpg").is_file(), "la vista previa va a previews/")
@@ -86,9 +86,9 @@ def main() -> None:
     rep = ops.move_objects(states, fo.MODE_ALL)
     check(not rep.errors and (m31 / "rejected" / "Light_M31_1.fits").is_file()
           and len(list((m31 / "all").glob("*.fits"))) == 2 and len(list((ngc / "all").glob("*.fits"))) == 2,
-          "SEND TO SINGLE FOLDER: aceptadas a all/, la rechazada a rejected/")
+          "PREPARE FOR APP: aceptadas a all/, la rechazada a rejected/")
     rep = ops.move_objects(ops.load_objects([m31, ngc]), fo.MODE_ORGANIZED)
-    check(not rep.errors and (m31 / "organized" / "Ha" / "Light_M31_0.fits").is_file(), "REORGANIZE")
+    check(not rep.errors and (m31 / "light" / "Ha" / "Light_M31_0.fits").is_file(), "vuelta a light/<filtro>")
 
     # carpeta que agrupa varios objetos: no se toca
     before = files(base)
@@ -146,7 +146,7 @@ def main() -> None:
             objects.child(i).setSelected(objects.child(i).text(0) in names)
 
     select("M31", "NGC1499")
-    check(win.btn_toggle.isEnabled() and win.btn_toggle.text() == "SEND TO SINGLE FOLDER", "botón reversible (organizados)")
+    check(win.btn_toggle.isEnabled() and win.btn_toggle.text() == "PREPARE FOR APP", "botón reversible (organizados)")
     check(win.btn_trash.text().endswith("(1)"), f"rechazadas de la selección: {win.btn_trash.text()}")
     before = files(base)
     win.btn_toggle.click()
@@ -155,9 +155,14 @@ def main() -> None:
     answer["ok"] = True
     win.btn_toggle.click()
     check(idle(win) and (m31 / "all").is_dir() and len(list((ngc / "all").glob("*.fits"))) == 2, "confirmado: a all/")
-    check(win.btn_toggle.text() == "REORGANIZE" and len(win.selected_paths()) == 2, "botón REORGANIZE y selección")
+    check(win.btn_toggle.text() == "RESTORE FROM ALL" and len(win.selected_paths()) == 2, "botón RESTORE y selección")
+    n_texts = len(texts)
+    win.btn_toggle.click()
+    check(idle(win) and not list((ngc / "all").glob("*.fits")) and len(texts) == n_texts,
+          "RESTORE FROM ALL devuelve a su filtro sin preguntar")
+    select("M31", "NGC1499")
     win.btn_organize.click()
-    check(idle(win) and len(list((ngc / "organized" / "L").glob("*.fits"))) == 2, "ORGANIZE FILES desde la ventana")
+    check(idle(win) and len(list((ngc / "light" / "L").glob("*.fits"))) == 2, "ORGANIZE FILES desde la ventana")
     win.btn_trash.click()
     check(idle(win) and sent == ["Light_M31_1.fits"], f"Papelera: solo la rechazada {sent}")
     check(win.btn_trash.text().endswith("(0)") and not win.btn_trash.isEnabled(), "cifras refrescadas")

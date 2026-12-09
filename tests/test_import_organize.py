@@ -1,4 +1,5 @@
-"""ORGANIZAR tras importar (cadena por objeto en MainWindow) y orden/nombres de la barra superior. Offscreen, FITS sintéticos
+"""Al analizar un objeto («Revisar tomas») las tomas se colocan solas en light/<FILTRO>/ y rejected/; si estaba
+preparado para APP (all/), antes vuelven a su filtro. También barra superior de la Biblioteca. Offscreen, FITS sintéticos
 en una carpeta temporal; los ajustes de la app se redirigen a una carpeta temporal (no toca los reales).
 
 Uso: QT_QPA_PLATFORM=offscreen python tests/test_import_organize.py <carpeta_app>
@@ -14,79 +15,77 @@ APP = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
 sys.path.insert(0, str(APP))
 sys.path.insert(0, str(APP / "tests"))
 from make_fits import make_fits                                  # noqa: E402
-from PySide6.QtWidgets import QApplication                       # noqa: E402
-from fits_organizer import i18n, library_window as L, main as M  # noqa: E402
+from PySide6.QtWidgets import QApplication, QMessageBox          # noqa: E402
+from fits_organizer import file_organizer as fo, i18n, library_ops as ops, library_window as L, main as M  # noqa: E402
 
 
 def run() -> None:
-    global app
     app = QApplication.instance() or QApplication([])
     fails = []
-
 
     def check(c, m):
         print(("ok   " if c else "FAIL ") + m)
         if not c:
             fails.append(m)
 
-
-    def wait(cond, secs=60):
+    def wait(cond, secs=90):
         t = time.time()
         while not cond() and time.time() - t < secs:
             app.processEvents()
             time.sleep(0.02)
         return cond()
 
-
     tmp = Path(tempfile.mkdtemp(prefix="org_test_"))
     M.SETTINGS_PATH = tmp / "settings.json"
-    base = tmp / "base"
-    for obj in ("M31", "NGC1499"):
-        for i in range(3):
-            make_fits(base / obj / "Light" / f"Light_{obj}_300s_{i:03d}.fits", filt="Ha", date_obs=f"2026-12-0{i + 1}T11:00:00")
+    base = tmp / "libreria"
+    obj = base / "CAM" / "2026" / "Session_2026-12-01_T854" / "M31"
+    for i in range(3):
+        make_fits(obj / "light" / "Ha" / f"Light_M31_{i}.fits", filt="Ha", date_obs=f"2026-12-01T2{i}:00:00")
+    asked = []
+    QMessageBox.exec = lambda self: asked.append(self.text()) or 0
+    M.MainWindow._maybe_ask_corrector = lambda self: None
 
     i18n.set_language("es")
     win = L.LibraryWindow(str(base))
     win.show()
     check(wait(lambda: win._worker is None and win.scan is not None), "la Biblioteca escanea al abrir")
 
-    # barra superior: Importar primero, luego Abrir carpeta
     lay = win.centralWidget().layout().itemAt(0).layout()
     order = [lay.itemAt(i).widget() for i in range(lay.count()) if lay.itemAt(i).widget() is not None]
-    check(order.index(win.btn_import) < order.index(win.btn_choose) and "Abrir carpeta" in win.btn_choose.text(), "botón Abrir carpeta (es)")
-    check("import_organize" in M.APP_SETTINGS_KEYS, "import_organize es ajuste de la app")
-
-    asked = []
-    L.QFileDialog.getExistingDirectory = staticmethod(lambda *a, **k: asked.append(a[2]) or "")
-    L.ImportDialog.exec = lambda self: check(False, "cancelar el selector no abre Importar")
-    M.save_settings(import_base=str(base))
-    win.open_import()
-    check(asked == [str(base)] and M.load_settings()["import_base"] == str(base), "selector en la última base; cancelar no hace nada")
-    def chain(paths, organize=True):
-        win._run_import_chain(paths, organize)
-        return wait(lambda: win.review is None and win._worker is None)
-
-    check(chain([base / "NGC1499"], organize=False), "solo analizar: termina y vuelve a la Biblioteca")
-    check(len(list((base / "NGC1499" / "Light").glob("*.fits"))) == 3 and (base / "NGC1499" / "fits_organizer_session.json").is_file(),
-          "solo analizar: analiza sin mover nada")
+    check(order.index(win.btn_import) < order.index(win.btn_choose) and "Seleccionar librería" in win.btn_choose.text(),
+          "botón Seleccionar librería (es)")
     check(win.btn_undo_import.isHidden(), "Deimportar oculto sin modo pruebas")
     check(win.btn_import.objectName() == "primary", "Importar en azul")
 
-    check(chain([base / "M31", base / "NGC1499"]), "la cadena termina")
-    for obj in ("M31", "NGC1499"):
-        org = list((base / obj).rglob("*.fits"))
-        check(len(org) == 3, f"{obj}: 3 tomas siguen presentes")
-        check(not list((base / obj / "Light").glob("*.fits")) or any(p.parent.parent.name in ("organized", "rejected", "all")
-              for p in org) or any("organized" in p.parts or "rejected" in p.parts for p in org),
-              f"{obj}: movidas a organized/ o rejected/")
-        check((base / obj / "fits_organizer_session.json").is_file(), f"{obj}: JSON de sesión escrito")
-    check("2 de 2" in win.statusBar().currentMessage(), "resumen final: " + win.statusBar().currentMessage())
+    # preparar para APP y entrar a revisar: vuelven a su filtro
+    state = ops.load_object(obj)
+    fo.apply_layout(state.subs, obj, fo.MODE_ALL)
+    check(len(list((obj / "all").glob("*.fits"))) == 3, "preparado: 3 en all/")
+    win.open_review(obj)
+    review = win.review
+    check(review is not None and len(list((obj / "light" / "Ha").glob("*.fits"))) == 3 and not fo.is_prepared(obj),
+          "al revisar, vuelven de all/ a light/Ha")
+    check(wait(lambda: not review._busy and len(review.model.frames) == 3), "revisión cargada")
 
-    # objeto sin FITS → se omite sin romper la cadena
-    (base / "Vacio" / "Light").mkdir(parents=True)
-    check(chain([base / "Vacio", base / "M31"]), "cadena con objeto vacío termina")
-    check("Vacio" in win.statusBar().currentMessage() and "1 de 2" in win.statusBar().currentMessage(),
-          "objeto vacío listado como no organizado: " + win.statusBar().currentMessage())
+    review.run_analysis()
+    check(wait(lambda: not review._busy and all(f.analyzed or f.error for f in review.model.frames)), "análisis termina")
+    for _ in range(100):
+        app.processEvents()
+        time.sleep(0.02)
+    wait(lambda: not review._busy)
+    for f in review.model.frames:
+        want = (obj / "light" / "Ha") if f.useful else (obj / "rejected")
+        check(f.path.parent == want and f.path.is_file(), f"{f.name}: {'aceptada' if f.useful else 'rechazada'} en su sitio")
+    check((obj / "fits_organizer_session.json").is_file() and not (base / "fits_organizer_session.json").exists(),
+          "JSON de sesión solo en el objeto")
+
+    # marcar a mano y cerrar: se mueve a rejected/
+    good = next((f for f in review.model.frames if f.useful), review.model.frames[0])
+    review.model.set_useful(good.uid, not good.useful)
+    target = (obj / "light" / "Ha") if good.useful else (obj / "rejected")
+    review.close()
+    check(wait(lambda: win.review is None and win._worker is None), "al cerrar vuelve a la Biblioteca")
+    check((target / good.name).is_file(), "la marcada a mano se coloca al cerrar")
     win.close()
 
     print("\nTODO OK" if not fails else "\nFALLOS: " + "; ".join(fails))

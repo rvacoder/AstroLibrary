@@ -2,11 +2,12 @@
 import_dialog.py
 ================
 
-Diálogo «Importar»: trae las tomas nuevas (USB del ASIAIR / Stellavita o cualquier carpeta) a la carpeta base.
+Diálogo «Importar»: trae las tomas nuevas (USB del ASIAIR / Stellavita o cualquier carpeta) a la librería.
 
 Pasos: 1) elegir origen (modo Automático = unidades detectadas, modo Manual = arrastrar o elegir carpeta) y qué
-importar y copiar / mover (la carpeta base se elige antes de abrir el diálogo, ver ``main.open_import``) → 2) resumen obligatorio → 3) progreso (hilo aparte, cancelable) → 4) informe, que pregunta qué objetos
-analizar. El trabajo lo hace ``importer.py`` (sin Qt) y cada importación queda registrada (``import_log.py``).
+importar y copiar / mover → 2) resumen obligatorio, donde se **confirman el telescopio, el reductor y la sesión** →
+3) progreso (hilo aparte, cancelable) → 4) informe. No analiza nada: eso se hace en la Biblioteca, un objeto cada vez.
+El trabajo lo hace ``importer.py`` (sin Qt) y cada importación queda registrada (``import_log.py``).
 """
 
 from __future__ import annotations
@@ -19,12 +20,15 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from PySide6.QtCore import QThread, Qt, Signal
-from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QDialog, QFileDialog, QFrame,
-                               QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMessageBox,
+from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
+                               QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGridLayout,
+                               QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox,
                                QProgressBar, QPushButton, QRadioButton, QStackedWidget, QTextBrowser,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from . import importer as im
+from . import sessions as ss
+from .catalog import Catalog, find_sessions
 from .i18n import plural, tr
 from .import_log import ImportJournal
 
@@ -120,6 +124,39 @@ def _eta_text(seconds: Optional[float]) -> str:
     return f"{s // 60}:{s % 60:02d}"
 
 
+class EquipmentDialog(QDialog):
+    """Nuevo telescopio (nombre y focal) o nuevo reductor (nombre y factor)."""
+
+    def __init__(self, parent, reducer: bool, value: float = 0.0):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Nuevo reductor / corrector", "New reducer / flattener") if reducer
+                            else tr("Nuevo telescopio / objetivo", "New telescope / lens"))
+        lay = QFormLayout(self)
+        self.name = QLineEdit()
+        self.name.setPlaceholderText("0.8x" if reducer else "Askar103APO")
+        self.value = QDoubleSpinBox()
+        if reducer:
+            self.value.setRange(0.2, 5.0)
+            self.value.setDecimals(3)
+            self.value.setSingleStep(0.01)
+            self.value.setValue(value or 0.8)
+        else:
+            self.value.setRange(5, 20000)
+            self.value.setDecimals(0)
+            self.value.setSuffix(" mm")
+            self.value.setValue(value or 500)
+        lay.addRow(tr("Nombre", "Name"), self.name)
+        lay.addRow(tr("Factor", "Factor") if reducer else tr("Focal nativa", "Native focal length"), self.value)
+        buttons = QDialogButtonBox()
+        ok = buttons.addButton(tr("Guardar", "Save"), QDialogButtonBox.AcceptRole)
+        buttons.addButton(tr("Cancelar", "Cancel"), QDialogButtonBox.RejectRole)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        self.name.textChanged.connect(lambda text: ok.setEnabled(bool(text.strip())))
+        ok.setEnabled(False)
+        lay.addRow(buttons)
+
+
 class ImportDialog(QDialog):
     def __init__(self, parent, settings: dict, save_settings: Callable, start_dir: str = "",
                  drives_provider: Optional[Callable] = None):
@@ -135,15 +172,16 @@ class ImportDialog(QDialog):
         self._source: Optional[im.SourceInfo] = None
         self._plan: Optional[im.ImportPlan] = None
         self._report: Optional[im.ImportReport] = None
-        self.analyze_paths: list = []               # objetos que la app debe analizar al cerrar (los que marcó el usuario)
-        self.analyze_organize = False               # … y además organizar (casilla ORGANIZAR)
+        self._items: list = []                      # tomas elegidas (para rehacer el plan al confirmar equipo/sesión)
+        self._trains: dict = {}                     # TrainGroup.key → (tubo, reductor)
+        self._choices: dict = {}                    # sid de sesión → ruta o NEW
+        self._sessions: Optional[list] = None       # sesiones que ya hay en la librería (se leen una vez)
         self._journal: Optional[ImportJournal] = None
         self._noobj_name: Optional[str] = None      # nombre escrito para las lights sin objeto
-        self.base = Path(settings["import_base"]) if settings.get("import_base") else None
+        self.base = Path(settings["library_base"]) if settings.get("library_base") else None
         self._remembered = settings.get("import_action") in (im.ACTION_COPY, im.ACTION_MOVE) \
             and bool(settings.get("import_remember"))
         self._action = settings.get("import_action") if self._remembered else im.ACTION_COPY
-        self._organize = bool(settings.get("import_organize")) if self._remembered else False
         self._build()
         self.refresh_sources()
 
@@ -224,7 +262,7 @@ class ImportDialog(QDialog):
         self.tree.itemChanged.connect(self._on_item_changed)
         lay.addWidget(self.tree, 1)
 
-        # Zona inferior: qué hacer con los archivos (la carpeta base ya se eligió al pulsar Importar)
+        # Zona inferior: qué hacer con los archivos (la librería ya está elegida)
         box = QFrame()
         box.setObjectName("panel")
         bl = QVBoxLayout(box)
@@ -232,14 +270,10 @@ class ImportDialog(QDialog):
         self.rb_copy = QRadioButton(tr("COPIAR ARCHIVOS", "COPY FILES"))
         self.rb_move = QRadioButton(tr("MOVER ARCHIVOS", "MOVE FILES"))
         (self.rb_move if self._action == im.ACTION_MOVE else self.rb_copy).setChecked(True)
-        self.chk_organize = QCheckBox(tr("ORGANIZAR", "ORGANIZE"))
-        self.chk_organize.setChecked(self._organize)
         self.chk_remember = QCheckBox(tr("Recordar mi elección", "Remember my choice"))
         self.chk_remember.setChecked(self._remembered)
         r2.addWidget(self.rb_copy)
         r2.addWidget(self.rb_move)
-        r2.addSpacing(18)
-        r2.addWidget(self.chk_organize)
         r2.addStretch(1)
         r2.addWidget(self.chk_remember)
         bl.addLayout(r2)
@@ -261,6 +295,14 @@ class ImportDialog(QDialog):
     def _build_summary(self) -> QWidget:
         page = QWidget()
         lay = QVBoxLayout(page)
+        self.confirm_box = QFrame()
+        self.confirm_box.setObjectName("panel")
+        self.confirm_box.setStyleSheet("QLabel { background: transparent; }")
+        self.confirm_grid = QGridLayout(self.confirm_box)
+        self.confirm_grid.setColumnStretch(3, 1)
+        self.train_combos: dict = {}                # key → (combo de tubo, combo de reductor)
+        self.session_combos: dict = {}              # sid → combo de sesión
+        lay.addWidget(self.confirm_box)
         self.summary_view = QTextBrowser()
         lay.addWidget(self.summary_view, 1)
         row = QHBoxLayout()
@@ -299,30 +341,12 @@ class ImportDialog(QDialog):
         lay = QVBoxLayout(page)
         self.report_view = QTextBrowser()
         lay.addWidget(self.report_view, 1)
-        self.ask_box = QWidget()
-        al = QVBoxLayout(self.ask_box)
-        al.setContentsMargins(0, 0, 0, 0)
-        self.ask_title = QLabel()
-        self.ask_title.setStyleSheet("font-size: 15px; font-weight: 600;")
-        self.ask_hint = QLabel()
-        self.ask_hint.setObjectName("muted")
-        self.ask_hint.setWordWrap(True)
-        self.object_list = QListWidget()
-        self.object_list.setMaximumHeight(150)
-        self.object_list.setSelectionMode(QAbstractItemView.NoSelection)
-        self.object_list.itemChanged.connect(self._update_analyze)
-        for w in (self.ask_title, self.ask_hint, self.object_list):
-            al.addWidget(w)
-        lay.addWidget(self.ask_box)
         row = QHBoxLayout()
-        self.btn_close = QPushButton()
+        self.btn_close = QPushButton(tr("Cerrar", "Close"))
+        self.btn_close.setObjectName("primary")
         self.btn_close.clicked.connect(self.accept)
-        self.btn_analyze = QPushButton()
-        self.btn_analyze.setObjectName("primary")
-        self.btn_analyze.clicked.connect(self._analyze_selected)
         row.addStretch(1)
         row.addWidget(self.btn_close)
-        row.addWidget(self.btn_analyze)
         lay.addLayout(row)
         return page
 
@@ -525,11 +549,8 @@ class ImportDialog(QDialog):
 
     def set_base(self, path: Path) -> None:
         self.base = Path(path)
-        self._save(import_base=str(self.base))
+        self._save(library_base=str(self.base))
         self._update_next()
-
-    def organize(self) -> bool:
-        return self.chk_organize.isChecked()
 
     def action(self) -> str:
         return im.ACTION_MOVE if self.rb_move.isChecked() else im.ACTION_COPY
@@ -545,17 +566,32 @@ class ImportDialog(QDialog):
                 items.append(dataclasses.replace(i, obj=self._noobj_name))      # nombre escrito por el usuario
             elif im.group_key(i) in keys:
                 items.append(i)
-        move = self.action() == im.ACTION_MOVE
-        scan, src, base = self._scan, self._source, self.base
+        self._items = items
+        self._sessions = None
         self.btn_next.setEnabled(False)
         self.scan_label.setText(tr("Preparando el resumen…", "Preparing the summary…"))
-        self._run(lambda progress, cancelled: im.build_plan(items, base, move, scan=scan, source=src),
-                  self._plan_ready)
+        self._replan()
+
+    def _replan(self) -> None:
+        """(Re)hace el plan con el equipo y las sesiones confirmados hasta ahora."""
+        items, scan, src, base = self._items, self._scan, self._source, self.base
+        move = self.action() == im.ACTION_MOVE
+        trains, choices, known = dict(self._trains), dict(self._choices), self._sessions
+
+        def work(progress, cancelled):
+            sessions = known if known is not None else find_sessions(base, {i.camera for i in items})
+            return im.build_plan(items, base, move, scan=scan, source=src, trains=trains, choices=choices,
+                                 sessions=sessions)
+
+        self.btn_go.setEnabled(False)
+        self._run(work, self._plan_ready)
 
     def _plan_ready(self, plan: im.ImportPlan) -> None:
         self._plan = plan
+        self._sessions = plan.sessions
         self._describe_scan(self._scan)
         self._update_next()
+        self._fill_confirm(plan)
         self.summary_view.setHtml(self._summary_html(plan))
         if plan.move:
             self.btn_go.setText(tr("Mover {n} archivos (borra del origen)", "Move {n} files (deletes from the source)",
@@ -565,36 +601,153 @@ class ImportDialog(QDialog):
         self.btn_go.setEnabled(plan.ok and (bool(plan.to_write) or plan.move and bool(plan.skipped)))
         self.pages.setCurrentIndex(PAGE_SUMMARY)
 
+    # ------------------------------------- confirmar equipo y sesión #
+    def _fill_confirm(self, plan: im.ImportPlan) -> None:
+        grid = self.confirm_grid
+        while grid.count():
+            w = grid.takeAt(0).widget()
+            if w is not None:
+                w.hide()
+                w.deleteLater()
+        self.train_combos, self.session_combos = {}, {}
+        self.confirm_box.setVisible(bool(plan.trains))
+        if not plan.trains:
+            return
+        catalog = Catalog(plan.base)
+        telescopes, reducers = catalog.telescopes(), catalog.reducers()
+        title = QLabel(tr("Confirma el equipo y la sesión", "Confirm the equipment and the session"))
+        title.setStyleSheet("font-weight: 600;")
+        grid.addWidget(title, 0, 0, 1, 4)
+        row = 1
+        for g in plan.trains:
+            focal = f"{g.focal} mm" if g.focal else tr("sin FOCALLEN", "no FOCALLEN")
+            grid.addWidget(QLabel(f"{g.camera} · {focal} · " + plural(g.frames, "{n} toma", "{n} tomas",
+                                                                      "{n} frame", "{n} frames")), row, 0)
+            tel = QComboBox()
+            tel.addItem(tr("Elige el telescopio…", "Choose the telescope…"), None)
+            for t in telescopes:
+                tel.addItem(f"{t.name} ({t.focal_mm:g} mm)", t.slug)
+            tel.addItem(tr("Nuevo telescopio…", "New telescope…"), "+")
+            red = QComboBox()
+            red.addItem(tr("Sin reductor", "No reducer"), None)
+            for r in reducers:
+                red.addItem(f"{r.name} (×{r.factor:g})", r.slug)
+            red.addItem(tr("Nuevo reductor…", "New reducer…"), "+")
+            if g.choice:
+                tel.setCurrentIndex(max(tel.findData(g.choice[0]), 0))
+                if g.choice[1]:
+                    red.setCurrentIndex(max(red.findData(g.choice[1]), 0))
+            tel.activated.connect(lambda _i, key=g.key: self._on_equipment(key, False))
+            red.activated.connect(lambda _i, key=g.key: self._on_equipment(key, True))
+            grid.addWidget(tel, row, 1)
+            grid.addWidget(red, row, 2)
+            self.train_combos[g.key] = (tel, red)
+            row += 1
+        for seg in plan.segments:
+            nights = sorted(seg.nights)
+            span = nights[0] if len(nights) == 1 else f"{nights[0]} … {nights[-1]}"
+            grid.addWidget(QLabel(tr("Noches {n} → sesión", "Nights {n} → session", n=span)), row, 0)
+            combo = QComboBox()
+            same = [x for x in plan.sessions
+                    if (x.camera, x.telescope, x.reducer) == (seg.camera, seg.telescope, seg.reducer)]
+            for x in same:
+                combo.addItem(tr("Existente: {s}", "Existing: {s}", s=x.name), str(x.path))
+            fresh = seg.path is None
+            name = plan.session_dir(seg).name if fresh else \
+                im.st.session_name(nights[0], seg.telescope, seg.reducer)
+            if not any(x.name == name for x in same):
+                combo.addItem(tr("Nueva: {s}", "New: {s}", s=name), ss.NEW)
+            combo.setCurrentIndex(max(combo.findData(ss.NEW if fresh else str(seg.path)), 0))
+            combo.activated.connect(lambda _i, sid=seg.sid: self._on_session(sid))
+            grid.addWidget(combo, row, 1, 1, 2)
+            self.session_combos[seg.sid] = combo
+            row += 1
+
+    def _on_equipment(self, key: str, reducer: bool) -> None:
+        tel, red = self.train_combos[key]
+        combo = red if reducer else tel
+        if combo.currentData() == "+":
+            self._new_equipment(key, reducer)
+            return
+        if tel.currentData() is None:
+            self._trains.pop(key, None)
+        else:
+            self._trains[key] = (tel.currentData(), red.currentData())
+        self._choices.clear()
+        self._replan()
+
+    def _new_equipment(self, key: str, reducer: bool) -> None:
+        group = next(g for g in self._plan.trains if g.key == key)
+        catalog = Catalog(self.base)
+        tel, red = self.train_combos[key]
+        value = float(group.focal or 0)
+        if reducer:                                  # factor que explica la focal con el tubo elegido
+            chosen = next((t for t in catalog.telescopes() if t.slug == tel.currentData()), None)
+            value = round(group.focal / chosen.focal_mm, 3) if chosen and group.focal else 0.0
+        dlg = self.equipment_dialog(reducer, value)
+        if not dlg.exec():
+            self._fill_confirm(self._plan)
+            return
+        try:
+            if reducer:
+                new = catalog.add_reducer(dlg.name.text(), dlg.value.value())
+                choice = (tel.currentData(), new)
+            else:
+                new = catalog.add_telescope(dlg.name.text(), dlg.value.value())
+                choice = (new, red.currentData() if red.currentData() != "+" else None)
+        except ValueError:
+            QMessageBox.warning(self, tr("Importar", "Import"),
+                                tr("Ese nombre no es válido.", "That name is not valid."))
+            self._fill_confirm(self._plan)
+            return
+        if choice[0] and choice[0] != "+":
+            self._trains[key] = choice
+        self._choices.clear()
+        self._replan()
+
+    def equipment_dialog(self, reducer: bool, value: float) -> EquipmentDialog:
+        return EquipmentDialog(self, reducer, value)
+
+    def _on_session(self, sid: str) -> None:
+        self._choices[sid] = self.session_combos[sid].currentData()
+        self._replan()
+
+    def _destinations(self, plan: im.ImportPlan) -> list:
+        """[(carpeta relativa, tipo, archivos, bytes)] de lo que se importará."""
+        rows: dict = {}
+        for e in plan.entries:
+            folder = e.dest.parent.relative_to(plan.base).as_posix() + "/"
+            row = rows.setdefault(folder, [folder, e.item.kind, 0, 0])
+            row[2] += 1
+            row[3] += e.item.size
+        return [rows[k] for k in sorted(rows)]
+
     def _summary_html(self, plan: im.ImportPlan) -> str:
         e = html.escape
         h = [f"<h2>{e(tr('Resumen de la importación', 'Import summary'))}</h2>"]
         h.append("<p><b>" + e(tr("Acción:", "Action:")) + "</b> " + e(
             tr("MOVER: tras verificar cada archivo en destino se borra del origen.", "MOVE: after verifying each file at the destination it is deleted from the source.")
             if plan.move else tr("copiar (el origen no se toca).", "copy (the source is left untouched).")) + "</p>")
-        h.append("<p><b>" + e(tr("Carpeta base:", "Base folder:")) + "</b> " + e(str(plan.base)) + "</p>")
+        h.append("<p><b>" + e(tr("Librería:", "Library:")) + "</b> " + e(str(plan.base)) + "</p>")
         h.append("<table cellpadding='4' cellspacing='0' width='100%'><tr style='background:#2a3045'>"
-                 f"<th align='left'>{e(tr('Objeto / lote', 'Object / batch'))}</th><th align='left'>{e(tr('Tipo', 'Type'))}</th>"
-                 f"<th align='right'>{e(tr('Archivos', 'Files'))}</th><th align='right'>{e(tr('Tamaño', 'Size'))}</th>"
-                 f"<th align='left'>{e(tr('Noches', 'Nights'))}</th><th align='left'>{e(tr('Destino', 'Destination'))}</th></tr>")
-        for g in plan.rows():
-            if g.kind == im.KIND_LIGHT:
-                dest = f"{(plan.objects.get(g.title) or plan.base / str(g.title)).name}/{im.LIGHT_DIR}/"
-            else:
-                dest = f"{im.CALIB_DIR}/{g.kind}/{g.title}/"
-            h.append(f"<tr><td>{e(str(g.title))}</td><td>{e(g.kind)}</td><td align='right'>{g.files}</td>"
-                     f"<td align='right'>{e(im.human_size(g.bytes))}</td><td>{e(', '.join(g.nights))}</td><td>{e(dest)}</td></tr>")
+                 f"<th align='left'>{e(tr('Destino en la librería', 'Destination in the library'))}</th>"
+                 f"<th align='left'>{e(tr('Tipo', 'Type'))}</th>"
+                 f"<th align='right'>{e(tr('Archivos', 'Files'))}</th><th align='right'>{e(tr('Tamaño', 'Size'))}</th></tr>")
+        for folder, kind, files, size in self._destinations(plan):
+            h.append(f"<tr><td>{e(folder)}</td><td>{e(kind)}</td><td align='right'>{files}</td>"
+                     f"<td align='right'>{e(im.human_size(size))}</td></tr>")
         h.append("</table>")
         h.append("<p>" + e(tr("A escribir: {n} archivos, {s}.", "To write: {n} files, {s}.",
                               n=len(plan.to_write), s=im.human_size(plan.bytes_to_write))) + "<br>"
                  + e(tr("Espacio libre en destino: {s}.", "Free space at the destination: {s}.", s=im.human_size(plan.free_bytes))) + "<br>"
-                 + e(tr("Se saltan por repetidos (mismo nombre y tamaño, no se sobrescribe): {n}.",
-                        "Skipped as repeated (same name and size, never overwritten): {n}.", n=len(plan.skipped))) + "</p>")
+                 + e(tr("Se saltan por repetidos (el mismo archivo ya está, no se sobrescribe): {n}.",
+                        "Skipped as repeated (the same file is already there, never overwritten): {n}.", n=len(plan.skipped))) + "</p>")
         if plan.move:
             n_del = len(plan.to_write) + len(plan.skipped)
             h.append("<p style='color:#e8a33d'>" + e(tr(
-                "Se borrarán del origen hasta {n} archivos, y solo los que queden verificados en destino (copiados, o ya existentes con el mismo nombre y tamaño). "
+                "Se borrarán del origen hasta {n} archivos, y solo los que queden verificados en destino (copiados, o ya existentes e idénticos). "
                 "Lo que falle se queda en el origen. No se tocan logs ni otras carpetas.",
-                "Up to {n} files will be deleted from the source, and only those verified at the destination (copied, or already present with the same name and size). "
+                "Up to {n} files will be deleted from the source, and only those verified at the destination (copied, or already present and identical). "
                 "Anything that fails stays on the source. Logs and other folders are not touched.", n=n_del)) + "</p>")
         for w in plan.warnings:
             h.append("<p style='color:#e8a33d'>⚠ " + e(w.text()) + "</p>")
@@ -603,7 +756,7 @@ class ImportDialog(QDialog):
         if not plan.entries and not plan.blockers:
             h.append("<p style='color:#ff6b6b'>" + e(tr("No hay nada que importar con esa selección.", "There is nothing to import with that selection.")) + "</p>")
         elif not plan.to_write and not plan.blockers:
-            h.append("<p>" + e(tr("Todo está ya en la carpeta base.", "Everything is already in the base folder.")) + "</p>")
+            h.append("<p>" + e(tr("Todo está ya en la librería.", "Everything is already in the library.")) + "</p>")
         return "".join(h)
 
     # ---------------------------------------------------- ejecución #
@@ -614,15 +767,14 @@ class ImportDialog(QDialog):
         # Ajustes: la elección de copiar/mover solo se recuerda si el usuario lo marca
         remember = self.chk_remember.isChecked()
         self._save(import_remember=remember, import_action=(self.action() if remember else None),
-                   import_organize=(self.chk_organize.isChecked() if remember else None),
-                   import_base=str(plan.base), last_import_base=str(plan.base))
+                   library_base=str(plan.base), last_import_base=str(plan.base))
         self.prog_title.setText(tr("Moviendo…", "Moving…") if plan.move else tr("Copiando…", "Copying…"))
         self.prog_file.setText("")
         self.prog_bar.setValue(0)
         self.prog_stats.setText("")
         self.btn_cancel_run.setEnabled(True)
         self.pages.setCurrentIndex(PAGE_PROGRESS)
-        self._journal = journal = ImportJournal(organize=self.organize())
+        self._journal = journal = ImportJournal()
         self._run(lambda progress, cancelled: im.execute_plan(plan, progress=progress, cancelled=cancelled,
                                                               journal=journal),
                   self._finished, on_progress=self._on_import_progress)
@@ -654,58 +806,14 @@ class ImportDialog(QDialog):
                                                            "Errors (those files were NOT deleted from the source):")) + "</b></p><ul>")
             h += [f"<li>{e(p)} — {e(m)}</li>" for p, m in rep.errors[:30]]
             h.append("</ul>")
+        if rep.objects:
+            h.append("<p><b>" + e(tr("Objetos:", "Objects:")) + "</b></p><ul>")
+            h += [f"<li>{e(name)} — {e(Path(path).relative_to(self._plan.base).as_posix())}</li>"
+                  for name, path in sorted(rep.objects.items())]
+            h.append("</ul><p>" + e(tr("Para analizar un objeto, selecciónalo en la Biblioteca y pulsa «Revisar tomas».",
+                                       "To analyze an object, select it in the Library and press “Review frames”.")) + "</p>")
         self.report_view.setHtml("".join(h))
-        self._fill_question(rep)
         self.pages.setCurrentIndex(PAGE_REPORT)
-
-    def _fill_question(self, rep: im.ImportReport) -> None:
-        """Pregunta, una sola vez, qué objetos importados analizar (todos marcados)."""
-        self.object_list.blockSignals(True)
-        self.object_list.clear()
-        for obj, path in sorted(rep.objects.items()):
-            n = sum(1 for p in rep.new_paths if Path(path) in Path(p).parents)
-            it = QListWidgetItem(f"{obj}  —  " + plural(n, "{n} toma nueva", "{n} tomas nuevas",
-                                                        "{n} new frame", "{n} new frames"))
-            it.setData(KEY_ROLE, (obj, str(path)))
-            it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsUserCheckable)
-            it.setCheckState(Qt.Checked)
-            self.object_list.addItem(it)
-        self.object_list.blockSignals(False)
-        has = self.object_list.count() > 0
-        self.ask_box.setVisible(has)
-        self.btn_analyze.setVisible(has)
-        organize = self.organize()
-        self.ask_title.setText(tr("¿Quieres analizar las tomas de algún objeto?",
-                                  "Do you want to analyze the frames of any object?"))
-        self.ask_hint.setText(
-            tr("Los objetos marcados se abren uno a uno, se analizan sus tomas nuevas y se organizan con ORGANIZE FILES "
-               "(casilla ORGANIZAR). El último se queda abierto.",
-               "The checked objects are opened one by one, their new frames analyzed and organized with ORGANIZE FILES "
-               "(ORGANIZE box). The last one stays open.") if organize else
-            tr("Los objetos marcados se abren uno a uno y se analizan sus tomas nuevas; no se mueve ningún archivo. "
-               "El último se queda abierto.",
-               "The checked objects are opened one by one and their new frames analyzed; no file is moved. "
-               "The last one stays open."))
-        self.btn_analyze.setText(tr("Analizar y organizar", "Analyze and organize") if organize
-                                 else tr("Analizar", "Analyze"))
-        self.btn_close.setText(tr("No analizar", "Do not analyze") if has else tr("Cerrar", "Close"))
-        self._update_analyze()
-
-    def checked_objects(self) -> list:
-        """[(objeto, carpeta)] marcados en la pregunta final."""
-        items = (self.object_list.item(i) for i in range(self.object_list.count()))
-        return [it.data(KEY_ROLE) for it in items if it.checkState() == Qt.Checked]
-
-    def _update_analyze(self, *_args) -> None:
-        self.btn_analyze.setEnabled(bool(self.checked_objects()))
-
-    def _analyze_selected(self) -> None:
-        chosen = self.checked_objects()
-        self.analyze_paths = [Path(p) for _o, p in chosen]
-        self.analyze_organize = self.organize()
-        if self._journal is not None:
-            self._journal.note_analysis([o for o, _p in chosen], self.analyze_organize)
-        self.accept()
 
     # ------------------------------------------------------- hilos #
     def _run(self, fn: Callable, on_result: Callable, on_progress: Optional[Callable] = None, busy: bool = True) -> None:

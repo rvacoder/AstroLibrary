@@ -8,13 +8,14 @@ El escaneo (``library.py``) sigue siendo de solo lectura; **todo lo que escribe 
 después de que el usuario confirme el resumen. Cada objeto es una Carpeta Raíz con su propio
 ``fits_organizer_session.json`` (nivel de rechazo, perfil del filtro, óptica, disposición, estados y marcas).
 
-Qué mueve cada acción (las carpetas son las de siempre, ``file_organizer.apply_layout``):
+Qué mueve cada acción (``file_organizer.apply_layout``):
 
-* **ORGANIZE FILES / REORGANIZE**: aceptadas → ``organized/<FILTRO>/``; rechazadas → ``rejected/``. **No exige
-  análisis**: una toma sin veredicto (sin métricas ni marca manual) cuenta como aceptada y solo se ordena por
-  filtro. Con análisis o marcas, además se separan las rechazadas. Un FITS ilegible va a ``rejected/``.
-  ORGANIZE FILES lleva también las vistas previas JPG/PNG a ``previews/``.
-* **SEND TO SINGLE FOLDER**: aceptadas → ``all/``; rechazadas → ``rejected/``.
+* **ORGANIZE FILES**: aceptadas → ``light/<FILTRO>/``; rechazadas → ``rejected/``. **No exige análisis**: una toma sin
+  veredicto (sin métricas ni marca manual) cuenta como aceptada y solo se ordena por filtro. Con análisis o marcas,
+  además se separan las rechazadas. Un FITS ilegible va a ``rejected/``. Lleva también las vistas previas JPG/PNG a
+  ``previews/``.
+* **PREPARE FOR APP**: aceptadas → ``all/`` (temporal, anotando de dónde salió cada una); rechazadas → ``rejected/``.
+* **RESTORE FROM ALL** (``restore_objects``): lo de ``all/`` vuelve a ``light/<FILTRO>/``.
 * **Rechazadas a la Papelera**: solo las tomas con veredicto Rechazada.
 
 Los darks, flats y bias sueltos dentro de un objeto no son tomas del objeto: no se mueven ni van a la Papelera
@@ -293,6 +294,28 @@ def trash_rejected(states: list, progress: ProgressCb = _noop, cancelled: Cancel
         report.objects += 1
         report.trashed += len(removed)
         report.errors.extend(f"{state.name}: {e}" for e in res.errors)
+        report.cancelled = res.cancelled
+        if res.cancelled:
+            break
+    return report
+
+
+def restore_objects(roots: list, progress: ProgressCb = _noop, cancelled: CancelCb = _never) -> RunReport:
+    """Devuelve a ``light/<FILTRO>/`` las tomas que estén en ``all/``. No necesita cargar el objeto."""
+    report = RunReport()
+    for root in roots:
+        if cancelled():
+            report.cancelled = True
+            break
+        name = Path(root).name
+        try:
+            res = fo.restore_all(root, _prefixed(progress, name), cancelled)
+        except OSError as exc:
+            report.errors.append(f"{name}: {exc}")
+            continue
+        report.objects += 1
+        report.moved += res.moved
+        report.errors.extend(f"{name}: {e}" for e in res.errors)
         report.cancelled = res.cancelled
         if res.cancelled:
             break

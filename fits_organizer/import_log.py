@@ -95,14 +95,14 @@ def _walk_tree(base: Path, tree: str) -> tuple[list[str], dict]:
 class ImportJournal:
     """Registro de una importación en curso (lo rellena ``importer.execute_plan``)."""
 
-    def __init__(self, organize: bool = False):
-        self.organize = organize
+    def __init__(self):
         self.path: Optional[Path] = None
         self.data: dict = {}
         self.base: Optional[Path] = None
 
-    def start(self, base: Path, move: bool, object_dirs: list) -> None:
-        """Foto de las carpetas de destino antes de escribir nada y creación del registro."""
+    def start(self, base: Path, move: bool, object_dirs: list, trees: list) -> None:
+        """Foto de las carpetas de destino antes de escribir nada y creación del registro.
+        ``trees``: carpetas de primer nivel (cámaras) en las que se va a escribir."""
         self.base = Path(base)
         folder = self.base / LOG_DIR
         folder.mkdir(exist_ok=True)
@@ -111,7 +111,8 @@ class ImportJournal:
         path, k = folder / f"importacion_{stamp}.json", 1
         while path.exists():
             path, k = folder / f"importacion_{stamp}_{k}.json", k + 1
-        trees = [CALIB_TREE] + sorted({Path(d).relative_to(self.base).as_posix() for d in object_dirs})
+        trees = sorted(trees)
+        objects = sorted({Path(d).relative_to(self.base).as_posix() for d in object_dirs})
         dirs: list = []
         files: dict = {}
         for tree in trees:
@@ -120,7 +121,7 @@ class ImportJournal:
             files.update(f)
         self.data = {"format": LOG_FORMAT, "version": 1, "started": now.isoformat(timespec="seconds"),
                      "finished": None, "action": ACTION_MOVE if move else ACTION_COPY, "base": str(self.base),
-                     "organize": bool(self.organize), "status": ST_RUNNING, "trees": trees,
+                     "status": ST_RUNNING, "trees": trees, "object_dirs": objects,
                      "snapshot": {"dirs": dirs, "files": files}, "volumes": {}, "files": []}
         self.path = path
         _write_json(path, self.data)
@@ -156,17 +157,6 @@ class ImportJournal:
         self.data["finished"] = datetime.now().isoformat(timespec="seconds")
         _write_json(self.path, self.data)
 
-    def note_analysis(self, objects: list, organize: bool) -> None:
-        """Qué objetos pidió analizar (y organizar) el usuario al terminar."""
-        if self.path is None:
-            return
-        self.data["analyzed"] = list(objects)
-        self.data["organize"] = bool(organize)
-        try:
-            _write_json(self.path, self.data)
-        except OSError:
-            pass
-
 
 def read_log(path) -> Optional[dict]:
     try:
@@ -176,6 +166,12 @@ def read_log(path) -> Optional[dict]:
     if not isinstance(data, dict) or data.get("format") != LOG_FORMAT or not isinstance(data.get("files"), list):
         return None
     return data
+
+
+def _object_dirs(data: dict) -> list:
+    """Carpetas de objeto (relativas) de un registro; los antiguos las llevaban en ``trees``."""
+    found = data.get("object_dirs")
+    return found if found is not None else [t for t in data["trees"] if t != CALIB_TREE]
 
 
 def last_import(base) -> Optional[Path]:
@@ -213,7 +209,7 @@ class UndoPlan:
 @dataclass
 class UndoReport:
     restored: int = 0            # devueltos al origen (mover)
-    deleted: int = 0             # borrados de la carpeta base
+    deleted: int = 0             # borrados de la librería
     moved_back: int = 0          # tomas anteriores que ORGANIZE movió y vuelven a su sitio
     dirs_removed: int = 0
     errors: list = field(default_factory=list)
@@ -224,9 +220,9 @@ class UndoReport:
         if self.restored:
             out.append(plural(self.restored, "{n} archivo devuelto al origen", "{n} archivos devueltos al origen",
                               "{n} file returned to the source", "{n} files returned to the source"))
-        out.append(plural(self.deleted, "{n} archivo quitado de la carpeta base",
-                          "{n} archivos quitados de la carpeta base",
-                          "{n} file removed from the base folder", "{n} files removed from the base folder"))
+        out.append(plural(self.deleted, "{n} archivo quitado de la librería",
+                          "{n} archivos quitados de la librería",
+                          "{n} file removed from the library", "{n} files removed from the library"))
         if self.moved_back:
             out.append(plural(self.moved_back, "{n} toma anterior devuelta a su sitio",
                               "{n} tomas anteriores devueltas a su sitio",
@@ -296,8 +292,8 @@ def plan_undo(path) -> UndoPlan:
         found = locator.find(e["dest"], e["size"], e["dest_mtime_ns"])
         if move:
             if not src.exists() and found is None:
-                plan.problems.append(tr("{n}: ya no está en la carpeta base (o cambió); no se puede devolver",
-                                        "{n}: no longer in the base folder (or changed); it cannot be returned",
+                plan.problems.append(tr("{n}: ya no está en la librería (o cambió); no se puede devolver",
+                                        "{n}: no longer in the library (or changed); it cannot be returned",
                                         n=src.name))
                 continue
         else:
@@ -314,7 +310,7 @@ def plan_undo(path) -> UndoPlan:
             seen.add(e["source"])
             plan.files += 1
             plan.total_bytes += e["size"]
-    plan.object_dirs = [base / t for t in data["trees"] if t != CALIB_TREE]
+    plan.object_dirs = [base / t for t in _object_dirs(data)]
     for root in sorted(missing_roots):
         plan.blockers.append(tr("No está disponible el origen {r}. Conecta la misma unidad y vuelve a intentarlo.",
                                 "The source {r} is not available. Plug in the same drive and try again.", r=root))
@@ -348,15 +344,14 @@ def _clean_sessions(base: Path, data: dict, gone: set, renamed: dict) -> None:
     """Quita del JSON de sesión de cada objeto las tomas deshechas (y borra el JSON si lo creó este análisis y
     no queda ninguna toma). ``gone`` / ``renamed`` son rutas relativas a la base."""
     before = data["snapshot"]["files"]
-    for tree in data["trees"]:
-        if tree == CALIB_TREE:
-            continue
+    for tree in _object_dirs(data):
         path = base / tree / SESSION_FILENAME
         if not path.is_file():
             continue
         has_fits = any(Path(r).suffix.lower() in FITS_EXTENSIONS for r in _walk_tree(base, tree)[1])
         if f"{tree}/{SESSION_FILENAME}" not in before and not has_fits:
             path.unlink()
+            (base / tree / "fits_organizer_all.json").unlink(missing_ok=True)
             continue
         try:
             sess = json.loads(path.read_text(encoding="utf-8"))
@@ -408,8 +403,8 @@ def undo_import(path, progress: Callable = _noop_progress, cancelled: Callable =
             if move:
                 if not src.exists():
                     if found is None:
-                        rep.errors.append(tr("{n}: ya no está en la carpeta base (o cambió); no se puede devolver",
-                                             "{n}: no longer in the base folder (or changed); it cannot be returned",
+                        rep.errors.append(tr("{n}: ya no está en la librería (o cambió); no se puede devolver",
+                                             "{n}: no longer in the library (or changed); it cannot be returned",
                                              n=src.name))
                         continue
                     _restore_source(base / found, e)

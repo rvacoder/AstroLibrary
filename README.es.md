@@ -28,11 +28,11 @@ astrofotografía: mirar cientos de *lights*, quitar las malas y dejar el resto o
 
 La app mide cada toma (FWHM, excentricidad, SNR, fondo, estrellas…), propone qué tomas rechazar según tu equipo y la
 estadística de la propia sesión, te deja revisarlas en un visor tipo **Blink** y, cuando decides, las mueve a
-`organized/<FILTRO>/` o a `rejected/`. **Nunca borra ni sobrescribe nada**: lo rechazado puede ir a la Papelera del
+`light/<FILTRO>/` o a `rejected/`. **Nunca borra ni sobrescribe nada**: lo rechazado puede ir a la Papelera del
 sistema, que es recuperable.
 
 > La interfaz está en **español e inglés** (selector arriba a la derecha de la pantalla principal). Los botones de movimiento
-> (ORGANIZE FILES, SEND TO SINGLE FOLDER, REORGANIZE) son los mismos en los dos idiomas.
+> (ORGANIZE FILES, PREPARE FOR APP, RESTORE FROM ALL) son los mismos en los dos idiomas.
 > *This README is also available in [English](README.md).*
 
 ## Índice
@@ -55,7 +55,7 @@ sistema, que es recuperable.
 ## Idioma
 
 La app está en **español** e **inglés**. El idioma se elige en el desplegable de arriba a la derecha de la
-Biblioteca (*Español* / *English*) y cambia al momento, sin reiniciar, con la misma carpeta base. La primera vez la app usa el idioma del
+Biblioteca (*Español* / *English*) y cambia al momento, sin reiniciar, con la misma librería. La primera vez la app usa el idioma del
 sistema (español si el sistema está en español; inglés en cualquier otro caso) y después recuerda tu elección en
 `fits_organizer_settings.json`.
 
@@ -93,8 +93,8 @@ motivos escritos en español, se convierten al abrirlos. Las notas de referencia
 
 ## Características
 
-- **Biblioteca** como pantalla principal: tus objetos con sus tomas, integración, noches y calibración, y desde
-  ella se importa y se organiza (uno o varios objetos a la vez).
+- **Biblioteca** como pantalla principal: tu librería ordenada por cámara, año, sesión y objeto, con tomas,
+  integración, noches y calibración; desde ella se importa y se organiza.
 - **Visor Blink** con Play/Pause, velocidad de 0.1 a 2 s, zoom y estiramiento automático estilo PixInsight (STF).
   Debayer *superpixel* para OSC.
 - **Análisis batch en paralelo** con [`sep`](https://github.com/kbarbary/sep): FWHM, excentricidad, desviación de
@@ -106,8 +106,9 @@ motivos escritos en español, se convierten al abrirlos. Las notas de referencia
 - **Marcas manuales ✋**: acepta o rechaza a mano cualquier toma; la marca se respeta al reanalizar, cambiar de nivel u
   organizar.
 - **Importar** las tomas de la noche desde el USB del ASIAIR / Stellavita (automático) o cualquier carpeta (manual) a una
-  carpeta base: una carpeta por objeto, biblioteca de calibración compartida, copiar o mover con seguridad y resumen antes de hacer nada.
-- **Organización por filtro**: `organized/<FILTRO>/`, `all/` y `rejected/`, con nombres de filtro unificados
+  librería: cada toma va a su cámara, sesión, objeto y filtro; darks y bias a la calibración maestra del mes; copiar o
+  mover con seguridad y resumen antes de hacer nada.
+- **Organización por filtro**: al analizar, las tomas van solas a `light/<FILTRO>/` o `rejected/`, con nombres de filtro unificados
   (Blue/B → **B**, Hydrogen-alpha/Ha → **Ha**, Sulphur II/S → **SII**…).
 - **Ignora** apilados, masters de calibración, intermedios procesados y archivos que no son FITS, para no moverlos
   por error. Las vistas previas JPG de ASIAIR se apartan a `previews/`.
@@ -242,70 +243,73 @@ antes de construir sale una consola con los errores. El workflow de GitHub Actio
 
 ## Guía de uso
 
-La app abre en la **Biblioteca**, la pantalla principal. Trabaja con una **carpeta base** donde cada subcarpeta es un
-objeto (`<base>/M42/`, `<base>/IC342/`…). Dentro de cada objeto busca, de forma recursiva, los archivos `.fits`, `.fit`
-y `.fts`. La carpeta de cada objeto es su **Carpeta Raíz**.
+La app abre en la **Biblioteca**, la pantalla principal. Trabaja con una **librería**: una carpeta que la app ordena así:
 
-- Desde la **Biblioteca** se importa y se organiza (mover archivos).
-- Con **🔍 Revisar tomas** se abre la ventana de revisión de **un** objeto: visor Blink y análisis.
+```
+MiLibreria/
+├── library.db                              ← catálogo (SQLite); se rehace reescaneando
+└── ASI2600MC/                              ← una carpeta por cámara
+    ├── 00_CALIBRACION_MAESTRA/
+    │   └── 2026-12/
+    │       ├── Bias/
+    │       └── Darks/
+    └── 2026/
+        └── Session_2026-12-02_Tubo_0.8x/   ← noche de inicio, telescopio y reductor
+            ├── Flats/
+            ├── DarkFlats/                  ← opcional
+            └── NGC5139/
+                ├── fits_organizer_session.json   ← lo que la app sabe de este objeto
+                ├── light/<FILTRO>/               ← tomas aceptadas por filtro
+                ├── all/                          ← solo mientras está preparado para APP
+                ├── rejected/
+                ├── stacked/                      ← tus masters (.fits / .xisf)
+                └── processed/                    ← tus TIFF / JPG / PNG
+```
+
+- La **cámara** sale de `INSTRUME` (y `BAYERPAT` para distinguir color de mono).
+- Una **sesión** es el tren óptico sin cambios (misma cámara, telescopio y reductor). Noches con hasta 7 días de
+  separación y el mismo tren siguen en la misma sesión; el nombre usa la primera noche. El ángulo de rotación de la
+  cámara no se tiene en cuenta.
+- La **noche** es la fecha de (hora local − 12 h).
+- `library.db` es solo un índice: si lo borras, se rehace al leer la librería. El estado de cada toma vive en el
+  `fits_organizer_session.json` de su objeto.
+- Las carpetas organizadas con versiones anteriores (`<objeto>/organized/`, `_Calibracion/`) se siguen viendo; no se
+  migran solas.
 
 ### La Biblioteca
 
 ![Biblioteca](screenshots/library.png)
 
-- **📂 Abrir carpeta** elige la carpeta base. La app la recuerda y al arrancar empieza en ella. Si la carpeta elegida es
-  un solo objeto (tiene su JSON de sesión o sus `Light/`, `organized/`…), la lista muestra solo ese objeto.
-- Cada objeto muestra sus tomas, la integración total (suma de `EXPTIME`) por filtro, las tomas aceptadas / rechazadas /
-  sin analizar (según su `fits_organizer_session.json`, si existe) y las noches (hora local − 12 h). Debajo, los lotes de
-  calibración de `_Calibracion/` (Dark, DarkFlat, Flat, Bias).
-- Selecciona uno o varios objetos (`Ctrl`/`⌘` o `Mayús` + clic). **Revisar tomas** (o doble clic) necesita exactamente
-  uno; al cerrar esa ventana se vuelve a la Biblioteca con las cifras actualizadas. `F5` vuelve a leer la carpeta base.
-- La lista en sí no escribe, mueve ni crea nada: solo se mueven archivos con los botones, tras confirmar.
+- **📂 Seleccionar librería** elige la carpeta raíz de la librería. La app la recuerda y al arrancar abre esa.
+- El árbol muestra cámara → año → sesión (con sus flats) → objeto → filtro. Cada objeto indica tomas, integración total
+  (suma de `EXPTIME`), aceptadas / rechazadas / sin analizar y noches. Debajo, la calibración maestra por cámara y mes.
+- **🔍 Revisar tomas** (o doble clic) abre **un** objeto: visor Blink y análisis. Al cerrar se vuelve a la Biblioteca.
+  `F5` vuelve a leer la librería.
+- Para organizar puedes seleccionar uno o varios objetos (`Ctrl`/`⌘` o `Mayús` + clic).
+- Leer la librería no mueve ninguna toma (solo actualiza `library.db`).
 
-### 0. Importar tomas nuevas (opcional)
-**📥 Importar** (Ctrl+I), en la Biblioteca, trae las tomas de una noche desde el USB del ASIAIR / Stellavita, o desde cualquier carpeta, a tu
-**carpeta base** de trabajo. Al pulsar el botón se pide primero la carpeta base: el selector se abre en la de la Biblioteca
-y, si lo cancelas, no se importa nada.
+### 0. Importar tomas nuevas
+**📥 Importar** (Ctrl+I) trae las tomas desde el USB del ASIAIR / Stellavita, o desde cualquier carpeta, a la librería
+elegida.
 
 - **Automático**: la app lista solo las **unidades externas** (USB, tarjeta SD, FireWire; en macOS también lo que el
-  sistema declare como no interno, p. ej. Thunderbolt). Los discos NVMe/SATA internos, las unidades de red, las imágenes
-  de disco y las unidades cuyo tipo no se pueda determinar nunca se recorren (para esos, modo Manual). Un SSD en carcasa
-  USB cuenta como externo; en Windows una carcasa NVMe Thunderbolt se declara como NVMe y necesita el modo Manual. En
-  esas unidades reconoce por contenido un **ASIAIR** (`ASIAIR/` con `Autorun/`, `Plan/` o `log/`) o un **Stellavita** (`StellaVita/`
-  con `sequence/` o `flatassistant/`). Muestra los objetos, el tipo de toma (Light, Dark, Flat, DarkFlat, Bias), la cantidad,
-  el tamaño y las noches, y permite marcar qué importar. Live, Preview, Video, los logs y las miniaturas se ignoran.
-  El objeto sale de la carpeta (ASIAIR) o de la secuencia (Stellavita), porque ninguno escribe `OBJECT` en el FITS;
-  `IC342`, `IC_342` e `IC 342` son el mismo objeto (y `M74` = `M_74` = `M 74`).
-  **Cualquier otra unidad externa** con archivos FITS también aparece en la lista: se busca en
-  toda la unidad en un hilo aparte (con progreso y botón Cancelar; se saltan carpetas del sistema como `System Volume
-  Information` o `$RECYCLE.BIN`). El tipo sale de `IMAGETYP` (el prefijo Light/Dark/Flat/DarkFlat/Bias del nombre es el
-  respaldo) y el objeto del nombre del archivo (`Light_M31_300s_…` → `M31`; catálogos M, NGC, IC, C, Sh2, LDN) o de una
-  carpeta con nombre de catálogo. Las lights cuyo objeto no se deduce quedan como **Sin objeto**: haz doble clic en la
-  fila y escribe el nombre antes de importar.
-- **Manual**: arrastra carpetas o FITS a la zona grande, o haz clic en ella para elegir una carpeta (normalmente la del
-  USB). Solo se usan `.fit`/`.fits`/`.fts`; el tipo sale de `IMAGETYP` y el objeto del nombre de la carpeta o del archivo.
-- **Destino**: `<base>/<Objeto>/Light/` para las lights (cada carpeta de objeto es una Carpeta Raíz que puedes abrir) y una
-  biblioteca de calibración compartida: `<base>/_Calibracion/Dark|DarkFlat|Bias/<fecha>_<exposición,gain,temp>/` y
-  `<base>/_Calibracion/Flat/<fecha>_<filtro>/`. La calibración no se copia dentro de cada objeto ni se empareja sola (los
-  darks de flats, escritos como `Dark Flat`, `DarkFlat` o `FlatDark`, son un tipo propio y no se mezclan con los darks);
-  el resumen solo avisa si a las lights importadas les falta un filtro de flats (y sugiere el lote de flats más reciente
-  de la biblioteca) o si los flats tienen otra medida que las lights.
-- **Noche**: `DATE-OBS` (UTC) convertido a la zona horaria del PC; noche = fecha de (hora local − 12 h).
-- **COPIAR ARCHIVOS / MOVER ARCHIVOS** y una casilla **ORGANIZAR**, las tres cubiertas por *Recordar mi elección* (se
-  guarda en los ajustes de la app y siempre se puede cambiar).
-- **Al terminar la importación** la app lista los objetos importados, todos marcados, y pregunta cuáles analizar. Los
-  marcados se abren uno a uno y solo se analizan sus tomas nuevas (se conserva el análisis previo); al terminar se
-  vuelve a la Biblioteca. Con ORGANIZAR marcada, además cada uno se organiza con ORGANIZE FILES según su nivel de rechazo (aceptadas →
-  `organized/`, rechazadas → `rejected/`). Si hace falta confirmar un filtro o la pregunta corrector/reductor, se
-  pregunta una vez por objeto. *No analizar* solo cierra el diálogo.
-    MOVER vacía el USB: cada archivo se copia a un `.part`, se verifica (tamaño y encabezado legible), se renombra y solo
-  entonces se borra de la unidad. Nunca se sobrescribe: mismo nombre y tamaño se salta (cuenta también un archivo que ya
-  esté en el objeto, aunque lo hayas organizado), mismo nombre con otro tamaño recibe el sufijo `_1`. Si algo falla, ese
-  archivo se queda en la unidad. Solo se eliminan carpetas vacías dentro de las carpetas de imágenes importadas; los
-  logs y otras carpetas no se tocan.
-- Siempre se muestra un **resumen** (objetos, noches, archivos, tamaño, espacio libre, qué se salta, copiar o mover) antes
-  de hacer nada, y se bloquea si no hay espacio suficiente. El progreso muestra la velocidad y se puede cancelar en
-  cualquier momento sin dejar archivos a medias. Cada importación anota lo que hizo en `<base>/_Importaciones/`.
+  sistema declare como no interno). Los discos internos, las unidades de red y las imágenes de disco no se recorren.
+  Reconoce por contenido un **ASIAIR** o un **Stellavita**; cualquier otra unidad externa con FITS también aparece.
+  El tipo sale de `IMAGETYP` (o del nombre) y el objeto de la carpeta, la secuencia o el nombre del archivo; `IC342`,
+  `IC_342` e `IC 342` son el mismo. Las lights sin objeto se importan si escribes el nombre (doble clic en la fila).
+- **Manual**: arrastra carpetas o FITS a la zona grande, o haz clic para elegir una carpeta.
+- **Telescopio y reductor**: la app los propone por `FOCALLEN` entre los que ya tienes guardados, y los confirmas en el
+  resumen. Si no hay ninguno que case, hay varios posibles o falta `FOCALLEN`, tienes que elegirlo o crear uno nuevo
+  (nombre y focal, o nombre y factor). La elección se recuerda. En el resumen también puedes cambiar a qué sesión van
+  unas noches.
+- **Destino**: lights en `<sesión>/<Objeto>/light/<FILTRO>/`; flats y dark flats en la sesión (si no hay ninguna cercana,
+  en la anterior más reciente del mismo tren, con aviso); darks y bias en `00_CALIBRACION_MAESTRA/<AAAA-MM>/`.
+- **COPIAR ARCHIVOS / MOVER ARCHIVOS**, con *Recordar mi elección*. MOVER copia, verifica y solo entonces borra del
+  origen. Nunca se sobrescribe: una toma que ya está en la librería se salta; si coincide el nombre pero el contenido es
+  otro, recibe el sufijo `_1`.
+- Siempre se muestra un **resumen** antes de hacer nada y se bloquea si no hay espacio. Se puede cancelar sin dejar
+  archivos a medias. Cada importación se anota en `<librería>/_Importaciones/`.
+- Importar no analiza ni pregunta qué analizar: se hace después, un objeto cada vez, con **Revisar tomas**.
 
 ![Importar: qué importar](screenshots/en/import_select.png)
 ![Importar: resumen](screenshots/en/import_summary.png)
@@ -347,39 +351,25 @@ botones **Todas · Aceptadas · Rechazadas** filtran la lista por estado.
 
 El clic derecho en la lista ofrece además «Mostrar en el Explorador/Finder», «Copiar nombre» y «Copiar ruta completa».
 
-### 4. Organizar (en la Biblioteca)
+### 4. Organizar
 
-Organizar **no es lo mismo que analizar**: se puede ordenar sin haber analizado. Los botones actúan sobre los objetos
-seleccionados, cada uno con su propio nivel de rechazo y sus ajustes. Antes de mover nada se muestra un **resumen por
-objeto** y hay que confirmarlo.
+**Al analizar un objeto, sus tomas se colocan solas**: aceptadas en `light/<FILTRO>/` y rechazadas en `rejected/`. Si
+cambias marcas o el nivel, se recolocan al cerrar la ventana de revisión.
 
-| Botón | Sin análisis | Con análisis o marcas ✋ |
-|---|---|---|
-| **ORGANIZE FILES** | Todas las tomas → `organized/<FILTRO>/` | Aceptadas → `organized/<FILTRO>/`, Rechazadas → `rejected/` |
-| **SEND TO SINGLE FOLDER** | Aceptadas → `all/` (tras organizar) | Igual, y las Rechazadas → `rejected/` |
-| **REORGANIZE** | Vuelta de `all/` a `organized/<FILTRO>/` | Igual |
-| **🗑 Enviar Rechazadas a la Papelera** | No hay rechazadas | Solo las Rechazadas, a la papelera del sistema (recuperable) |
+Desde la Biblioteca, sobre los objetos seleccionados y con un resumen previo:
 
-- ORGANIZE FILES lleva además las vistas previas JPG/PNG de las tomas a `previews/`.
-- Un FITS ilegible cuenta como rechazado y va a `rejected/`.
-- Los darks, flats o bias sueltos dentro de la carpeta de un objeto no son tomas suyas: no se mueven.
-- Una carpeta que contiene otros objetos, o con el JSON de sesión dañado, no se toca.
-- Cualquier botón de movimiento coloca **todas** las tomas según su estado actual, así que puedes cambiar marcas después
-  de organizar y volver a pulsarlo. Si un nombre ya existe en el destino, se añade `_1`, `_2`…
+| Botón | Qué hace |
+|---|---|
+| **ORGANIZE FILES** | Ordena sin necesidad de analizar: `light/<FILTRO>/` (y `rejected/` si hay análisis o marcas ✋) |
+| **PREPARE FOR APP** | Mueve las aceptadas de `light/<FILTRO>/` a `all/`, todas juntas, para el *Astro Pixel Processor* |
+| **RESTORE FROM ALL** | Devuelve cada toma de `all/` a su filtro |
+| **🗑 Enviar Rechazadas a la Papelera** | Solo las rechazadas, a la papelera del sistema (recuperable) |
 
-Resultado típico:
-
-```
-M42/
-├── fits_organizer_session.json     ← lo que la app sabe de este objeto
-├── organized/
-│   ├── Ha/
-│   ├── OIII/
-│   └── SII/
-├── all/                            ← vacía salvo con SEND TO SINGLE FOLDER
-├── rejected/
-└── previews/                       ← JPG de vista previa de ASIAIR, si los hay
-```
+- `all/` es temporal: al entrar a revisar un objeto las tomas vuelven a su filtro, y al abrir la app se ofrece
+  devolverlas. El movimiento se anota en el objeto, así que un cierre a medias se puede deshacer.
+- Se llevan a `previews/` las vistas JPG/PNG de las tomas. Un FITS ilegible cuenta como rechazado.
+- Los darks, flats o bias sueltos dentro de un objeto no se mueven. Nunca se sobrescribe: si el nombre existe, se añade
+  `_1`, `_2`…
 
 ### Aceptar o rechazar a mano (✋)
 `Espacio`/`X`, la casilla, el clic derecho o *Edición → Aceptar / Rechazar manualmente* fijan el estado de una toma
@@ -423,7 +413,7 @@ Todo lo que la app sabe de un objeto está en **`fits_organizer_session.json`, d
 ningún otro sitio. La carpeta del objeto lleva consigo su análisis y la app es portátil.
 
 - **Si borras el JSON, la app no sabe nada de esa carpeta**: al reabrir, todas las tomas salen sin analizar, sin
-  marcas y con los ajustes por defecto, **aunque existan `organized/`, `all/` o `rejected/`**. La app no deduce el
+  marcas y con los ajustes por defecto, **aunque existan `light/`, `all/` o `rejected/`**. La app no deduce el
   estado de la subcarpeta donde esté cada toma.
 - Si el JSON y la subcarpeta no coinciden (por ejemplo, moviste a mano una toma Aceptada a `rejected/`), **manda el
   JSON**: la barra de estado lo avisa y ORGANIZE FILES la pone en su sitio.
@@ -466,7 +456,7 @@ Formato (resumido):
   },
   "frames": [                        // una entrada por toma
     {
-      "rel_path": "organized/Ha/Light_M42_Ha_0001.fits",
+      "rel_path": "light/Ha/Light_M42_Ha_0001.fits",
       "name": "Light_M42_Ha_0001.fits", "size": 50112000, "mtime": 1733700000.0, "qhash": "…",
       "algo_version": 3, "analyzed_at": "…", "e_per_adu": 0.25,
       "metrics": { "fwhm": 3.1, "eccentricity": 0.42, "background": 812.0, "bg_rate": 2.7,
@@ -485,7 +475,7 @@ Formato (resumido):
 **Migración**: las versiones anteriores al 2026-12-08 usaban `fits_analysis.json`. Al abrir una carpeta con ese
 archivo, se renombra a `fits_organizer_session.json` y se recuperan sus métricas y estados; no se borra nada.
 
-La app solo guarda en su propia carpeta `fits_organizer_settings.json`, con la carpeta base, la última carpeta
+La app solo guarda en su propia carpeta `fits_organizer_settings.json`, con la librería, la última carpeta
 revisada y el idioma de la interfaz. Nada de objetos.
 
 ## Archivos que la app ignora
@@ -520,7 +510,8 @@ de la tabla están en la raíz. El núcleo no depende de Qt; la interfaz está e
 
 | Archivo | Contenido |
 |---|---|
-| `library.py` / `library_window.py` | Biblioteca (pantalla principal): escaneo de la carpeta base, árbol y botones |
+| `library.py` / `library_window.py` | Biblioteca (pantalla principal): escaneo de la librería, árbol y botones |
+| `structure.py` · `catalog.py` · `sessions.py` | Rutas de la librería, `library.db` (equipos y sesiones) y reparto de noches en sesiones |
 | `library_ops.py` | Organizar y Papelera sobre los objetos seleccionados (sin Qt) |
 | `main.py` | Ventana de revisión, tema oscuro, tabla de tomas, resumen por filtro, visor Blink |
 | `i18n.py` | Idioma de la interfaz: `tr(es, en)`, plurales, idioma del sistema |
@@ -533,7 +524,7 @@ de la tabla están en la raíz. El núcleo no depende de Qt; la interfaz está e
 | `filter_names.py` · `filter_match.py` · `filter_dialog.py` | Nombre único de cada filtro, reconocimiento y diálogos |
 | `importer.py` · `import_dialog.py` | Importar desde USB del ASIAIR / Stellavita o carpetas (núcleo sin Qt y diálogo) |
 | `import_log.py` | Registro de cada importación y cómo deshacerla |
-| `file_organizer.py` | `organized/`, `all/`, `rejected/`, `previews/`, movimientos y Papelera |
+| `file_organizer.py` | `light/`, `all/` (con registro), `rejected/`, `previews/`, movimientos y Papelera |
 | `analysis_cache.py` | JSON de sesión por carpeta (guardar, restaurar, migrar) |
 | `stack_detect.py` · `ignored_dialog.py` | Detección de apilados, masters y no-FITS, y su diálogo |
 | `workers.py` | Hilos, multiproceso del análisis y precarga del Blink |
@@ -546,6 +537,7 @@ de la tabla están en la raíz. El núcleo no depende de Qt; la interfaz está e
 ## Pruebas
 
 ```bash
+python -m pytest tests/test_libreria.py   # librería, sesiones, library.db, all/ y Deimportar (requiere pytest)
 python tests/test_rejection_json.py .     # motor de rechazo con métricas reales, sin Qt ni FITS
 python tests/test_i18n.py .               # ningún texto en español sin traducir; motivos en los dos idiomas
 python tests/test_import.py .             # núcleo de importación con carpetas sintéticas ASIAIR / Stellavita, sin Qt

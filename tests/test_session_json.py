@@ -181,14 +181,14 @@ def main():
     assert not (A / ac.LEGACY_FILENAME).exists() and (A / ac.SESSION_FILENAME).exists(), "renombrado"
     assert all(f.analyzed for f in win.model.frames)
     assert win.rej_config.level == 4, "toma la configuración antigua de la app (legacy_session)"
-    assert win.mode == fo.MODE_ALL, win.mode       # las aceptadas siguen en all/
+    assert win.mode == fo.MODE_ORGANIZED, win.mode # analizar colocó las tomas en light/ y rejected/
     msg = win.statusBar().currentMessage()
     assert "migrada" in msg, msg
     win._flush_cache_save()
     d = sess(A)
     assert d["format"] == ac.SESSION_FORMAT and d["session"]["rejection"]["level"] == 4
     print("4 migración: fits_analysis.json → fits_organizer_session.json, métricas intactas, nivel antiguo (4) y "
-          "disposición all · aviso:", msg[msg.find("sesión antigua"):][:90])
+          "disposición organizada · aviso:", msg[msg.find("sesión antigua"):][:90])
 
     # --- 5 una ventana nueva sin carpeta arranca con la configuración por defecto ------------------
     win.close(); app.processEvents()

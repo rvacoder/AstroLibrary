@@ -2,18 +2,18 @@
 library.py
 ==========
 
-Modelo y escaneo de la **Biblioteca** (fase 1): resume lo que hay en una carpeta base. Sin Qt.
+Modelo y escaneo de la **Biblioteca**: resume lo que hay en la librería. Sin Qt.
 
-**Solo lectura** (lo que mueve archivos desde la Biblioteca está en ``library_ops.py``): no escribe, mueve, renombra ni crea nada (tampoco el JSON de sesión ni la migración del
-antiguo ``fits_analysis.json``). No abre las imágenes: usa los encabezados FITS y el JSON de sesión de cada objeto.
+**No mueve ni cambia nada de las tomas** (lo que mueve está en ``library_ops.py``): no escribe JSON de sesión ni migra el
+antiguo ``fits_analysis.json``. Lo único que escribe es ``library.db``, el índice de la librería (``catalog.py``).
+No abre las imágenes: usa los encabezados FITS y el JSON de sesión de cada objeto.
 
-Disposición actual (la que crea Importar)::
+Estructura (``structure.py``)::
 
-    <base>/<Objeto>/…                              una Carpeta Raíz por objeto
-    <base>/_Calibracion/<Tipo>/<lote>/…            Dark, DarkFlat, Flat, Bias
+    <librería>/<CÁMARA>/<AAAA>/Session_…/<OBJETO>/          una Carpeta Raíz por objeto y sesión
+    <librería>/<CÁMARA>/00_CALIBRACION_MAESTRA/<AAAA-MM>/{Bias,Darks}/
 
-Cuando llegue la estructura Cámara/Año/Sesión, lo que cambia es ``object_dirs`` y ``scan_calibration``; el resto
-(estadísticas por objeto y filtro) se reutiliza.
+Las carpetas de la disposición anterior (``<librería>/<Objeto>/`` y ``_Calibracion``) se siguen listando aparte.
 
 Las cifras de cada objeto son las que vería el visor al abrirlo: mismas tomas (``file_organizer.load_project``,
 sin apilados ni masters) y mismos estados (``AnalysisCache.match_and_restore``).
@@ -22,14 +22,17 @@ sin apilados ni masters) y mismos estados (``AnalysisCache.match_and_restore``).
 from __future__ import annotations
 
 import os
+import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
 
 from . import analysis_cache as ac
+from . import catalog as cat
 from . import equipment as eq
 from . import file_organizer as fo
 from . import importer as im
+from . import structure as st
 from .filter_names import canonical_filter_name
 from .i18n import tr
 
@@ -82,7 +85,21 @@ class LibraryObject:
     ignored: int = 0                                 # apilados, masters, procesados (los que el visor ignora)
     has_session: bool = False
     session_error: Optional[str] = None
-    layout: str = fo.MODE_NONE                       # disposición guardada (botón SEND TO SINGLE FOLDER / REORGANIZE)
+    layout: str = fo.MODE_NONE                       # disposición guardada en su JSON
+    camera: str = ""                                 # vacíos en la disposición anterior
+    year: str = ""
+    session: str = ""                                # nombre de la carpeta Session_…
+    prepared: bool = False                           # hay tomas en all/ (preparado para APP)
+
+
+@dataclass
+class SessionRow:
+    camera: str
+    year: str
+    name: str
+    path: Path
+    flats: int = 0
+    darkflats: int = 0
 
 
 @dataclass
@@ -103,6 +120,7 @@ class LibraryScan:
     loose_files: int = 0                                  # FITS sueltos en la propia base
     errors: list = field(default_factory=list)            # (carpeta, texto)
     cancelled: bool = False
+    sessions: list = field(default_factory=list)          # SessionRow
 
 
 def _subdirs(folder: Path) -> list[Path]:
@@ -122,7 +140,7 @@ def is_object_folder(base: Path) -> bool:
     """¿La carpeta elegida como base es en realidad un solo objeto? (tiene su sesión o su estructura de carpetas)"""
     try:
         names = {p.name.lower() for p in _subdirs(base)}
-        if names & {im.CALIB_DIR.lower(), "_importaciones"}:
+        if names & {im.CALIB_DIR.lower(), "_importaciones"} or (base / cat.DB_NAME).is_file()             or cat.camera_dirs(base):
             return False
         return (base / ac.SESSION_FILENAME).is_file() or (base / ac.LEGACY_FILENAME).is_file()             or bool(names & {*fo.MANAGED_DIRS, "light"})
     except OSError:
@@ -155,6 +173,11 @@ def scan_object(folder: Path, progress: ProgressCb = _noop, cancelled: CancelCb 
     if cache.legacy and cache.entries and not layout:
         layout = fo.detect_mode(folder, frames)
     obj.layout = layout if layout in (fo.MODE_ORGANIZED, fo.MODE_ALL) else fo.MODE_NONE
+    obj.prepared = fo.is_prepared(folder)
+    session = st.parse_session_name(folder.parent.name)
+    if session:
+        obj.session, obj.year = folder.parent.name, folder.parent.parent.name
+        obj.camera = folder.parent.parent.parent.name
     profile = (cache.session or {}).get("filter_profile")
     settings = eq.FilterSettings.from_dict(profile)
     for f in frames:
@@ -174,9 +197,33 @@ def scan_object(folder: Path, progress: ProgressCb = _noop, cancelled: CancelCb 
     return obj
 
 
+def _batch(kind: str, name: str, folder: Path) -> CalibBatch:
+    entry = CalibBatch(kind, name, folder)
+    for path in fo.find_fits_files(folder):
+        try:
+            entry.bytes += path.stat().st_size
+        except OSError:
+            continue
+        entry.files += 1
+    return entry
+
+
 def scan_calibration(base: Path, cancelled: CancelCb = _never) -> list[CalibBatch]:
-    """Lotes de ``_Calibracion/<Tipo>/<lote>/`` (cuenta archivos y tamaño; no lee los FITS)."""
+    """Calibración maestra de cada cámara (``<mes>/Darks|Bias``) y lotes de ``_Calibracion`` (disposición anterior).
+    Cuenta archivos y tamaño; no lee los FITS."""
     out: list[CalibBatch] = []
+    for camera in cat.camera_dirs(base):
+        master = camera / st.MASTER_DIR
+        if not master.is_dir():
+            continue
+        for month in _subdirs(master):
+            for folder, kind in ((st.DARKS_DIR, im.KIND_DARK), (st.BIAS_DIR, im.KIND_BIAS)):
+                if cancelled():
+                    return out
+                if (month / folder).is_dir():
+                    entry = _batch(kind, f"{camera.name} · {month.name}", month / folder)
+                    if entry.files:
+                        out.append(entry)
     for kind in CALIB_KINDS:
         folder = Path(base) / im.CALIB_DIR / kind
         if not folder.is_dir():
@@ -184,26 +231,47 @@ def scan_calibration(base: Path, cancelled: CancelCb = _never) -> list[CalibBatc
         for batch in _subdirs(folder):
             if cancelled():
                 return out
-            entry = CalibBatch(kind, batch.name, batch)
-            for path in fo.find_fits_files(batch):
-                try:
-                    entry.bytes += path.stat().st_size
-                except OSError:
-                    continue
-                entry.files += 1
+            entry = _batch(kind, batch.name, batch)
             if entry.files:
                 out.append(entry)
     return out
 
 
+def scan_sessions(base: Path) -> tuple[list[SessionRow], list[Path]]:
+    """Sesiones de la estructura y las carpetas de objeto que contienen."""
+    rows, folders = [], []
+    for camera in cat.camera_dirs(base):
+        for year in _subdirs(camera):
+            if not st.is_year(year.name):
+                continue
+            for session in _subdirs(year):
+                if not st.parse_session_name(session.name):
+                    continue
+                row = SessionRow(camera.name, year.name, session.name, session)
+                for child in _subdirs(session):
+                    if child.name == st.FLATS_DIR:
+                        row.flats = len(fo.find_fits_files(child))
+                    elif child.name == st.DARKFLATS_DIR:
+                        row.darkflats = len(fo.find_fits_files(child))
+                    else:
+                        folders.append(child)
+                rows.append(row)
+    return rows, folders
+
+
 def scan_library(base: Path, progress: ProgressCb = _noop, cancelled: CancelCb = _never) -> LibraryScan:
-    """Escanea la carpeta base. ``progress(hechos, total, texto)`` cuenta objetos; un objeto con error no detiene
+    """Escanea la librería. ``progress(hechos, total, texto)`` cuenta objetos; un objeto con error no detiene
     los demás."""
     base = Path(base)
     scan = LibraryScan(base)
     single = is_object_folder(base)
     try:
-        folders = [base] if single else object_dirs(base)
+        if single:
+            folders = [base]
+        else:
+            scan.sessions, folders = scan_sessions(base)
+            cameras = set(cat.camera_dirs(base))
+            folders += [p for p in object_dirs(base) if p not in cameras]
         with os.scandir(base) as it:
             scan.loose_files = 0 if single else sum(1 for e in it if e.is_file() and im.is_fits_name(e.name))
     except OSError as exc:
@@ -229,10 +297,11 @@ def scan_library(base: Path, progress: ProgressCb = _noop, cancelled: CancelCb =
             break
         if obj.total.frames:
             scan.objects.append(obj)
-        else:
+        elif not obj.session:
             scan.other_folders.append(folder.name)
     # Sin objetos pero con FITS sueltos: la propia carpeta es el objeto (carpeta de una sesión sin estructura)
-    if not scan.objects and scan.loose_files and not cancelled() and not (base / im.CALIB_DIR).is_dir():
+    if not scan.objects and not scan.sessions and scan.loose_files and not cancelled() \
+            and not (base / im.CALIB_DIR).is_dir():
         try:
             obj = scan_object(base, cancelled=cancelled)
             if obj.total.frames:
@@ -242,8 +311,11 @@ def scan_library(base: Path, progress: ProgressCb = _noop, cancelled: CancelCb =
     if not cancelled():
         try:
             scan.calibration = scan_calibration(base, cancelled)
-        except OSError as exc:
-            scan.errors.append((im.CALIB_DIR, str(exc)))
+            catalog = cat.Catalog(base)
+            if not single and (scan.sessions or catalog.exists):
+                catalog.refresh()
+        except (OSError, sqlite3.Error) as exc:
+            scan.errors.append((cat.DB_NAME, str(exc)))
     scan.cancelled = cancelled()
     progress(total, total, "")
     return scan

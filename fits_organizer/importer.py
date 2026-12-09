@@ -2,21 +2,21 @@
 importer.py
 ===========
 
-Importar tomas nuevas (USB del ASIAIR / Stellavita, tarjeta o cualquier carpeta) a la carpeta base de trabajo.
+Importar tomas nuevas (USB del ASIAIR / Stellavita, tarjeta o cualquier carpeta) a la **librería**.
 
-Destino dentro de la **carpeta base**:
+Destino (ver ``structure.py``)::
 
-    <base>/<Objeto>/Light/                              lights (una carpeta por objeto: es una Carpeta Raíz)
-    <base>/_Calibracion/Dark/<fecha>_<exp>_<gain>_<temp>/   biblioteca compartida de darks
-    <base>/_Calibracion/Bias/<fecha>_<exp>_<gain>_<temp>/   ... de bias
-    <base>/_Calibracion/Flat/<fecha>_<filtro>/              ... de flats
-    <base>/_Calibracion/DarkFlat/<fecha>_<exp>_<gain>_<temp>/  ... de darks de flats (tipo propio, no son darks)
+    <librería>/<CÁMARA>/<AAAA>/Session_<fecha>_<TUBO>[_<REDUCTOR>]/<OBJETO>/light/<FILTRO>/   lights
+    <librería>/<CÁMARA>/<AAAA>/Session_…/{Flats,DarkFlats}/                                    flats de la sesión
+    <librería>/<CÁMARA>/00_CALIBRACION_MAESTRA/<AAAA-MM>/{Darks,Bias}/                         darks y bias
 
-La calibración no se copia dentro de cada objeto y no se empareja sola: solo se avisa si faltan flats.
+La cámara sale de INSTRUME (y BAYERPAT); el tubo y el reductor, de FOCALLEN y el catálogo de la librería, siempre
+confirmables antes de importar; la sesión, de ``sessions.assign``.
 
 Reglas de seguridad (ver ai_data/CONVENTIONS.md «Importar»):
-- Solo se escribe dentro de la base; de la fuente solo se borra (modo mover) lo que ya está verificado en destino.
-- Nunca se sobrescribe: mismo nombre y tamaño → se salta; mismo nombre y otro tamaño → sufijo ``_1``, ``_2``…
+- Solo se escribe dentro de la librería; de la fuente solo se borra (modo mover) lo verificado en destino.
+- Nunca se sobrescribe: mismo archivo (nombre, tamaño y huella) ya presente en esa cámara → se salta; mismo nombre y
+  otro contenido en la carpeta de destino → sufijo ``_1``, ``_2``…
 - Copia a ``nombre.part``, se verifica (tamaño y encabezado legible) y solo entonces se renombra.
 - Se rechazan los enlaces simbólicos que escapen de la carpeta de origen y los nombres con ``..``.
 
@@ -25,6 +25,7 @@ Este módulo no depende de Qt. Las funciones largas reciben ``progress`` y ``can
 
 from __future__ import annotations
 
+import filecmp
 import os
 import re
 import shutil
@@ -36,6 +37,8 @@ from datetime import datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 from typing import Callable, Iterable, Optional, Sequence
 
+from . import sessions as ss
+from . import structure as st
 from .drive_types import external_drives
 from .fits_processor import FITS_EXTENSIONS
 from .i18n import plural, tr
@@ -43,8 +46,8 @@ from .i18n import plural, tr
 KIND_LIGHT, KIND_DARK, KIND_FLAT, KIND_BIAS = "Light", "Dark", "Flat", "Bias"
 KIND_DARKFLAT = "DarkFlat"
 KINDS = (KIND_LIGHT, KIND_DARK, KIND_FLAT, KIND_DARKFLAT, KIND_BIAS)
-CALIB_DIR = "_Calibracion"          # biblioteca compartida dentro de la base
-LIGHT_DIR = "Light"
+CALIB_DIR = "_Calibracion"          # calibración de la disposición anterior (solo se lee)
+LIGHT_DIR = "light"
 PART_SUFFIX = ".part"
 NO_FILTER = "NoFilter"              # carpeta de flats sin FILTER en el encabezado
 
@@ -149,6 +152,11 @@ def _num(value) -> Optional[float]:
         return float(value)
     except (TypeError, ValueError):
         return None
+
+
+def _positive(value) -> Optional[float]:
+    number = _num(value)
+    return number if number and number > 0 else None
 
 
 _DARKFLAT = re.compile(r"dark[\s_\-]*flat|flat[\s_\-]*dark")
@@ -483,6 +491,13 @@ class ImportItem:
     naxis: Optional[tuple] = None
     creator: str = ""
     root: Optional[Path] = None     # raíz de escaneo: de ahí nunca se sale ni se borra
+    instrume: str = ""
+    bayer: str = ""
+    focal: Optional[float] = None   # FOCALLEN en mm
+
+    @property
+    def camera(self) -> str:
+        return st.camera_slug(self.instrume, self.bayer)
 
     @property
     def name(self) -> str:
@@ -637,7 +652,10 @@ def scan_paths(paths: Iterable, *, tz: Optional[tzinfo] = None, progress: Callab
             night=night_of(hdr.get("DATE-OBS"), f.name, f.stat().st_mtime, tz),
             filter=str(hdr.get("FILTER") or "").strip(),
             exp=_num(hdr.get("EXPTIME", hdr.get("EXPOSURE"))), gain=_num(hdr.get("GAIN")),
-            temp=_num(hdr.get("CCD-TEMP")), naxis=naxis, creator=creator, root=root))
+            temp=_num(hdr.get("CCD-TEMP")), naxis=naxis, creator=creator, root=root,
+            instrume=str(hdr.get("INSTRUME") or "").strip(),
+            bayer=str(hdr.get("BAYERPAT") or hdr.get("COLORTYP") or "").strip(),
+            focal=_positive(hdr.get("FOCALLEN", hdr.get("FOCAL")))))
     return result
 
 
@@ -724,11 +742,11 @@ class PlanWarning:
     def text(self) -> str:
         p = self.params
         if self.code == "missing_flats":
-            if p.get("suggest"):
-                return tr("Faltan flats para el filtro {f}. Lote más reciente de la biblioteca: {s}.",
-                          "No flats for filter {f}. Most recent batch in the library: {s}.", f=p["filter"], s=p["suggest"])
-            return tr("Faltan flats para el filtro {f} y la biblioteca no tiene ninguno.",
-                      "No flats for filter {f} and the library has none.", f=p["filter"])
+            return tr("{s}: faltan flats del filtro {f}.", "{s}: no flats for filter {f}.", s=p["session"], f=p["filter"])
+        if self.code == "flats_previous":
+            return tr("Los flats del {n} no tienen lights cerca: van a la sesión anterior {s}.",
+                      "The flats from {n} have no lights nearby: they go to the previous session {s}.",
+                      n=p["nights"], s=p["session"])
         if self.code == "naxis":
             return tr("Los {k} «{g}» miden {a} px y las lights {b} px: no son del mismo sensor o modo.",
                       "The {k} “{g}” are {a} px and the lights {b} px: not the same sensor or mode.",
@@ -772,8 +790,25 @@ class ImportPlan:
     warnings: list = field(default_factory=list)
     blockers: list = field(default_factory=list)      # textos: impiden ejecutar
     free_bytes: int = 0
-    objects: dict = field(default_factory=dict)       # objeto → Dir de la carpeta de lights
+    objects: dict = field(default_factory=dict)       # objeto (u «objeto · sesión») → carpeta del objeto
     no_object: int = 0
+    trains: list = field(default_factory=list)        # TrainGroup: tubo y reductor a confirmar
+    segments: list = field(default_factory=list)      # sessions.Segment que reciben algo
+    sessions: list = field(default_factory=list)      # catalog.Session que ya existían (de esas cámaras)
+
+    @property
+    def trees(self) -> list:
+        """Carpetas de primer nivel de la librería en las que se escribe."""
+        return sorted({e.dest.relative_to(self.base).parts[0] for e in self.entries})
+
+    @property
+    def object_dirs(self) -> list:
+        return sorted(set(self.objects.values()))
+
+    def session_dir(self, seg) -> Path:
+        if seg.path is not None:
+            return seg.path
+        return self.base / seg.camera / seg.first[:4] / st.session_name(seg.first, seg.telescope, seg.reducer)
 
     @property
     def to_write(self) -> list:
@@ -833,72 +868,157 @@ def _names_index(folder: Path) -> dict[str, list]:
     return idx
 
 
-def library_flats(base: Path) -> dict[str, list]:
-    """Biblioteca de flats: clave de filtro (canónica, minúsculas) → carpetas de lote ``AAAA-MM-DD_<filtro>`` (ordenadas)."""
-    out: dict[str, list] = {}
-    folder = Path(base) / CALIB_DIR / KIND_FLAT
-    try:
-        names = sorted(e.name for e in os.scandir(folder) if e.is_dir(follow_symlinks=False))
-    except OSError:
-        return out
-    for n in names:
-        m = re.match(r"^\d{4}-\d{2}-\d{2}_(.+)$", n)
-        if m:
-            out.setdefault(_filter_key(m.group(1)), []).append(n)
+def filter_folder(raw: str) -> str:
+    """Carpeta ``light/<FILTRO>``: el mismo nombre canónico que usa la app al organizar."""
+    from .filter_names import canonical_filter_name
+    return safe_name(canonical_filter_name(raw or None)) or NO_FILTER
+
+
+@dataclass
+class TrainGroup:
+    """Tomas de una cámara con la misma focal: necesitan un tubo (y quizá un reductor)."""
+    key: str
+    camera: str
+    focal: Optional[float]
+    frames: int = 0
+    candidates: list = field(default_factory=list)       # [(tubo, reductor | None)] que casan por focal
+    choice: Optional[tuple] = None                        # (tubo, reductor | None) elegido
+    remembered: bool = False
+
+
+def _train_groups(items: list) -> tuple[list, dict]:
+    """Agrupa por cámara y focal (±2 %) lights, flats y darkflats. Devuelve (grupos, {id(item): grupo})."""
+    wanted = [i for i in items if i.kind in (KIND_LIGHT, KIND_FLAT, KIND_DARKFLAT)]
+    groups: dict = {}
+    of: dict = {}
+    for it in sorted((i for i in wanted if i.focal), key=lambda i: (i.camera, i.focal)):
+        same = [g for g in groups.values() if g.camera == it.camera and g.focal
+                and abs(g.focal - it.focal) / it.focal <= 0.02]
+        key = f"{it.camera}|{round(it.focal)}"
+        group = same[0] if same else groups.setdefault(key, TrainGroup(key, it.camera, round(it.focal)))
+        group.frames += 1
+        of[id(it)] = group
+    for it in (i for i in wanted if not i.focal):
+        known = [g for g in groups.values() if g.camera == it.camera and g.focal]
+        if it.kind != KIND_LIGHT and len(known) == 1:        # flats sin FOCALLEN: el único tren del lote
+            group = known[0]
+        else:
+            key = f"{it.camera}|?"
+            group = groups.setdefault(key, TrainGroup(key, it.camera, None))
+        group.frames += 1
+        of[id(it)] = group
+    return sorted(groups.values(), key=lambda g: g.key), of
+
+
+def _master_months(items: list, gap: int = ss.GAP_DAYS) -> dict:
+    """{id(item): «AAAA-MM»} de darks y bias: el mes del primer frame de cada lote (misma cámara, tipo, exposición,
+    ganancia y temperatura en noches cercanas)."""
+    lots: dict = {}
+    for it in items:
+        if it.kind in (KIND_DARK, KIND_BIAS):
+            key = (it.camera, it.kind, it.exp, it.gain, None if it.temp is None else round(it.temp))
+            lots.setdefault(key, []).append(it)
+    out: dict = {}
+    for lot in lots.values():
+        start = previous = None
+        for it in sorted(lot, key=lambda i: i.night):
+            if previous is None or ss._days(previous, it.night) > gap:
+                start = it.night
+            previous = it.night
+            out[id(it)] = start[:7]
     return out
 
 
-def _filter_key(raw: str) -> str:
-    try:
-        from .filter_names import canonical_filter_name
-        return canonical_filter_name(raw or None).lower()
-    except Exception:  # noqa: BLE001
-        return (raw or NO_FILTER).strip().lower()
-
-
 def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Optional[ScanResult] = None,
-               source: Optional[SourceInfo] = None) -> ImportPlan:
-    """Plan de importación de ``items`` (ya filtrados por el usuario) a ``base``. No escribe nada."""
+               source: Optional[SourceInfo] = None, trains: Optional[dict] = None,
+               choices: Optional[dict] = None, sessions: Optional[list] = None) -> ImportPlan:
+    """Plan de importación de ``items`` (ya filtrados por el usuario) a la librería ``base``. No escribe nada.
+
+    ``trains`` = ``{TrainGroup.key: (tubo, reductor | None)}`` confirmados; lo que no venga se resuelve con lo
+    recordado o con la única combinación que case por focal. ``choices`` = ``{sid: sessions.NEW | ruta}``."""
+    from .catalog import Catalog, find_sessions
     base = Path(base)
     plan = ImportPlan(base=base, move=move)
     items = list(items)
     if not base.is_dir():
-        plan.blockers.append(tr("La carpeta base no existe.", "The base folder does not exist."))
+        plan.blockers.append(tr("La carpeta de la librería no existe.", "The library folder does not exist."))
         return plan
     if not os.access(base, os.W_OK):
-        plan.blockers.append(tr("No se puede escribir en la carpeta base.", "The base folder is not writable."))
+        plan.blockers.append(tr("No se puede escribir en la librería.", "The library is not writable."))
         return plan
     plan.free_bytes = free_space(base)
 
-    indexes: dict[Path, dict] = {}
-    planned: dict[str, int] = {}              # destino (minúsculas) → tamaño, para duplicados dentro de la fuente
     base_real = Path(os.path.realpath(base))
-    inside = 0
+    usable, inside = [], 0
     for it in items:
         if it.kind == KIND_LIGHT and not it.obj:
             plan.no_object += 1
-            continue
-        if _inside(it.path, base_real):
+        elif _inside(it.path, base_real):
             inside += 1
-            continue
-        if it.kind == KIND_LIGHT:
-            objdir = resolve_object_dir(base, it.obj)
-            dest_dir = objdir / LIGHT_DIR
-            plan.objects.setdefault(it.obj, objdir)
-            index_root = objdir
         else:
-            dest_dir = base / CALIB_DIR / it.kind / calib_folder(it)
-            index_root = dest_dir
-        if index_root not in indexes:
-            indexes[index_root] = _names_index(index_root) if index_root.is_dir() else {}
-        entry = _decide(it, dest_dir, indexes[index_root], planned)
-        plan.entries.append(entry)
+            usable.append(it)
+
+    catalog = Catalog(base)
+    plan.trains, group_of = _train_groups(usable)
+    telescopes = {t.slug for t in catalog.telescopes()}
+    reducers = {r.slug for r in catalog.reducers()}
+    for g in plan.trains:
+        g.candidates = catalog.candidates(g.focal)
+        known = catalog.remembered(g.camera, g.focal)
+        choice = (trains or {}).get(g.key)
+        if choice is None and known:
+            choice, g.remembered = known, True
+        if choice is None and len(g.candidates) == 1:
+            choice = g.candidates[0]
+        if choice and choice[0] in telescopes and (not choice[1] or choice[1] in reducers):
+            g.choice = (choice[0], choice[1] or None)
+    pending = [g for g in plan.trains if g.choice is None]
+    if pending:
+        plan.blockers.append(tr("Elige el telescopio de: {l}.", "Choose the telescope for: {l}.", l=", ".join(
+            f"{g.camera} " + (f"{g.focal} mm" if g.focal else tr("sin FOCALLEN", "no FOCALLEN")) for g in pending)))
+
+    plan.sessions = sessions if sessions is not None else find_sessions(base, {i.camera for i in usable})
+    lights, calib, keys = [], [], {}
+    for it in usable:
+        group = group_of.get(id(it))
+        if group is None or group.choice is None:
+            continue
+        keys[id(it)] = key = (it.camera, group.choice[0], group.choice[1], it.night)
+        (lights if it.kind == KIND_LIGHT else calib).append(key)
+    where, plan.segments = ss.assign(lights, calib, plan.sessions, choices)
+    months = _master_months(usable)
+
+    indexes: dict = {}                            # cámara → nombres que ya hay
+    planned: dict = {}                            # destino (minúsculas) → toma, para repetidos dentro de la fuente
+    labels: dict = {}
+    for it in usable:
+        camera = it.camera
+        if it.kind in (KIND_DARK, KIND_BIAS):
+            dest_dir = base / camera / st.MASTER_DIR / months[id(it)] \
+                / (st.DARKS_DIR if it.kind == KIND_DARK else st.BIAS_DIR)
+        else:
+            if id(it) not in keys:
+                continue                          # falta elegir el telescopio
+            session = plan.session_dir(where[keys[id(it)]])
+            if it.kind == KIND_LIGHT:
+                objdir = resolve_object_dir(session, it.obj)
+                dest_dir = objdir / LIGHT_DIR / filter_folder(it.filter)
+                labels[objdir] = it.obj
+            else:
+                dest_dir = session / (st.FLATS_DIR if it.kind == KIND_FLAT else st.DARKFLATS_DIR)
+        if camera not in indexes:
+            indexes[camera] = _names_index(base / camera) if (base / camera).is_dir() else {}
+        plan.entries.append(_decide(it, dest_dir, indexes[camera], planned))
+    for objdir, obj in sorted(labels.items()):
+        label = obj if list(labels.values()).count(obj) == 1 else f"{obj} · {objdir.parent.name}"
+        plan.objects[label] = objdir
+
     if inside:
         plan.blockers.append(plural(
-            inside, "{n} archivo del origen ya está dentro de la carpeta base: elige otra base u otro origen.",
-            "{n} archivos del origen ya están dentro de la carpeta base: elige otra base u otro origen.",
-            "{n} source file is already inside the base folder: pick another base or source.",
-            "{n} source files are already inside the base folder: pick another base or source."))
+            inside, "{n} archivo del origen ya está dentro de la librería: elige otro origen.",
+            "{n} archivos del origen ya están dentro de la librería: elige otro origen.",
+            "{n} source file is already inside the library: pick another source.",
+            "{n} source files are already inside the library: pick another source."))
     if plan.bytes_to_write > plan.free_bytes:
         plan.blockers.append(tr("No hay espacio suficiente en el destino: se necesitan {need} y quedan {free}.",
                                 "Not enough free space at the destination: {need} needed, {free} free.",
@@ -915,49 +1035,71 @@ def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Opt
             bad = creator_mismatch(source, scan.creators)
             if bad:
                 plan.warnings.append(PlanWarning("creator", {"creator": bad, "source": source.name}))
-    plan.warnings += calibration_warnings([e.item for e in plan.entries], base)
+    plan.warnings += calibration_warnings(plan)
     return plan
 
 
+def _same_file(item: ImportItem, other: Path) -> bool:
+    """Mismo tamaño y misma huella (primer y último MB): es la misma toma."""
+    from .analysis_cache import quick_hash
+    try:
+        return other.stat().st_size == item.size and quick_hash(other, item.size) == quick_hash(item.path, item.size)
+    except OSError:
+        return False
+
+
 def _decide(it: ImportItem, dest_dir: Path, index: dict, planned: dict) -> PlanEntry:
-    name = it.name
-    stem, suffix = Path(name).stem, Path(name).suffix
+    for path, _size in index.get(it.name.lower(), []):
+        if _same_file(it, path):
+            return PlanEntry(it, path, A_SKIP, existing=True)
+    stem, suffix = Path(it.name).stem, Path(it.name).suffix
     k = 0
     while True:
-        cand = name if k == 0 else f"{stem}_{k}{suffix}"
-        key = str(dest_dir / cand).lower()
-        existing = index.get(cand.lower(), [])
-        for path, size in existing:
-            if size == it.size:
-                return PlanEntry(it, path, A_SKIP, existing=True)
+        cand = it.name if k == 0 else f"{stem}_{k}{suffix}"
+        dest = dest_dir / cand
+        key = str(dest).lower()
         if key in planned:
-            if planned[key] == it.size:
-                return PlanEntry(it, dest_dir / cand, A_SKIP, existing=False)
-        elif not existing:
-            planned[key] = it.size
-            return PlanEntry(it, dest_dir / cand, A_COPY if k == 0 else A_RENAME)
+            if _same_file(it, planned[key].path):
+                return PlanEntry(it, dest, A_SKIP, existing=False)
+        elif dest.exists():
+            if _same_file(it, dest):
+                return PlanEntry(it, dest, A_SKIP, existing=True)
+        else:
+            planned[key] = it
+            return PlanEntry(it, dest, A_COPY if k == 0 else A_RENAME)
         k += 1
 
 
-def calibration_warnings(items: list, base: Path) -> list[PlanWarning]:
-    """Avisos (no bloquean): faltan flats de algún filtro de las lights, y medidas distintas entre lights y calibración."""
+def calibration_warnings(plan: ImportPlan) -> list[PlanWarning]:
+    """Avisos (no bloquean): sesiones sin flats de algún filtro, flats unidos a una sesión anterior y medidas
+    distintas entre lights y calibración."""
     out: list[PlanWarning] = []
-    lights = [i for i in items if i.kind == KIND_LIGHT]
-    if not lights:
-        return out
-    flat_filters = {_filter_key(i.filter) for i in items if i.kind == KIND_FLAT}
-    lib = library_flats(base)
-    for filt in sorted({i.filter for i in lights}, key=str.lower):
-        key = _filter_key(filt)
-        if key in flat_filters:
-            continue
-        batches = lib.get(key, [])
-        out.append(PlanWarning("missing_flats", {
-            "filter": filt or NO_FILTER, "suggest": max(batches) if batches else None}))
-    light_sizes = {i.naxis for i in lights if i.naxis}
+    lights: dict = {}                    # carpeta de sesión → filtros de sus lights
+    flats: dict = {}
+    for e in plan.entries:
+        if e.item.kind == KIND_LIGHT:
+            lights.setdefault(e.dest.parents[3], set()).add(filter_folder(e.item.filter))   # <obj>/light/<f>/x
+        elif e.item.kind == KIND_FLAT:
+            flats.setdefault(e.dest.parents[1], set()).add(filter_folder(e.item.filter))
+    for session, filters in sorted(lights.items()):
+        have = set(flats.get(session, set()))
+        existing = session / st.FLATS_DIR
+        if existing.is_dir():
+            for f in existing.iterdir():
+                header = read_header(f) if is_fits_name(f.name) else None
+                if header is not None:
+                    have.add(filter_folder(str(header.get("FILTER") or "").strip()))
+        for filt in sorted(filters - have, key=str.lower):
+            out.append(PlanWarning("missing_flats", {"filter": filt, "session": session.name}))
+    for seg in plan.segments:
+        if seg.calib_only:
+            out.append(PlanWarning("flats_previous", {"nights": ", ".join(sorted(seg.calib_only)),
+                                                      "session": plan.session_dir(seg).name}))
+    light_sizes = {e.item.naxis for e in plan.entries if e.item.kind == KIND_LIGHT and e.item.naxis}
     if light_sizes:
         seen = set()
-        for it in items:
+        for e in plan.entries:
+            it = e.item
             if it.kind == KIND_LIGHT or not it.naxis or it.naxis in light_sizes:
                 continue
             g = group_key(it)
@@ -966,7 +1108,7 @@ def calibration_warnings(items: list, base: Path) -> list[PlanWarning]:
             seen.add(g)
             out.append(PlanWarning("naxis", {
                 "kind": it.kind, "group": g[1], "a": "×".join(map(str, it.naxis)),
-                "b": " / ".join("×".join(map(str, s)) for s in sorted(light_sizes))}))
+                "b": " / ".join("×".join(map(str, x)) for x in sorted(light_sizes))}))
     return out
 
 
@@ -1130,7 +1272,7 @@ def execute_plan(plan: ImportPlan, progress: ProgressCb = _noop, cancelled: Canc
 
     if journal is not None:
         try:
-            journal.start(plan.base, plan.move, list(plan.objects.values()))
+            journal.start(plan.base, plan.move, plan.object_dirs, plan.trees)
         except (OSError, ValueError) as exc:
             rep.errors.append((str(plan.base), tr("no se pudo crear el registro de la importación: {e}",
                                                   "could not create the import record: {e}", e=exc)))
@@ -1149,15 +1291,16 @@ def execute_plan(plan: ImportPlan, progress: ProgressCb = _noop, cancelled: Canc
                 verified = False
                 final, created = entry.dest, False
                 if entry.action == A_SKIP:
-                    # Verificado idéntico en destino: existe y tiene el mismo tamaño que el origen actual
-                    verified = entry.dest.is_file() and entry.dest.stat().st_size == src.stat().st_size == it.size
+                    # Verificado idéntico en destino; en modo mover, byte a byte antes de borrar el origen
+                    verified = entry.dest.is_file() and entry.dest.stat().st_size == src.stat().st_size == it.size \
+                        and (not plan.move or filecmp.cmp(src, entry.dest, shallow=False))
                     rep.skipped += 1
                 else:
                     if not _inside(entry.dest.parent, base_real) or ".." in entry.dest.parts:
-                        raise OSError(tr("destino fuera de la carpeta base", "destination outside the base folder"))
+                        raise OSError(tr("destino fuera de la librería", "destination outside the library"))
                     entry.dest.parent.mkdir(parents=True, exist_ok=True)
                     if not _inside(entry.dest.parent, base_real):
-                        raise OSError(tr("destino fuera de la carpeta base", "destination outside the base folder"))
+                        raise OSError(tr("destino fuera de la librería", "destination outside the library"))
                     if src.stat().st_size != it.size:
                         raise OSError(tr("el archivo de origen cambió desde el escaneo", "the source file changed since the scan"))
                     final = _copy_verified(src, entry.dest, it.size, cancelled, on_bytes)
@@ -1168,7 +1311,10 @@ def execute_plan(plan: ImportPlan, progress: ProgressCb = _noop, cancelled: Canc
                     if entry.action == A_RENAME or final != entry.dest:
                         rep.renamed += 1
                     if it.kind == KIND_LIGHT and it.obj:
-                        rep.objects[it.obj] = plan.objects.get(it.obj, plan.base / it.obj)
+                        objdir = final.parents[2]                  # <objeto>/light/<filtro>/x
+                        for sub in st.OBJECT_SUBDIRS:
+                            (objdir / sub).mkdir(exist_ok=True)
+                        rep.objects[next((k for k, v in plan.objects.items() if v == objdir), it.obj)] = objdir
                 if journal is not None and verified:
                     journal.add(src, it.root, final, it.size, created, it.kind, it.obj)
                 if plan.move:
@@ -1200,7 +1346,23 @@ def execute_plan(plan: ImportPlan, progress: ProgressCb = _noop, cancelled: Canc
             journal.finish(rep.cancelled)
         except OSError as exc:
             rep.errors.append((str(plan.base), str(exc)))
+    if rep.copied or rep.skipped:
+        _update_catalog(plan, rep)
     rep.elapsed = time.monotonic() - t0
     prog.elapsed = rep.elapsed
     progress(prog)
     return rep
+
+
+def _update_catalog(plan: ImportPlan, rep: ImportReport) -> None:
+    """Recuerda el tubo/reductor confirmados y pone al día el índice de la librería (nunca es imprescindible)."""
+    import sqlite3
+    from .catalog import Catalog
+    catalog = Catalog(plan.base)
+    try:
+        for g in plan.trains:
+            if g.choice:
+                catalog.remember(g.camera, g.focal, *g.choice)
+        catalog.refresh()
+    except (OSError, sqlite3.Error) as exc:
+        rep.errors.append((str(catalog.path), str(exc)))

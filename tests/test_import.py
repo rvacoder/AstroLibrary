@@ -12,8 +12,18 @@ from pathlib import Path
 APP = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
 sys.path.insert(0, str(APP))
 sys.path.insert(0, str(APP / "tests"))
-from make_fits import make_fits                      # noqa: E402
-from fits_organizer import importer as im            # noqa: E402
+from functools import partial                       # noqa: E402
+from make_fits import make_fits as _make_fits        # noqa: E402
+from fits_organizer import catalog as cat, importer as im   # noqa: E402
+
+make_fits = partial(_make_fits, FOCALLEN=854)
+
+
+def library(path):
+    """Carpeta de librería con un telescopio dado de alta (así el plan no pregunta)."""
+    path.mkdir(exist_ok=True)
+    cat.Catalog(path).add_telescope("T854", 854)
+    return path
 
 TZ = timezone(timedelta(hours=-6))
 fails = []
@@ -27,8 +37,9 @@ def check(cond, msg):
 
 tmp = Path(tempfile.mkdtemp(prefix="imp_test_"))
 usb_s, usb_a, base = tmp / "F", tmp / "E", tmp / "base"
-for d in (usb_s, usb_a, base):
+for d in (usb_s, usb_a):
     d.mkdir()
+library(base)
 
 # ---- Stellavita: sequence/<Obj>/Light, flatassistant/<sesión>/Flat_*, Darks, thin/ ignorado
 S = usb_s / "StellaVita"
@@ -122,12 +133,11 @@ make_fits(dfd / "FlatDarks" / "x3.fit", imagetyp="Flat", exp=1.5, filt=None)
 make_fits(dfd / "a" / "Dark_4.fit", imagetyp="Dark", exp=300.0, filt=None)
 rd = im.scan_paths([dfd], tz=TZ)
 check(sorted(i.kind for i in rd.items) == ["Dark", "DarkFlat", "DarkFlat", "DarkFlat"], f"escaneo {[i.kind for i in rd.items]}")
-dfb = tmp / "base_df"
-dfb.mkdir()
+dfb = library(tmp / "base_df")
 pd_ = im.build_plan(rd.items, dfb, move=False)
 rd_rep = im.execute_plan(pd_)
-check(rd_rep.copied == 4 and len(list((dfb / "_Calibracion" / "DarkFlat").rglob("*.fit"))) == 3
-      and len(list((dfb / "_Calibracion" / "Dark").rglob("*.fit"))) == 1, "_Calibracion/DarkFlat aparte de Dark")
+check(rd_rep.copied == 4 and len(list(dfb.glob("*/*/Session_*/DarkFlats/*.fit"))) == 3
+      and len(list(dfb.glob("*/00_CALIBRACION_MAESTRA/*/Darks/*.fit"))) == 1, "DarkFlats a la sesión, Darks a maestra")
 check([g.kind for g in im.summarize(rd.items)] == ["Dark", "DarkFlat"], "grupo propio en el resumen")
 
 # --- Plan y ejecución (copiar)
@@ -142,9 +152,10 @@ check(all(str(e.dest).startswith(str(base)) for e in plan.entries), "todos los d
 before = {p: p.stat().st_size for p in tmp.rglob("*") if p.is_file() and base not in p.parents}
 rep = im.execute_plan(plan)
 check(rep.copied == len(all_items) and not rep.errors, f"copiados {rep.copied}, errores {rep.errors}")
-check((base / "C60" / "Light").is_dir() and (base / "IC342" / "Light").is_dir(), "<base>/<Objeto>/Light")
-check(any((base / "_Calibracion" / "Dark").iterdir()), "biblioteca _Calibracion/Dark")
-check(any(p.name.endswith("_ANTRGB") for p in (base / "_Calibracion" / "Flat").iterdir()), "flats por filtro")
+check(any(base.glob("*/*/Session_*/C60/light/LPRO/*.fits")) and any(base.glob("*/*/Session_*/IC342/light/Ha/*.fit")),
+      "<cámara>/<año>/Session_*/<Objeto>/light/<filtro>")
+check(any(base.glob("*/00_CALIBRACION_MAESTRA/*/Darks/*")), "Darks en la calibración maestra")
+check(any(base.glob("*/*/Session_*/Flats/*.fits")), "flats en la sesión")
 check(not list(base.rglob("*.part")), "sin .part huérfanos")
 after = {p: p.stat().st_size for p in tmp.rglob("*") if p.is_file() and base not in p.parents}
 check(before == after, "copiar no toca el origen")
@@ -164,15 +175,15 @@ check(dest_existing.stat().st_size == size_before and plan3.entries[0].dest.exis
 plan3b = im.build_plan([victim], base, move=False)
 check(plan3b.entries[0].action == im.A_SKIP, "el sufijado ya existente se reconoce y no se duplica")
 
-# --- Ya organizado dentro del objeto (organized/<filtro>/) también cuenta como repetido
+# --- Preparado para APP (all/) también cuenta como repetido
 o = [e for e in plan.entries if e.item.obj == "C60"][1]
-(base / "C60" / "organized" / "LPRO").mkdir(parents=True)
-os.replace(o.dest, base / "C60" / "organized" / "LPRO" / o.dest.name)
+all_dir = o.dest.parent.parent.parent / "all"
+os.replace(o.dest, all_dir / o.dest.name)
 plan4 = im.build_plan([o.item], base, move=False)
-check(plan4.entries[0].action == im.A_SKIP, "ya organizado en organized/ → se salta")
+check(plan4.entries[0].action == im.A_SKIP, "ya movido a all/ → se salta")
 
 # --- Mover seguro
-mv = tmp / "mv"; mvbase = tmp / "base2"; mvbase.mkdir()
+mv = tmp / "mv"; mvbase = library(tmp / "base2")
 SM = mv / "StellaVita"
 make_fits(SM / "sequence" / "M_1" / "Light" / "Light_M_1_20261209_051512_a.fits")
 make_fits(SM / "sequence" / "M_1" / "Light" / "Light_M_1_20261209_051612_b.fits")
@@ -191,9 +202,9 @@ check((SM / "sequence" / "M_1" / "log.txt").exists() and (SM / "sequence").is_di
 
 # --- Mover con ya existente idéntico: se borra del origen solo lo verificado
 SM2 = tmp / "mv2" / "StellaVita"
-f1 = make_fits(SM2 / "sequence" / "M_1" / "Light" / "Light_M_1_20261209_051512_a.fits")
-(Path(tmp / "mv2" / "StellaVita" / "sequence" / "M_1" / "Light" / "Light_M_1_20261209_051612_b.fits")
- ).write_bytes(Path(f1).read_bytes())
+(SM2 / "sequence" / "M_1" / "Light").mkdir(parents=True)
+for done in sorted(mvbase.rglob("Light_M_1_*.fits")):              # copia exacta de lo ya importado
+    (SM2 / "sequence" / "M_1" / "Light" / done.name).write_bytes(done.read_bytes())
 sc2 = im.scan_source(im.recognize_source(tmp / "mv2")[0], tz=TZ)
 pl2 = im.build_plan(sc2.items, mvbase, move=True)
 check(len(pl2.skipped) == 2, "a.fits y b.fits ya están en destino (idénticos)")
@@ -219,7 +230,7 @@ SC = tmp / "cn" / "StellaVita"
 for i in range(6):
     make_fits(SC / "sequence" / "M_2" / "Light" / f"Light_M_2_20261209_0{i}1512_a.fits", extra_bytes=2880 * 20)
 scc = im.scan_source(im.recognize_source(tmp / "cn")[0], tz=TZ)
-cb = tmp / "base3"; cb.mkdir()
+cb = library(tmp / "base3")
 state = {"n": 0}
 
 
@@ -240,7 +251,7 @@ check(all(im.read_header(p) for p in cb.rglob("*.fits")), "cancelar: lo copiado 
 # --- Espacio insuficiente
 orig = im.free_space
 im.free_space = lambda p: 10
-empty = tmp / "empty"; empty.mkdir()
+empty = library(tmp / "empty")
 plan_sp = im.build_plan(sc.items, empty, move=False)
 im.free_space = orig
 check(not plan_sp.ok and any("espacio" in b.lower() or "space" in b.lower() for b in plan_sp.blockers),
@@ -259,7 +270,7 @@ except (OSError, NotImplementedError):
     print("skip (sin permiso para crear enlaces simbólicos)")
 scd = im.scan_paths([tmp / "ln" / ".." / "ext"], tz=TZ)
 check(scd.unsafe and not scd.items, "ruta con '..' rechazada")
-pin = im.build_plan(im.scan_paths([base / "C60"], tz=TZ).items, base, move=False)
+pin = im.build_plan(im.scan_paths([next(base.glob("*/*/Session_*/C60"))], tz=TZ).items, base, move=False)
 check(not pin.ok, "origen dentro de la base bloquea")
 
 # --- Objeto existente con otro formato de nombre se reutiliza
@@ -303,8 +314,7 @@ check(im.object_from_filename("Light_IC 342_Ha_300s.fit") == "IC342" and im.obje
 # el usuario nombra el grupo sin objeto
 import dataclasses                                    # noqa: E402
 named = [dataclasses.replace(i, obj="MiObjeto") if i.kind == "Light" and i.obj is None else i for i in found.items]
-bg = tmp / "base_g"
-bg.mkdir()
+bg = library(tmp / "base_g")
 pg = im.build_plan(named, bg, move=False)
 check(pg.ok and "MiObjeto" in pg.objects and "M31" in pg.objects, "plan con nombre escrito por el usuario")
 check(im.build_plan(found.items, bg, move=False).no_object == 1, "sin nombre las lights sin objeto no se importan")
