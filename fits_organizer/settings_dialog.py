@@ -244,7 +244,7 @@ class SettingsDialog(QDialog):
         self.equipment.header().setStretchLastSection(False)
         lay.addWidget(self.equipment, 1)
         self.equipment_buttons = [
-            self._button(tr("Añadir telescopio…", "Add telescope…"), lambda: self.add_equipment(False)),
+            self._button(tr("Añadir telescopio / lente…", "Add telescope / lens…"), lambda: self.add_equipment(False)),
             self._button(tr("Añadir reductor…", "Add reducer…"), lambda: self.add_equipment(True)),
             self._button(tr("Cambiar focal / factor…", "Change focal length / factor…"), self.edit_equipment),
             self._button(tr("Quitar", "Remove"), self.remove_equipment)]
@@ -265,7 +265,7 @@ class SettingsDialog(QDialog):
             button.setEnabled(catalog is not None)
         if catalog is None:
             return
-        groups = ((tr("Telescopios", "Telescopes"), "tel",
+        groups = ((tr("Telescopios / Lentes", "Telescopes / Lenses"), "tel",
                    [(t.name, f"{t.focal_mm:g} mm", t.slug) for t in catalog.telescopes()]),
                   (tr("Reductores", "Reducers"), "red",
                    [(r.name, f"×{r.factor:g}", r.slug) for r in catalog.reducers()]),

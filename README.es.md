@@ -258,7 +258,7 @@ MiLibreria/
     │       ├── Bias/
     │       └── Darks/
     └── 2026/
-        └── Session_2026-12-02_Tubo_0.8x/   ← noche de inicio, telescopio y reductor
+        └── Session_2026-12-02_Tubo/        ← noche de inicio y telescopio / lente
             ├── Flats/
             ├── DarkFlats/                  ← opcional
             └── NGC5139/
@@ -271,8 +271,10 @@ MiLibreria/
 ```
 
 - La **cámara** sale de `INSTRUME` (y `BAYERPAT` para distinguir color de mono).
-- Una **sesión** es el tren óptico sin cambios (misma cámara, telescopio y reductor). Noches con hasta 7 días de
-  separación y el mismo tren siguen en la misma sesión; el nombre usa la primera noche. El ángulo de rotación de la
+- Una **sesión** es el mismo equipo sin cambios (cámara y telescopio / lente). Las sesiones antiguas con reductor en el
+  nombre se siguen usando. Si montas un reductor y quieres sesiones (y flats) aparte, créalo como otro telescopio / lente
+  (por ejemplo `Askar – 103APO 0.8x`). Noches con hasta 7 días de
+  separación y el mismo equipo siguen en la misma sesión; el nombre usa la primera noche. El ángulo de rotación de la
   cámara no se tiene en cuenta.
 - La **noche** es la fecha de (hora local − 12 h).
 - `library.db` guarda el índice de la librería y tus equipos. El índice se rehace reescaneando; los nombres de los
@@ -337,7 +339,7 @@ MiLibreria/
   defecto) y ves la sesión de destino, el objeto detectado en cada archivo (cada toma va a ese objeto, no a la carpeta
   donde la sueltes), cámara, filtro, noches y avisos. Una cámara distinta no se puede confirmar.
 - **Clic derecho → Importar a esta sesión…**: sobre una sesión o cualquier carpeta dentro de ella (objeto, filtro,
-  Flats…). Es el mismo Importar, pero todo va a esa sesión, sin preguntar telescopio ni sesión (los darks y bias siguen
+  Flats…). Es el mismo Importar, pero todo va a esa sesión, sin preguntar telescopio / lente ni sesión (los darks y bias siguen
   yendo a la calibración de la cámara). Las tomas de otra cámara se bloquean; otra focal o noches lejanas solo avisan.
 - **Alias de objeto** (clic derecho sobre un objeto → **Cambiar nombre (alias)…**, o `F2`): renombra su carpeta, en
   todas las sesiones donde esté, con confirmación (`IC1805` → `Corazon`). El alias se recuerda: las próximas tomas de ese
@@ -359,7 +361,7 @@ elegida.
 
 - **Sesión de destino**: antes de elegir los archivos puedes dejar **Detectar sesión automáticamente** (por defecto),
   elegir una de las 3 sesiones más recientes o cualquier otra en **Otra sesión…**. Cada sesión se muestra primero por su
-  equipo (cámara · telescopio · reductor · focal) y después su fecha y sus objetos. Si algún
+  equipo (cámara · telescopio / lente · focal) y después su fecha y sus objetos. Si algún
   archivo es de otra cámara que la sesión elegida, se muestra un error y no se puede continuar: elige otra sesión o pulsa
   **Usar importación sugerida** (detección automática, cada cámara a lo suyo).
 - La pantalla recuerda las reglas para importar bien: por tandas (una noche o sesión cada vez), sin mezclar cámaras y
@@ -381,11 +383,11 @@ elegida.
   cuentan como tomas. Van a la sesión de las lights de su objeto; si el objeto está en varias sesiones, la eliges en el
   resumen. Las vistas previas de una toma (el JPG pequeño del ASIAIR) no se importan, y en modo Automático no se leen
   imágenes.
-- **Telescopio y reductor**: la app los propone por `FOCALLEN` entre los que ya tienes guardados, y los confirmas en el
-  resumen. Si no hay ninguno que case, hay varios posibles o falta `FOCALLEN`, tienes que elegirlo o crear uno nuevo
-  (nombre y focal, o nombre y factor). Para un telescopio nuevo puedes buscarlo en el catálogo como
-  **Marca – Modelo** (o escribir otro nombre) y confirmar su focal. La elección se recuerda. En el resumen también puedes cambiar a qué sesión van
-  unas noches.
+- **Telescopio / Lente**: la app lo propone por `FOCALLEN` entre los que ya tienes guardados, y lo confirmas en el
+  resumen. Si no hay ninguno que case, hay varios posibles o falta `FOCALLEN`, tienes que elegirlo o crear uno nuevo.
+  Al crearlo, un solo campo sirve para buscar en el catálogo como **Marca – Modelo** (telescopios y lentes de cámara) o
+  escribir otro nombre; después confirmas la focal. La elección se recuerda. En el resumen también puedes cambiar a qué
+  sesión van unas noches.
 - **Destino**: lights en `<sesión>/<Objeto>/light/<FILTRO>/`; flats y dark flats en la sesión (si no hay ninguna cercana,
   en la anterior más reciente del mismo tren, con aviso); darks y bias en `00_MASTER_CALIBRATION/<AAAA-MM>/`.
 - **COPIAR ARCHIVOS / MOVER ARCHIVOS**, con *Recordar mi elección*. MOVER copia, verifica y solo entonces borra del

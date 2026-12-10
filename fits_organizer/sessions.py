@@ -4,8 +4,8 @@ sessions.py
 
 A qué sesión de la librería va cada noche importada. Lógica pura, sin disco ni Qt.
 
-Una **sesión** es la misma cámara con el mismo tren óptico (tubo + reductor) sin cambios: las noches seguidas con
-el mismo tren comparten carpeta (y flats). Una noche se une a una sesión si está a ``GAP_DAYS`` o menos de ella y
+Una **sesión** es la misma cámara con el mismo telescopio / lente sin cambios: las noches seguidas con ese equipo
+comparten carpeta (y flats). El reductor no cuenta (solo queda en el nombre de las sesiones que ya lo tenían). Una noche se une a una sesión si está a ``GAP_DAYS`` o menos de ella y
 en medio no se usó esa cámara con otro tren. Los ángulos de rotación de la cámara no intervienen.
 """
 
@@ -34,8 +34,8 @@ class Segment:
     sid: str = ""                          # identificador estable para recordar la elección del usuario
 
     @property
-    def train(self) -> tuple:
-        return self.telescope, self.reducer
+    def train(self) -> str:
+        return self.telescope
 
 
 def _days(a: str, b: str) -> int:
@@ -72,7 +72,7 @@ def assign(lights: list, calib: list, existing: list, choices: Optional[dict] = 
 
     def near(key: tuple) -> Optional[Segment]:
         camera, tel, red, night = key
-        found = [s for s in segments if s.camera == camera and s.train == (tel, red)
+        found = [s for s in segments if s.camera == camera and s.train == tel
                  and _distance(s, night) <= gap and not _interrupted(s, night, segments)]
         return min(found, key=lambda s: (_distance(s, night), -date.fromisoformat(s.last).toordinal())) \
             if found else None
@@ -95,7 +95,7 @@ def assign(lights: list, calib: list, existing: list, choices: Optional[dict] = 
             continue
         seg = near(key)
         if seg is None:                      # flats lejos de todo: a la sesión anterior del mismo tren, avisando
-            before = [s for s in segments if s.camera == key[0] and s.train == (key[1], key[2]) and s.last < key[3]]
+            before = [s for s in segments if s.camera == key[0] and s.train == key[1] and s.last < key[3]]
             if before:
                 seg = max(before, key=lambda s: s.last)
                 seg.nights.add(key[3])
@@ -113,12 +113,13 @@ def assign(lights: list, calib: list, existing: list, choices: Optional[dict] = 
         if choice is None:
             continue
         if choice == NEW:
-            seg.path = None
+            seg.path, seg.reducer = None, None
             seg.first, seg.last = min(seg.nights), max(seg.nights)
             seg.calib_only.clear()
         else:
             target = next((s for s in existing if str(s.path) == str(choice)), None)
             if target is not None:
+                seg.reducer = target.reducer
                 seg.path, seg.first = target.path, min(target.first_night, min(seg.nights))
                 seg.last = max(target.last_night, max(seg.nights))
                 seg.calib_only.clear()

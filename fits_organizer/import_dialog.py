@@ -5,7 +5,7 @@ import_dialog.py
 Diálogo «Importar»: trae las tomas nuevas (USB del ASIAIR / Stellavita o cualquier carpeta) a la librería.
 
 Pasos: 1) elegir origen (modo Automático = unidades detectadas, modo Manual = arrastrar o elegir carpeta) y qué
-importar y copiar / mover → 2) resumen obligatorio, donde se **confirman el telescopio, el reductor y la sesión** →
+importar y copiar / mover → 2) resumen obligatorio, donde se **confirman el telescopio / lente y la sesión** →
 3) progreso (hilo aparte, cancelable) → 4) informe. No analiza nada: eso se hace en la Biblioteca, un objeto cada vez.
 El trabajo lo hace ``importer.py`` (sin Qt).
 """
@@ -135,20 +135,21 @@ def _eta_text(seconds: Optional[float]) -> str:
 
 
 class EquipmentDialog(QDialog):
-    """Nuevo telescopio (del catálogo «Marca – Modelo» o escrito a mano, con su focal) o nuevo reductor (nombre y
-    factor). ``value``: la focal que traen las tomas (FOCALLEN) o el factor que se deduce de ella."""
+    """Nuevo telescopio / lente (del catálogo «Marca – Modelo» o escrito a mano, con su focal) o nuevo reductor
+    (nombre y factor, solo desde Configuración). ``value``: la focal que traen las tomas (FOCALLEN) o el factor que se deduce de ella."""
 
     def __init__(self, parent, reducer: bool, value: float = 0.0):
         super().__init__(parent)
         self.setWindowTitle(tr("Nuevo reductor / corrector", "New reducer / flattener") if reducer
-                            else tr("Nuevo telescopio / objetivo", "New telescope / lens"))
+                            else tr("Nuevo telescopio / lente", "New telescope / lens"))
         lay = QFormLayout(self)
         self._detected = 0.0 if reducer else float(value or 0)
         self.catalog = None
-        self.name = QLineEdit()
-        self.name.setPlaceholderText("0.8x" if reducer else tr("Marca – Modelo", "Brand – Model"))
         self.value = QDoubleSpinBox()
+        self._picked = False                       # la focal puesta viene del catálogo
         if reducer:
+            self.name = QLineEdit()
+            self.name.setPlaceholderText("0.8x")
             self.value.setRange(0.2, 5.0)
             self.value.setDecimals(3)
             self.value.setSingleStep(0.01)
@@ -166,18 +167,22 @@ class EquipmentDialog(QDialog):
             self.catalog.addItem("", None)
             for label, focal in telescope_catalog():
                 self.catalog.addItem(label, focal)
+            self.catalog.setMinimumWidth(320)
             completer = self.catalog.completer()
             completer.setCompletionMode(QCompleter.PopupCompletion)
             completer.setFilterMode(Qt.MatchContains)
             completer.setCaseSensitivity(Qt.CaseInsensitive)
-            self.catalog.lineEdit().setPlaceholderText(tr("Busca por marca o modelo", "Search by brand or model"))
-            self.catalog.currentIndexChanged.connect(self._from_catalog)
-            lay.addRow(tr("Catálogo", "Catalog"), self.catalog)
-        lay.addRow(tr("Nombre", "Name"), self.name)
+            self.name = self.catalog.lineEdit()      # se busca y se escribe en el mismo control
+            self.name.setPlaceholderText(tr("Busca por marca o modelo, o escríbelo",
+                                            "Search by brand or model, or type it"))
+            self.name.textChanged.connect(self._from_catalog)
+            lay.addRow(tr("Telescopio / Lente", "Telescope / Lens"), self.catalog)
+        if reducer:
+            lay.addRow(tr("Nombre", "Name"), self.name)
         lay.addRow(tr("Factor", "Factor") if reducer else tr("Focal nativa", "Native focal length"), self.value)
         if self._detected:
-            hint = QLabel(tr("Las tomas indican {f:g} mm (FOCALLEN). Confirma la focal nativa del tubo.",
-                             "The frames say {f:g} mm (FOCALLEN). Confirm the native focal length of the telescope.",
+            hint = QLabel(tr("Las tomas indican {f:g} mm (FOCALLEN). Confirma la focal nativa del telescopio / lente.",
+                             "The frames say {f:g} mm (FOCALLEN). Confirm the native focal length of the telescope / lens.",
                              f=self._detected))
             hint.setObjectName("muted")
             hint.setWordWrap(True)
@@ -192,12 +197,14 @@ class EquipmentDialog(QDialog):
         self._update_ok()
         lay.addRow(buttons)
 
-    def _from_catalog(self, index: int) -> None:
-        label, focal = self.catalog.itemText(index), self.catalog.itemData(index)
-        if index <= 0:
-            return
-        self.name.setText(label)
-        self.value.setValue(focal or self._detected)
+    def _from_catalog(self, text: str) -> None:
+        """Al coincidir con un modelo del catálogo (elegido o escrito) se precarga su focal."""
+        index = self.catalog.findText(text.strip(), Qt.MatchFixedString)
+        if index > 0:
+            self.value.setValue(self.catalog.itemData(index) or self._detected)
+        elif self._picked:                         # ya no es ese modelo: su focal no vale
+            self.value.setValue(self._detected)
+        self._picked = index > 0
 
     def _update_ok(self, *_args) -> None:
         self.btn_ok.setEnabled(bool(self.name.text().strip()) and self.value.value() > 0)
@@ -557,7 +564,7 @@ class ImportDialog(QDialog):
         self.confirm_box.setStyleSheet("QLabel { background: transparent; }")
         self.confirm_grid = QGridLayout(self.confirm_box)
         self.confirm_grid.setColumnStretch(3, 1)
-        self.train_combos: dict = {}                # key → (combo de tubo, combo de reductor)
+        self.train_combos: dict = {}                # key → combo de telescopio / lente
         self.session_combos: dict = {}              # sid → combo de sesión
         self.result_combos: dict = {}               # objeto → combo de sesión de sus resultados
         lay.addWidget(self.confirm_box)
@@ -990,7 +997,7 @@ class ImportDialog(QDialog):
         if not (plan.trains or plan.results):
             return
         catalog = Catalog(plan.base)
-        telescopes, reducers = catalog.telescopes(), catalog.reducers()
+        telescopes = catalog.telescopes()
         self._load_equipment()                       # puede haber tubos recién añadidos
         title = QLabel(tr("Confirma el equipo y la sesión", "Confirm the equipment and the session")
                        if plan.trains else tr("Confirma la sesión", "Confirm the session"))
@@ -1002,41 +1009,32 @@ class ImportDialog(QDialog):
             grid.addWidget(QLabel(f"{g.camera} · {focal} · " + plural(g.frames, "{n} toma", "{n} tomas",
                                                                       "{n} frame", "{n} frames")), row, 0)
             tel = QComboBox()
-            tel.addItem(tr("Elige el telescopio…", "Choose the telescope…"), None)
+            tel.addItem(tr("Elige el telescopio / lente…", "Choose the telescope / lens…"), None)
             for t in telescopes:
                 tel.addItem(f"{t.name} ({t.focal_mm:g} mm)", t.slug)
-            tel.addItem(tr("Nuevo telescopio…", "New telescope…"), "+")
-            red = QComboBox()
-            red.addItem(tr("Sin reductor", "No reducer"), None)
-            for r in reducers:
-                red.addItem(f"{r.name} (×{r.factor:g})", r.slug)
-            red.addItem(tr("Nuevo reductor…", "New reducer…"), "+")
+            tel.addItem(tr("Nuevo telescopio / lente…", "New telescope / lens…"), "+")
             if g.choice:
                 tel.setCurrentIndex(max(tel.findData(g.choice[0]), 0))
-                if g.choice[1]:
-                    red.setCurrentIndex(max(red.findData(g.choice[1]), 0))
-            tel.activated.connect(lambda _i, key=g.key: self._on_equipment(key, False))
-            red.activated.connect(lambda _i, key=g.key: self._on_equipment(key, True))
-            grid.addWidget(tel, row, 1)
-            grid.addWidget(red, row, 2)
-            self.train_combos[g.key] = (tel, red)
+            tel.activated.connect(lambda _i, key=g.key: self._on_equipment(key))
+            grid.addWidget(tel, row, 1, 1, 2)
+            self.train_combos[g.key] = tel
             row += 1
         for seg in plan.segments:
             nights = sorted(seg.nights)
             span = nights[0] if len(nights) == 1 else f"{nights[0]} … {nights[-1]}"
             grid.addWidget(QLabel(tr("Noches {n} → sesión", "Nights {n} → session", n=span)), row, 0)
             combo = QComboBox()
-            same = [x for x in plan.sessions
-                    if (x.camera, x.telescope, x.reducer) == (seg.camera, seg.telescope, seg.reducer)]
+            same = [x for x in plan.sessions if (x.camera, x.telescope) == (seg.camera, seg.telescope)]
             for x in same:
                 combo.addItem(tr("Existente: {s}", "Existing: {s}", s=self._session_label(x)), str(x.path))
                 combo.setItemData(combo.count() - 1, x.name, Qt.ToolTipRole)
             fresh = seg.path is None
-            name = plan.session_dir(seg).name if fresh else \
-                im.st.session_name(nights[0], seg.telescope, seg.reducer)
+            name = plan.session_dir(seg).name if fresh else im.st.session_name(nights[0], seg.telescope)
             if not any(x.name == name for x in same):
+                focal = next((g.focal for g in plan.trains if g.camera == seg.camera and g.choice
+                              and g.choice[0] == seg.telescope), None)
                 combo.addItem(tr("Nueva: {s}", "New: {s}", s=self._equipment_text(
-                    seg.camera, seg.telescope, seg.reducer) + "  —  " + nights[0]), ss.NEW)
+                    seg.camera, seg.telescope, None, focal) + "  —  " + nights[0]), ss.NEW)
                 combo.setItemData(combo.count() - 1, name, Qt.ToolTipRole)
             combo.setCurrentIndex(max(combo.findData(ss.NEW if fresh else str(seg.path)), 0))
             self._widen_popup(combo)
@@ -1061,46 +1059,33 @@ class ImportDialog(QDialog):
             self.result_combos[g.obj] = combo
             row += 1
 
-    def _on_equipment(self, key: str, reducer: bool) -> None:
-        tel, red = self.train_combos[key]
-        combo = red if reducer else tel
-        if combo.currentData() == "+":
-            self._new_equipment(key, reducer)
+    def _on_equipment(self, key: str) -> None:
+        tel = self.train_combos[key]
+        if tel.currentData() == "+":
+            self._new_equipment(key)
             return
         if tel.currentData() is None:
             self._trains.pop(key, None)
         else:
-            self._trains[key] = (tel.currentData(), red.currentData())
+            self._trains[key] = (tel.currentData(), None)
         self._choices.clear()
         self._result_choices.clear()
         self._replan()
 
-    def _new_equipment(self, key: str, reducer: bool) -> None:
+    def _new_equipment(self, key: str) -> None:
         group = next(g for g in self._plan.trains if g.key == key)
-        catalog = Catalog(self.base)
-        tel, red = self.train_combos[key]
-        value = float(group.focal or 0)
-        if reducer:                                  # factor que explica la focal con el tubo elegido
-            chosen = next((t for t in catalog.telescopes() if t.slug == tel.currentData()), None)
-            value = round(group.focal / chosen.focal_mm, 3) if chosen and group.focal else 0.0
-        dlg = self.equipment_dialog(reducer, value)
+        dlg = self.equipment_dialog(False, float(group.focal or 0))
         if not dlg.exec():
             self._fill_confirm(self._plan)
             return
         try:
-            if reducer:
-                new = catalog.add_reducer(dlg.name.text(), dlg.value.value())
-                choice = (tel.currentData(), new)
-            else:
-                new = catalog.add_telescope(dlg.name.text(), dlg.value.value())
-                choice = (new, red.currentData() if red.currentData() != "+" else None)
+            new = Catalog(self.base).add_telescope(dlg.name.text(), dlg.value.value())
         except ValueError:
             QMessageBox.warning(self, tr("Importar", "Import"),
                                 tr("Ese nombre no es válido.", "That name is not valid."))
             self._fill_confirm(self._plan)
             return
-        if choice[0] and choice[0] != "+":
-            self._trains[key] = choice
+        self._trains[key] = (new, None)
         self._choices.clear()
         self._replan()
 

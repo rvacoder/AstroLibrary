@@ -106,18 +106,47 @@ def test_estructura_sesiones_y_calibracion(tmp_path, root):
     assert sorted(w.params["filter"] for w in plan.warnings if w.code == "missing_flats") == ["Ha", "L", "OIII"]
 
 
-def test_otro_tren_reductor_y_hueco(tmp_path, root):
-    c = cat.Catalog(root)
-    c.add_reducer("0.8x", 0.8)
+def test_otro_tren_y_hueco(tmp_path, root):
+    cat.Catalog(root).add_telescope("Otro600", 600)
     usb = tmp_path / "usb"
     light(usb, "M_31", "2026-11-01")
-    light(usb, "M_31", "2026-11-02", focal=683)                 # con reductor: otra sesión
-    light(usb, "M_31", "2026-11-03", 1)                         # vuelta sin reductor tras cambiar: sesión nueva
+    light(usb, "M_31", "2026-11-02", focal=600)                 # otro telescopio / lente: otra sesión
+    light(usb, "M_31", "2026-11-03", 1)                         # vuelta tras cambiar: sesión nueva
     light(usb, "M_31", "2026-11-25", 2)                         # más de GAP_DAYS: sesión nueva
     run(usb, root)
     names = sorted(p.name for p in (root / "ATR2600C" / "2026").iterdir())
-    assert names == ["Session_2026-11-01_SharpStar854", "Session_2026-11-02_SharpStar854_0.8x",
+    assert names == ["Session_2026-11-01_SharpStar854", "Session_2026-11-02_Otro600",
                      "Session_2026-11-03_SharpStar854", "Session_2026-11-25_SharpStar854"]
+
+
+def test_el_reductor_no_se_propone_al_crear(tmp_path, root):
+    cat.Catalog(root).add_reducer("0.8x", 0.8)
+    usb = tmp_path / "usb"
+    light(usb, "M_31", "2026-11-02", focal=683)                 # 854 × 0.8: ya no se adivina
+    plan = im.build_plan(im.scan_paths([usb]).items, root, False)
+    assert not plan.ok and plan.trains[0].choice is None and not plan.trains[0].candidates
+    cat.Catalog(root).remember("ATR2600C", 683, "SharpStar854", "0.8x")      # recordado por una versión anterior
+    plan = im.build_plan(im.scan_paths([usb]).items, root, False)
+    assert plan.ok and plan.trains[0].choice == ("SharpStar854", None)
+
+
+def test_sesion_antigua_con_reductor_se_continua(tmp_path, root):
+    usb = tmp_path / "usb"
+    light(usb, "M_31", "2026-12-01")
+    run(usb, root)
+    year = root / "ATR2600C" / "2026"
+    old = year / "Session_2026-12-01_SharpStar854_0.8x"
+    (year / "Session_2026-12-01_SharpStar854").rename(old)
+    more = tmp_path / "more"
+    light(more, "M_33", "2026-12-02")
+    plan, _rep = run(more, root)
+    assert [s.path for s in plan.segments] == [old] and sorted(p.name for p in year.iterdir()) == [old.name]
+    again = tmp_path / "again"
+    light(again, "M_45", "2026-12-03")
+    scan = im.scan_paths([again], tz=timezone.utc)
+    sid = im.build_plan(scan.items, root, False).segments[0].sid
+    fresh = im.build_plan(scan.items, root, False, choices={sid: ss.NEW})
+    assert fresh.session_dir(fresh.segments[0]).name == "Session_2026-12-03_SharpStar854"
 
 
 def test_noche_seguida_continua_sesion_y_flats_posteriores(tmp_path, root):
@@ -178,10 +207,14 @@ def test_repetidos_no_se_sobrescriben(tmp_path, root):
 
 def test_library_db_reconstruible(tmp_path, root):
     cat.Catalog(root).add_reducer("0.8x", 0.8)
-    usb = tmp_path / "usb"
+    usb, more = tmp_path / "usb", tmp_path / "more"
     light(usb, "M_31", "2026-12-01")
-    light(usb, "M_31", "2026-12-20", focal=683)
     run(usb, root)
+    light(more, "M_31", "2026-12-20", focal=683)
+    cat.Catalog(root).remember("ATR2600C", 683, "SharpStar854", None)
+    run(more, root)
+    year = root / "ATR2600C" / "2026"                 # sesión de una versión anterior, con reductor en el nombre
+    (year / "Session_2026-12-20_SharpStar854").rename(year / "Session_2026-12-20_SharpStar854_0.8x")
     before = {(t.slug, t.focal_mm) for t in cat.Catalog(root).telescopes()}
     cat.Catalog(root).path.unlink()
     scan = lib.scan_library(root)

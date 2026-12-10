@@ -74,7 +74,7 @@ for lang in ("es", "en"):
     txt = dlg.summary_view.toPlainText()
     check("IC342" in txt and "M74" in txt and "00_MASTER_CALIBRATION" in txt and "Session_" in txt,
           f"[{lang}] resumen lista sesiones, objetos y calibración maestra")
-    check(len(dlg.train_combos) == 1 and next(iter(dlg.train_combos.values()))[0].currentData() == "T854",
+    check(len(dlg.train_combos) == 1 and next(iter(dlg.train_combos.values())).currentData() == "T854",
           f"[{lang}] tubo propuesto por FOCALLEN, confirmable")
     check(dlg.btn_go.isEnabled(), f"[{lang}] botón de ejecutar")
     for _ in range(5):
@@ -125,8 +125,8 @@ for lang in ("es", "en"):
     check(not d3.btn_go.isEnabled(), f"[{lang}] sin tubo no se importa")
     for _ in range(5):
         app.processEvents()
-    check(all(w.isVisible() for pair in d3.train_combos.values() for w in pair), f"[{lang}] controles de confirmación visibles")
-    tel, _red = next(iter(d3.train_combos.values()))
+    check(all(w.isVisible() for w in d3.train_combos.values()), f"[{lang}] controles de confirmación visibles")
+    tel = next(iter(d3.train_combos.values()))
     tel.setCurrentIndex(tel.findData("T854"))
     tel.activated.emit(tel.currentIndex())
     check(wait(lambda: d3.btn_go.isEnabled()), f"[{lang}] con el tubo elegido se puede importar")

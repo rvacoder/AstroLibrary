@@ -1523,9 +1523,9 @@ class LibraryWindow(QMainWindow):
                       "The catalog (library.db) was missing or damaged: the copy {n} was restored.", n=name) \
                 if code == bk.RESTORED else \
                 tr("El catálogo (library.db) faltaba o estaba dañado y no hay copias válidas: se reconstruyó "
-                   "reescaneando la librería. Revisa los nombres de telescopios y reductores.",
+                   "reescaneando la librería. Revisa los nombres de telescopios / lentes y reductores.",
                    "The catalog (library.db) was missing or damaged and there are no valid copies: it was rebuilt "
-                   "by rescanning the library. Check the telescope and reducer names.")
+                   "by rescanning the library. Check the telescope / lens and reducer names.")
             QTimer.singleShot(0, lambda t=text: QMessageBox.warning(self, M.APP_NAME, t))
         if self._backup_pending:
             self._backup_catalog()
@@ -1566,9 +1566,9 @@ class LibraryWindow(QMainWindow):
         box = QMessageBox(QMessageBox.Warning, title,
                           tr("¿Restaurar el catálogo?", "Restore the catalog?"), parent=self)
         box.setInformativeText(self.backup_label(item) + "\n\n" + tr(
-            "Vuelven los equipos (telescopios y reductores) de esa copia. Las tomas y los análisis no se tocan. "
+            "Vuelven los equipos (telescopios / lentes y reductores) de esa copia. Las tomas y los análisis no se tocan. "
             "El catálogo actual se guarda aparte en _catalog/.",
-            "The equipment (telescopes and reducers) of that copy comes back. Frames and analyses are not touched. "
+            "The equipment (telescopes / lenses and reducers) of that copy comes back. Frames and analyses are not touched. "
             "The current catalog is kept aside in _catalog/."))
         ok = box.addButton(tr("Restaurar", "Restore"), QMessageBox.AcceptRole)
         cancel = box.addButton(tr("Cancelar", "Cancel"), QMessageBox.RejectRole)

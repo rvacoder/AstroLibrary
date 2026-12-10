@@ -101,4 +101,4 @@ Se crea al pulsar **Nuevo…** en el diálogo de confirmación de filtros. Mismo
 
 ## telescopes.json
 
-Catálogo para nombrar telescopios y objetivos como «Marca – Modelo» al importar. Cada entrada: `brand`, `model`, `smart` (telescopio inteligente) y `focal_mm` (`null` si no hay dato verificado: la confirma el usuario). Hoy solo trae focal el ZWO Seestar S50 (de `cameras.json`).
+Catálogo para nombrar telescopios y objetivos como «Marca – Modelo» al importar. Cada entrada: `brand`, `model`, `smart` (telescopio inteligente) y `focal_mm` (`null` si no hay dato verificado: la confirma el usuario). Traen focal el ZWO Seestar S50 (de `cameras.json`) y los lentes de cámara de focal fija (la que indica su nombre); los zoom van sin ella.

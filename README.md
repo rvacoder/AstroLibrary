@@ -258,7 +258,7 @@ MyLibrary/
     │       ├── Bias/
     │       └── Darks/
     └── 2026/
-        └── Session_2026-12-02_Scope_0.8x/   ← first night, telescope and reducer
+        └── Session_2026-12-02_Scope/       ← first night and telescope / lens
             ├── Flats/
             ├── DarkFlats/                  ← optional
             └── NGC5139/
@@ -271,8 +271,10 @@ MyLibrary/
 ```
 
 - The **camera** comes from `INSTRUME` (plus `BAYERPAT` to tell color from mono).
-- A **session** is an unchanged optical train (same camera, telescope and reducer). Nights up to 7 days apart with the
-  same train stay in the same session; the name uses the first night. The camera rotation angle is not taken into account.
+- A **session** is the same unchanged equipment (camera and telescope / lens). Older sessions with a reducer in their name
+  keep being used. If you mount a reducer and want separate sessions (and flats), create it as another telescope / lens
+  (for example `Askar – 103APO 0.8x`). Nights up to 7 days apart with the
+  same equipment stay in the same session; the name uses the first night. The camera rotation angle is not taken into account.
 - The **night** is the date of (local time − 12 h).
 - `library.db` holds the library index and your equipment. The index is rebuilt by rescanning; equipment names are not,
   so it is backed up (see below). The status of each frame lives in the `fits_organizer_session.json` of its target. If
@@ -335,7 +337,7 @@ MyLibrary/
   destination session, the target detected in each file (each frame goes to that target, not to the folder you drop it
   on), camera, filter, nights and warnings. A different camera cannot be confirmed.
 - **Right-click → Import into this session…**: on a session or any folder inside it (target, filter, Flats…). It is the
-  same Import, but everything goes to that session, without asking for telescope or session (darks and bias still go to
+  same Import, but everything goes to that session, without asking for telescope / lens or session (darks and bias still go to
   the camera calibration). Frames from another camera are blocked; a different focal length or distant nights only warn.
 - **Target alias** (right-click a target → **Rename (alias)…**, or `F2`): renames its folder, in every session that has
   it, after a confirmation (`IC1805` → `Heart`). The alias is remembered: new frames of that target go to the aliased
@@ -356,7 +358,7 @@ library.
 
 - **Destination session**: before choosing files you can keep **Detect the session automatically** (default), pick one
   of the 3 most recent sessions, or any other one under **Another session…**. Each session is listed by its
-  equipment first (camera · telescope · reducer · focal length) and then its date and targets. If some file comes
+  equipment first (camera · telescope / lens · focal length) and then its date and targets. If some file comes
   from a camera other than the chosen session's, an error is shown and you cannot continue: choose another session or press
   **Use the suggested import** (automatic detection, each camera to its own sessions).
 - The screen reminds you how to import cleanly: in batches (one night or session at a time), without mixing cameras, and
@@ -378,11 +380,11 @@ library.
   in the summary. Frame previews (the small ASIAIR JPG) are not imported, and Automatic mode does not read images.
 - Frames are FITS files (`.fits`, `.fit`, `.fts`). PixInsight `.xisf` files are not supported: you get a warning
   and they are left where they are.
-- **Telescope and reducer**: the app proposes them from `FOCALLEN` among the ones you have saved, and you confirm them in
-  the summary. If none matches, several could, or `FOCALLEN` is missing, you have to pick one or create a new one (name
-  and focal length, or name and factor). For a new telescope you can search the catalog as **Brand – Model** (or type
-  any other name) and confirm its focal length. The choice is remembered. In the summary you can also change which session some
-  nights go to.
+- **Telescope / Lens**: the app proposes it from `FOCALLEN` among the ones you have saved, and you confirm it in the
+  summary. If none matches, several could, or `FOCALLEN` is missing, you have to pick one or create a new one. When
+  creating it, a single field lets you search the catalog as **Brand – Model** (telescopes and camera lenses) or type any
+  other name; then you confirm the focal length. The choice is remembered. In the summary you can also change which
+  session some nights go to.
 - **Where it goes**: lights to `<session>/<Target>/light/<FILTER>/`; flats and dark flats to the session (if none is
   close, to the most recent earlier one of the same train, with a warning); darks and bias to
   `00_MASTER_CALIBRATION/<YYYY-MM>/`.

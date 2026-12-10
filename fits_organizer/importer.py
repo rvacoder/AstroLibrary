@@ -1093,7 +1093,7 @@ def filter_folder(raw: str) -> str:
 
 @dataclass
 class TrainGroup:
-    """Tomas de una cámara con la misma focal: necesitan un tubo (y quizá un reductor)."""
+    """Tomas de una cámara con la misma focal: necesitan un telescopio / lente."""
     key: str
     camera: str
     focal: Optional[float]
@@ -1191,8 +1191,10 @@ def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Opt
     telescopes = {t.slug for t in catalog.telescopes()}
     reducers = {r.slug for r in catalog.reducers()}
     for g in plan.trains:
-        g.candidates = catalog.candidates(g.focal)
+        # al crear sesiones no hay reductor: la cámara y el telescopio / lente bastan
+        g.candidates = [c for c in catalog.candidates(g.focal) if not c[1]]
         known = catalog.remembered(g.camera, g.focal)
+        known = (known[0], None) if known else None
         choice = (trains or {}).get(g.key)
         if choice is None and known:
             choice, g.remembered = known, True
@@ -1202,7 +1204,7 @@ def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Opt
             g.choice = (choice[0], choice[1] or None)
     pending = [g for g in plan.trains if g.choice is None]
     if pending:
-        plan.blockers.append(tr("Elige el telescopio de: {l}.", "Choose the telescope for: {l}.", l=", ".join(
+        plan.blockers.append(tr("Elige el telescopio / lente de: {l}.", "Choose the telescope / lens for: {l}.", l=", ".join(
             f"{g.camera} " + (f"{g.focal} mm" if g.focal else tr("sin FOCALLEN", "no FOCALLEN")) for g in pending)))
 
     if target is not None:

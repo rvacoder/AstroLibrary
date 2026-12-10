@@ -606,7 +606,7 @@ class RejectionPanel(QDialog):
                 row(tr("Sensor / tipo", "Sensor / type"),
                     html.escape(f"{ce.get('sensor') or '—'} · {'OSC (color)' if p.is_osc else 'mono'}"),
                     tr("BAYERPAT del header", "BAYERPAT from the header") if p.is_osc else ""),
-                row(tr("Telescopio", "Telescope"), html.escape(str(p.telescope or "—"))),
+                row(tr("Telescopio / Lente", "Telescope / Lens"), html.escape(str(p.telescope or "—"))),
                 row(tr("Focal", "Focal length"), _fmt(p.focal_mm.value, ".0f") + (" mm" if p.focal_mm else ""),
                     p.focal_mm.origin or tr("falta", "missing")),
                 row(tr("Pixel efectivo", "Effective pixel"), _fmt(p.pixel_um.value, ".2f") + (" µm" if p.pixel_um else ""),
