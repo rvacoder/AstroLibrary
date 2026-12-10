@@ -13,7 +13,7 @@ Destino (ver ``structure.py``)::
 La cámara sale de INSTRUME (y BAYERPAT); el tubo y el reductor, de FOCALLEN y el catálogo de la librería, siempre
 confirmables antes de importar; la sesión, de ``sessions.assign``.
 
-Reglas de seguridad (ver ai_data/CONVENTIONS.md «Importar»):
+Reglas de seguridad:
 - Solo se escribe dentro de la librería; de la fuente solo se borra (modo mover) lo verificado en destino.
 - Nunca se sobrescribe: mismo archivo (nombre, tamaño y huella) ya presente en esa cámara → se salta; mismo nombre y
   otro contenido en la carpeta de destino → sufijo ``_1``, ``_2``…
