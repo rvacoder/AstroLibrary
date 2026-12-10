@@ -175,7 +175,7 @@ def main() -> None:
 
     check(not hasattr(win, "btn_trash"), "la Papelera ya no está en la pantalla principal")
     select("M31", "NGC1499")
-    check(win.btn_organize.isEnabled() and not win.btn_toggle.isEnabled(), "dos objetos: preparar no")
+    check(not win.btn_toggle.isEnabled(), "dos objetos: preparar no")
     select("M31")
     check(win.btn_toggle.isEnabled() and win.btn_toggle.text() == "PREPARE FOR APP", "botón reversible (organizado)")
     before = files(base)
@@ -192,7 +192,7 @@ def main() -> None:
           "RESTORE FROM ALL devuelve a su filtro sin preguntar")
     ops.move_objects(ops.load_objects([ngc]), fo.MODE_ALL)
     select("M31", "NGC1499")
-    win.btn_organize.click()
+    win._settings_dialog().btn_organize.click()
     check(idle(win) and len(list((ngc / "light" / "L").glob("*.fits"))) == 2, "ORGANIZE FILES de dos objetos")
 
     # ------------------------------------------------ Analizador: Papelera #

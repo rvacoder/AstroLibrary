@@ -4,6 +4,7 @@ salvo la última parte (diálogo offscreen).
 Uso: python tests/test_import_results.py <carpeta_app> [carpeta_capturas]
 """
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -22,7 +23,7 @@ sys.path.insert(0, str(APP / "tests"))
 
 from make_fits import make_fits as _make_fits                    # noqa: E402
 from fits_organizer import catalog as cat, i18n, importer as im  # noqa: E402
-from fits_organizer import import_log as ilog, library as lib, stack_detect as sd   # noqa: E402
+from fits_organizer import library as lib, stack_detect as sd   # noqa: E402
 
 make_fits = partial(_make_fits, FOCALLEN=854, INSTRUME="ZWO ASI2600MM Pro")
 TZ = timezone(timedelta(hours=-6))
@@ -107,7 +108,7 @@ check(not plan.ok and len(plan.results) == 1 and not plan.results[0].options, "s
 # junto con las lights: a su sesión
 plan = im.build_plan(scan.items, base, False, scan=scan)
 check(plan.ok and plan.results[0].choice is not None, f"plan con la sesión de las lights ({plan.blockers})")
-rep = im.execute_plan(plan, journal=ilog.ImportJournal())
+rep = im.execute_plan(plan)
 check(not rep.errors and rep.copied == 7, f"7 copiados ({rep.copied}, {rep.errors})")
 session = next(base.glob("*/2024/Session_*"))
 target = session / "IC1805"
@@ -128,22 +129,21 @@ check(rows["Hubble.tif"].state == lib.ST_OTHER, "listado: la imagen no es una to
 again = im.build_plan(scan.items, base, False, scan=scan)
 check(again.ok and not again.to_write and len(again.skipped) == 7, "volver a importar no duplica")
 
-# Deimportar la copia
-undo = ilog.undo_import(ilog.last_import(base))
-check(not undo.errors and not list(base.rglob("*.tif")) and not list(base.rglob("*.fits"))
-      and all(p.is_file() for p in stacks + images), f"Deimportar quita lo copiado ({undo.errors})")
+# quitar lo importado (el catálogo se queda: recuerda el equipo)
+for child in base.iterdir():
+    if child.is_dir() and not child.name.startswith("_"):
+        shutil.rmtree(child)
 
-# solo resultados cuando las lights ya están: se propone la sesión del objeto; mover y deshacer
+# solo resultados cuando las lights ya están: se propone la sesión del objeto; mover
 lp = im.build_plan([i for i in scan.items if i.kind == im.KIND_LIGHT], base, False)
 im.execute_plan(lp)
 session = next(base.glob("*/2024/Session_*"))
 plan = im.build_plan(loose.items, base, True, scan=loose)
 check(plan.ok and plan.results[0].choice == session, f"solo resultados → sesión del objeto ({plan.blockers})")
-rep = im.execute_plan(plan, journal=ilog.ImportJournal())
+rep = im.execute_plan(plan)
 check(not rep.errors and rep.deleted == 5 and not any(p.exists() for p in stacks + images), "mover verificado")
-undo = ilog.undo_import(ilog.last_import(base))
-check(not undo.errors and all(p.is_file() for p in stacks + images), f"Deimportar devuelve lo movido ({undo.errors})")
-check(not list(base.rglob("*.tif")), "y no queda nada en la librería")
+for p in stacks + images:                 # de vuelta al origen, para lo que sigue
+    shutil.move(next(base.rglob(p.name)), p)
 
 # el objeto en dos sesiones: hay que elegir
 second = session.parent / "Session_2024-06-01_T854" / "IC1805"

@@ -52,9 +52,8 @@ def run() -> None:
 
     lay = win.centralWidget().layout().itemAt(0).layout()
     order = [lay.itemAt(i).widget() for i in range(lay.count()) if lay.itemAt(i).widget() is not None]
-    check(order.index(win.btn_import) < order.index(win.btn_choose) and "Seleccionar librería" in win.btn_choose.text(),
-          "botón Seleccionar librería (es)")
-    check(win.btn_undo_import.isHidden(), "Deimportar oculto sin modo pruebas")
+    check(order[0] is win.btn_import and not hasattr(win, "btn_choose") and not hasattr(win, "lang_combo"),
+          "arriba, sin Seleccionar librería ni selector de idioma")
     check(win.btn_import.objectName() == "primary", "Importar en azul")
 
     # preparar para APP y entrar a revisar: vuelven a su filtro

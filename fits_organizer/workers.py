@@ -23,6 +23,7 @@ from typing import Callable, Optional
 import numpy as np
 from PySide6.QtCore import QObject, QRunnable, QThread, Signal
 
+from . import error_log
 from .analysis_cache import analyze_with_fingerprint
 from .batch_analyzer import FrameMetrics
 from .fits_processor import FrameInfo, prepare_display_image
@@ -57,6 +58,7 @@ class TaskWorker(QThread):
             out = self._fn(*self._args, progress=self.progress.emit, cancelled=self._cancel.is_set)
             self.result.emit(out)
         except Exception:  # noqa: BLE001
+            error_log.write(traceback.format_exc())
             self.error.emit(traceback.format_exc())
 
 

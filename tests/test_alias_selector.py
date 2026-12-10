@@ -3,6 +3,7 @@
 Uso: python tests/test_alias_selector.py <carpeta_app> [carpeta_de_capturas]
 """
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -16,7 +17,7 @@ sys.path.insert(0, str(APP))
 sys.path.insert(0, str(APP / "tests"))
 from make_fits import make_fits                                                      # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox                              # noqa: E402
-from fits_organizer import aliases as al, catalog as cat, catalog_backup as bk, i18n, import_log as il  # noqa: E402
+from fits_organizer import aliases as al, catalog as cat, catalog_backup as bk, i18n  # noqa: E402
 from fits_organizer import importer as im, library_window as L, main as M            # noqa: E402
 from fits_organizer.import_dialog import ImportDialog                                # noqa: E402
 
@@ -123,16 +124,17 @@ catalog.add_telescope("T854", 854)
 plan = im.build_plan(scan.items, base, False, scan=scan)
 folders = sorted({e.dest.parents[2].name for e in plan.entries})
 check(plan.ok and folders == ["Corazon"], f"importar IC1805 → alias {folders} {plan.blockers}")
-journal = il.ImportJournal()
-rep = im.execute_plan(plan, journal=journal)
+before = set(base.glob("*/*/Session_*"))
+rep = im.execute_plan(plan)
 check(not rep.errors and not list(base.rglob("IC1805")), "sin carpetas IC1805 tras importar")
+for p in rep.new_paths:                   # la librería como estaba, para lo que sigue
+    p.unlink()
+for d in set(base.glob("*/*/Session_*")) - before:
+    shutil.rmtree(d)
 
-# cambiar de alias con una importación registrada y deshacerla después
+# cambiar de alias otra vez
 second = al.plan_rename(base, last / "Corazon", "Heart")
 check(second.ok and second.object_id == "IC1805" and not al.apply_rename(second), "renombrar dos veces")
-undo = il.undo_import(il.last_import(base))
-check(not undo.errors and not list(base.rglob("Corazon")) and (last / "Heart").is_dir(),
-      f"Deimportar no recupera el nombre anterior {undo.errors}")
 back = al.plan_rename(base, last / "Heart", "IC1805")
 check(back.ok and not al.apply_rename(back) and not catalog.aliases() and (last / "IC1805").is_dir(), "volver al ID")
 win.close()

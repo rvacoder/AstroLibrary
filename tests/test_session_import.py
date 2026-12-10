@@ -3,6 +3,7 @@
 Uso: python tests/test_session_import.py <carpeta_app>
 """
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -15,7 +16,7 @@ sys.path.insert(0, str(APP))
 sys.path.insert(0, str(APP / "tests"))
 from make_fits import make_fits                                                      # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox                              # noqa: E402
-from fits_organizer import catalog as cat, catalog_backup as bk, i18n, import_log as il  # noqa: E402
+from fits_organizer import catalog as cat, catalog_backup as bk, i18n  # noqa: E402
 from fits_organizer import importer as im, library_window as L, main as M            # noqa: E402
 from fits_organizer.import_dialog import ImportDialog                                # noqa: E402
 
@@ -97,12 +98,11 @@ plan2 = im.build_plan(scan2.items, base, False, scan=scan2, target=target)
 check(not plan2.ok and not plan2.entries and "otra cámara" in plan2.blockers[0], f"otra cámara bloquea {plan2.blockers}")
 check("session_focal" in [w.code for w in plan2.warnings], "avisa de otra focal")
 
-journal = il.ImportJournal()
-rep = im.execute_plan(plan, journal=journal)
+rep = im.execute_plan(plan)
 check(not rep.errors and rep.copied == 4 and (session / "M45" / "light" / "OIII").is_dir(), f"copiado {rep.errors}")
-undo = il.undo_import(il.last_import(base))
-check(not undo.errors and not (session / "M45").exists() and (m31 / "light" / "Ha" / "Light_M31_1.fits").is_file(),
-      "Deimportar deja la sesión como estaba")
+for p in rep.new_paths:                  # la sesión como estaba, para lo que sigue
+    p.unlink()
+shutil.rmtree(session / "M45")
 
 # ------------------------------------------------------------- Biblioteca #
 win = L.LibraryWindow(str(base))
@@ -114,7 +114,7 @@ check(win.item_for(two / "light" / "Ha") is not None and win.item_for(two / "lig
       "dos filtros: se muestran")
 win.item_for(m31).setSelected(True)
 check(win.files.topLevelItemCount() == 1 and win.selected_paths() == [str(m31)]
-      and win.btn_organize.isEnabled() and win.btn_toggle.isEnabled(), "al elegir el objeto se ven sus archivos")
+      and win.btn_toggle.isEnabled(), "al elegir el objeto se ven sus archivos")
 opened = []
 win.open_import = lambda s=None: opened.append(s)
 for node in (session, m31, session / "Flats"):

@@ -22,7 +22,7 @@ con ATR2600C + 854 mm + ANTQUAD, Normal = Ecc 0.65 · 2σ · FWHM 5.0″.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, fields, replace
+from dataclasses import asdict, dataclass, field, fields, replace
 from typing import Iterable, Optional
 
 import numpy as np
@@ -37,6 +37,7 @@ MIN_GROUP_SIZE = 4
 MAD_TO_SIGMA = 1.4826
 
 DEFAULT_LEVEL = 2
+user_level = DEFAULT_LEVEL          # nivel de un objeto sin sesión (Configuración → Rechazo)
 
 
 def level_names() -> list[str]:
@@ -549,7 +550,7 @@ MANUAL_KEYS = ("focal_mm", "pixel_um", "aperture_mm", "seeing_arcsec", "guide_rm
 
 @dataclass
 class RejectionConfig:
-    level: int = DEFAULT_LEVEL           # nivel base (0..4)
+    level: int = field(default_factory=lambda: user_level)           # nivel base (0..4)
     custom: bool = False                 # True = "Personalizado" (hay ediciones en Avanzada)
     overrides: dict = None               # {filtro: {campo: valor}} solo lo editado a mano
     manual: dict = None                  # equipo manual (MANUAL_KEYS); None = automático
@@ -586,9 +587,9 @@ class RejectionConfig:
         if not isinstance(d, dict):
             return cls()
         try:
-            lvl = max(0, min(4, int(d.get("level", DEFAULT_LEVEL))))
+            lvl = max(0, min(4, int(d.get("level", user_level))))
         except (TypeError, ValueError):
-            lvl = DEFAULT_LEVEL
+            lvl = user_level
         manual = {}
         for k in MANUAL_KEYS:
             v = (d.get("manual") or {}).get(k)

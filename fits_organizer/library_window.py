@@ -7,8 +7,8 @@ filtro) · archivos de la carpeta elegida · vista previa de la imagen (plegable
 * Como en un explorador: **Supr** o clic derecho envían archivos y carpetas a la **Papelera** (``library_delete.py``,
   siempre con confirmación) y «Abrir ubicación» los muestra en el Explorador / Finder.
 
-* Aquí vive la **organización de archivos**: Importar, ORGANIZE FILES, PREPARE FOR APP / RESTORE FROM ALL y
-  Deimportar (modo pruebas). Actúa sobre la carpeta elegida **hacia abajo**; siempre con resumen y confirmación
+* Aquí vive la **organización de archivos**: Importar, PREPARE FOR APP / RESTORE FROM ALL y ORGANIZE FILES (este
+  en Configuración → Mantenimiento). Actúa sobre la carpeta elegida **hacia abajo**; siempre con resumen y confirmación
   antes de mover (``library_ops.py``, sin Qt); devolver de ``all/`` no la pide.
 * **Analizar Lights** abre el Analizador (``main.MainWindow``: visor Blink y análisis) con **un** objeto como Carpeta
   Raíz, modal y al 80 % del tamaño de esta ventana; al cerrarlo se actualizan las cifras de ese objeto.
@@ -26,9 +26,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional
 
-from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QRunnable, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QAction, QBrush, QColor, QImageReader, QKeySequence, QPalette
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit,
                                QMainWindow, QMenu, QMessageBox, QProgressBar, QProgressDialog, QPushButton, QSplitter,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
@@ -37,13 +37,13 @@ from . import catalog as cat
 from . import catalog_backup as bk
 from . import file_organizer as fo
 from . import i18n
-from . import import_log as il
 from . import library as lib
 from . import library_delete as ld
 from . import library_ops as ops
 from . import main as M
 from . import stack_detect as sd
 from . import structure as st
+from . import themes
 from .filter_names import canonical_filter_name
 from .i18n import plural, tr
 from .import_dialog import ImportDialog
@@ -57,7 +57,8 @@ OBJ_ROLE = Qt.UserRole + 2               # árbol: carpeta del objeto al que per
 SORT_ROLE = Qt.UserRole + 3
 IGNORED_ROLE = Qt.UserRole + 4           # listado: tipo de ignorado, en la columna Filtro
 ROW_ROLE = Qt.UserRole + 5               # listado: (objeto, estado, marca manual)
-LIVE_DELAY = 300                         # ms entre un cambio en el Analizador y refrescar su objeto
+LIVE_DELAY = 300
+DROP_COLOR = "#2f5d9e"                # sesión sobre la que se va a soltar
 COL_NAME, COL_FRAMES = 0, 1
 FILE_NAME, FILE_FILTER, FILE_EXP, FILE_SIZE, FILE_RES, FILE_DATE = range(6)
 HEADER_BATCH = 50                        # encabezados leídos entre dos refrescos del listado
@@ -73,6 +74,22 @@ FOLDER_STYLES = {
     "rejected": (M.BAD_TEXT, M.BAD_TEXT, True, True),   # el rojo de «Rechazada» del Analizador
 }
 PROCESSED_NAMES = ("processed", "procesados")           # i18n: ok
+
+
+def set_colors(colors: dict) -> None:
+    """Colores del árbol y del listado según el tema (``themes.colors``). ``rejected`` queda siempre en rojo."""
+    global DROP_COLOR
+    DROP_COLOR = colors["drop"]
+    for name, key in (("flats", "flats"), ("stacked", "stacked"), ("processed", "processed"),
+                      ("procesados", "processed")):         # i18n: ok
+        dark, light, bold, italic = _STANDARD_STYLES[name]
+        value = colors[key]
+        if value != themes.THEMES[themes.DEFAULT][key]:
+            dark = light = value
+        FOLDER_STYLES[name] = (dark, light, bold, italic)
+
+
+_STANDARD_STYLES = dict(FOLDER_STYLES)
 ORGANIZE, TOGGLE = "organize", "toggle"
 SUMMARY_MAX_OBJECTS = 8                  # más objetos: el detalle va en «Mostrar detalles»
 ANALYZER_SCALE = 0.8                     # tamaño del Analizador respecto a la pantalla principal
@@ -190,6 +207,7 @@ class LibraryWindow(QMainWindow):
         self.setWindowTitle(M.APP_NAME)
         self.resize(1280, 760)
         settings = M.load_settings()
+        set_colors(themes.colors(settings))
         if base is None:
             base = settings.get("library_base") or settings.get("import_base") or ""
         self.base: Optional[Path] = Path(base) if base and Path(base).is_dir() else None
@@ -204,7 +222,7 @@ class LibraryWindow(QMainWindow):
         self._remembered: tuple = (set(), {})            # selección y carpetas abiertas al volver a escanear
         self.preview_open = bool(settings.get("library_preview", True))
         self._worker: Optional[TaskWorker] = None        # escaneo (en la barra inferior)
-        self._task: Optional[TaskWorker] = None          # mover / borrar / deimportar (diálogo modal)
+        self._task: Optional[TaskWorker] = None          # mover / borrar (diálogo modal)
         self._columns: dict = {}                         # (ruta, fecha, tamaño) → FrameColumns
         self._rows: dict = {}                            # ruta → fila del listado
         self._header_ticket = 0
@@ -238,30 +256,13 @@ class LibraryWindow(QMainWindow):
         self.btn_import.setToolTip(tr(
             "Trae las tomas nuevas (USB del ASIAIR / Stellavita, otro USB o una carpeta) a la librería",
             "Brings the new frames (ASIAIR / Stellavita USB, any other USB or a folder) into the library"))
-        self.btn_choose = QPushButton("📂 " + tr("Seleccionar librería", "Select library"))
-        self.btn_choose.setObjectName("primary")
-        self.btn_choose.setToolTip(tr("Elige la carpeta raíz de tu librería (se recuerda)",
-                                      "Choose the root folder of your library (it is remembered)"))
         self.btn_rescan = QPushButton("⟳ " + tr("Actualizar", "Refresh"))
-        # Solo en modo pruebas: deshacer la última importación (import_log.py)
-        self.btn_undo_import = QPushButton("↩ " + tr("Deimportar", "Undo import"))
-        self.btn_undo_import.setToolTip(tr("Modo pruebas: deshace la última importación y deja las carpetas como antes",
-                                           "Test mode: undoes the last import and leaves the folders as they were"))
         self.base_label = M.ElidedLabel("")
         self.base_label.setObjectName("muted")
         self.base_label.setMinimumWidth(120)
-        self.lang_combo = QComboBox()
-        self.lang_combo.setObjectName("language")
-        for code, name in i18n.LANGUAGES.items():
-            self.lang_combo.addItem(name, code)
-        self.lang_combo.setCurrentIndex(max(self.lang_combo.findData(i18n.language()), 0))
-        self.lang_combo.setToolTip(tr("Idioma de la interfaz", "Interface language"))
-        self.lang_combo.activated.connect(self._on_language_chosen)
-        for w in (self.btn_import, self.btn_choose, self.btn_rescan, self.btn_undo_import):
+        for w in (self.btn_import, self.btn_rescan):
             head.addWidget(w)
-        self.btn_undo_import.setVisible(M.test_mode())
         head.addWidget(self.base_label, 1)
-        head.addWidget(self.lang_combo)
         lay.addLayout(head)
 
         self.tree = QTreeWidget()
@@ -269,6 +270,11 @@ class LibraryWindow(QMainWindow):
         self.tree.setHeaderLabels([tr("Carpeta", "Folder"), tr("Tomas", "Frames")])
         self.tree.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.tree.setExpandsOnDoubleClick(False)
+        # Arrastrar desde el Explorador / Finder sobre una sesión (o lo que tenga dentro) importa a esa sesión
+        self.tree.setAcceptDrops(True)
+        self.tree.viewport().setAcceptDrops(True)
+        self.tree.viewport().installEventFilter(self)
+        self._drop_item: Optional[QTreeWidgetItem] = None
         header = self.tree.header()
         header.setStretchLastSection(False)
         header.setSectionResizeMode(COL_NAME, QHeaderView.Stretch)
@@ -356,8 +362,6 @@ class LibraryWindow(QMainWindow):
         lay.addLayout(scan_row)
 
         foot = QHBoxLayout()
-        self.btn_organize = QPushButton(M.ORGANIZE_TEXT)
-        self.btn_organize.setObjectName("primary")
         self.btn_toggle = QPushButton("PREPARE FOR APP")
         self.btn_toggle.setObjectName("toggle")
         self.selection_label = M.ElidedLabel("")
@@ -367,7 +371,6 @@ class LibraryWindow(QMainWindow):
         self.btn_review.setObjectName("primary")
         self.btn_review.setToolTip(tr("Abre el Analizador (visor Blink y análisis) con el objeto seleccionado (uno solo)",
                                       "Opens the Analyzer (Blink viewer and analysis) with the selected object (only one)"))
-        foot.addWidget(self.btn_organize)
         foot.addWidget(self.btn_toggle)
         foot.addWidget(self.selection_label, 1)
         foot.addWidget(self.btn_review)
@@ -376,11 +379,8 @@ class LibraryWindow(QMainWindow):
         self.statusBar().showMessage(tr("Listo", "Ready"))
 
         self.btn_import.clicked.connect(self.open_import)
-        self.btn_choose.clicked.connect(self.choose_base)
         self.btn_rescan.clicked.connect(self.rescan)
-        self.btn_undo_import.clicked.connect(self.undo_last_import)
         self.btn_cancel.clicked.connect(self._cancel_scan)
-        self.btn_organize.clicked.connect(lambda: self.start_action(ORGANIZE))
         self.btn_toggle.clicked.connect(lambda: self.start_action(TOGGLE))
         self.btn_review.clicked.connect(self.review_selected)
         self.tree.itemSelectionChanged.connect(self._on_tree_selection)
@@ -431,6 +431,11 @@ class LibraryWindow(QMainWindow):
             act.triggered.connect(lambda _=False, f=fn: f())
             act.setMenuRole(QAction.NoRole)
             menu.addAction(act)
+        act_config = QAction(tr("Configuración…", "Settings…"), self)
+        act_config.setShortcut(QKeySequence("Ctrl+,"))
+        act_config.setMenuRole(QAction.NoRole)
+        act_config.triggered.connect(lambda _=False: self.open_settings())
+        menu.addAction(act_config)
         menu.addSeparator()
         act_quit = QAction(tr("Salir", "Quit"), self)
         act_quit.setShortcut(QKeySequence.Quit)
@@ -528,12 +533,8 @@ class LibraryWindow(QMainWindow):
         scopes = self.selected_scopes()
         single = self.single_object()
         self.btn_import.setEnabled(idle)
-        self.btn_choose.setEnabled(idle)
         self.btn_rescan.setEnabled(idle and self.base is not None)
-        self.btn_undo_import.setEnabled(idle)
-        self.lang_combo.setEnabled(idle)
         self.btn_review.setEnabled(idle and single is not None)
-        self.btn_organize.setEnabled(idle and bool(scopes))
         prepared = False
         if single is not None:
             obj, scope = self._objects()[single], scopes.get(single)
@@ -561,7 +562,18 @@ class LibraryWindow(QMainWindow):
             self.selection_label.setText(tr("Selecciona una carpeta", "Select a folder"))
 
     # ----------------------------------------------- listado y vista previa #
+    def _remember_view(self) -> None:
+        """Guarda la carpeta que se está viendo: al volver a abrir la app, el árbol se despliega hasta ella."""
+        chosen = self.tree.selectedItems()
+        if not chosen:
+            return
+        current = self.tree.currentItem()
+        path = (current if current in chosen else chosen[0]).data(COL_NAME, PATH_ROLE)
+        if path != M.load_settings().get("library_last_viewed"):
+            M.save_settings(library_last_viewed=path)
+
     def _on_tree_selection(self) -> None:
+        self._remember_view()
         self._update_buttons()
         self._fill_files()
 
@@ -802,8 +814,8 @@ class LibraryWindow(QMainWindow):
             self.notes.setText("")
         if self.base is None:
             self.base_label.setText("")
-            self.notes.setText(tr("Elige tu librería con «Seleccionar librería».",
-                                  "Choose your library with “Select library”."))
+            self.notes.setText(tr("Elige tu librería en Archivo → Seleccionar librería… (Ctrl+O).",
+                                  "Choose your library in File → Select library… (Ctrl+O)."))
             self._update_buttons()
             return
         self.base_label.setText(str(self.base))
@@ -941,7 +953,7 @@ class LibraryWindow(QMainWindow):
         self._items[str(node.path)] = item
         for child in node.children:
             self._add_node(item, child, expanded, objects)
-        item.setExpanded(expanded.get(str(node.path), node.kind in OPEN_NODES))
+        item.setExpanded(expanded.get(str(node.path), False))            # contraído salvo lo que ya se abrió
 
     def object_items(self) -> list:
         """Filas de objeto del árbol."""
@@ -949,6 +961,7 @@ class LibraryWindow(QMainWindow):
 
     def _fill(self, scan: lib.LibraryScan) -> None:
         selected, expanded = self._tree_state() if self._items else self._remembered
+        opening = not (self._items or selected or expanded)            # primera vez que se llena
         if self._renamed:
             def now(path: str) -> str:
                 for old, new in self._renamed.items():
@@ -966,6 +979,14 @@ class LibraryWindow(QMainWindow):
         objects = self._objects()
         for node in lib.build_tree(scan):
             self._add_node(self.tree.invisibleRootItem(), node, expanded, objects)
+        last = M.load_settings().get("library_last_viewed") if opening else None
+        if last in self._items:                          # si ya no existe, todo queda contraído
+            item = self._items[last]
+            item.setSelected(True)
+            while item is not None:
+                item.setExpanded(True)
+                item = item.parent()
+            self.tree.scrollToItem(self._items[last])
         for path in selected:
             # si la carpeta ya no está (quedó vacía al mover), se queda en la de encima
             while path not in self._items and Path(path) != scan.base and str(Path(path).parent) != path:
@@ -1080,8 +1101,70 @@ class LibraryWindow(QMainWindow):
             worker.deleteLater()
         self._release_files()
 
+    # ------------------------------------------- arrastrar sobre el árbol #
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802
+        tree = getattr(self, "tree", None)
+        if tree is None or obj is not tree.viewport():
+            return super().eventFilter(obj, event)
+        kind = event.type()
+        if kind in (QEvent.DragEnter, QEvent.DragMove):
+            paths = self._dropped_paths(event)
+            session = self.session_at(event.position().toPoint()) if paths else None
+            self._highlight_drop(session)
+            if session is None:
+                event.setDropAction(Qt.IgnoreAction)
+                if kind == QEvent.DragEnter and paths:
+                    event.accept()                      # para seguir recibiendo el movimiento
+                else:
+                    event.ignore()
+            else:
+                event.setDropAction(Qt.CopyAction)      # nunca «mover»: el origen no se toca
+                event.accept()
+            return True
+        if kind == QEvent.DragLeave:
+            self._highlight_drop(None)
+            return True
+        if kind == QEvent.Drop:
+            paths = self._dropped_paths(event)
+            session = self.session_at(event.position().toPoint()) if paths else None
+            self._highlight_drop(None)
+            if session is None:
+                event.ignore()
+            else:
+                event.setDropAction(Qt.CopyAction)
+                event.accept()
+                # después de soltar: el Explorador queda esperando mientras no se devuelva el control
+                QTimer.singleShot(0, lambda: self.open_import(session, paths))
+            return True
+        return super().eventFilter(obj, event)
+
+    @staticmethod
+    def _dropped_paths(event) -> list:
+        data = event.mimeData()
+        return [u.toLocalFile() for u in data.urls() if u.isLocalFile()] if data.hasUrls() else []
+
+    def session_at(self, pos) -> Optional[Path]:
+        """La sesión de la fila del árbol en ``pos`` (o de la que la contiene); ``None`` si ahí no hay sesión."""
+        item = self.tree.itemAt(pos)
+        if item is None or self.base is None or self._busy():
+            return None
+        return cat.session_folder(self.base, item.data(COL_NAME, PATH_ROLE))
+
+    def _highlight_drop(self, session: Optional[Path]) -> None:
+        item = self.item_for(session) if session is not None else None
+        if item is self._drop_item:
+            return
+        for target, brush in ((self._drop_item, QBrush()), (item, QBrush(QColor(DROP_COLOR)))):
+            if target is not None:
+                try:
+                    for col in range(self.tree.columnCount()):
+                        target.setBackground(col, brush)
+                except RuntimeError:                  # el árbol se volvió a llenar
+                    pass
+        self._drop_item = item
+
     # ------------------------------------------------------------ importar #
-    def open_import(self, session: Optional[Path] = None) -> None:
+    def open_import(self, session: Optional[Path] = None, dropped: Optional[list] = None) -> None:
         """Importar a la librería elegida (si no hay ninguna, primero se elige). Con ``session``, todo va a esa
         carpeta de sesión."""
         if self._busy():
@@ -1095,6 +1178,8 @@ class LibraryWindow(QMainWindow):
                 self._finish_scan()
         settings = dict(M.load_settings(), library_base=str(self.base))
         dlg = ImportDialog(self, settings, M.save_settings, str(self.base), session=session)
+        if dropped:
+            dlg.import_dropped(dropped)
         dlg.exec()
         self._backup_pending = True
         report = dlg.report
@@ -1106,6 +1191,9 @@ class LibraryWindow(QMainWindow):
             self.rescan()
         if self._worker is None:                            # nada que leer: la copia del catálogo, ya
             self._backup_catalog()
+        if dropped and report is not None and not report.errors and not report.cancelled:
+            self.statusBar().showMessage(tr("Importado en {s}: {t}", "Imported into {s}: {t}", s=session.name,
+                                            t=" · ".join(report.lines()[:3])), 15000)
 
     # ---------------------------------------------------------------- all/ #
     def _offer_restore(self) -> None:
@@ -1472,7 +1560,8 @@ class LibraryWindow(QMainWindow):
             return
         if not plan.renames or not self._confirm_rename(title, plan):
             return
-        self._release_files()                       # nada abierto dentro de las carpetas que se renombran
+        self._stop_live()                           # nada abierto dentro de las carpetas que se renombran
+        self._release_files()
         errors = al.apply_rename(plan)
         if errors:
             QMessageBox.warning(self, title, "\n".join(errors))
@@ -1560,7 +1649,8 @@ class LibraryWindow(QMainWindow):
         ok = box.addButton(title, QMessageBox.DestructiveRole)
         cancel = box.addButton(tr("Cancelar", "Cancel"), QMessageBox.RejectRole)
         # Enter confirma solo para archivos sueltos (como en el Analizador); con carpetas hay que elegirlo
-        box.setDefaultButton(cancel if any(p.is_dir() for p in plan.targets) else ok)
+        enter = M.load_settings().get("delete_enter_confirms", True)
+        box.setDefaultButton(cancel if not enter or any(p.is_dir() for p in plan.targets) else ok)
         box.setEscapeButton(cancel)
         box.exec()
         return box.clickedButton() is ok
@@ -1577,71 +1667,35 @@ class LibraryWindow(QMainWindow):
         self._backup_pending = True
         self.rescan()
 
-    # ------------------------------------------- deimportar (modo pruebas) #
-    def undo_last_import(self) -> None:
-        """Deshace la última importación de la carpeta base, con resumen y confirmación (Cancelar por defecto)."""
+    # ------------------------------------------------------ configuración #
+    def open_settings(self, section: int = 0) -> None:
         if self._busy():
             return
-        title = tr("Deimportar", "Undo import")
-        settings = M.load_settings()
-        base = settings.get("last_import_base") or settings.get("import_base")
-        record = il.last_import(base) if base else None
-        if record is None:
-            QMessageBox.information(self, title, tr("No hay ninguna importación que deshacer en la librería.",
-                                                    "There is no import to undo in the library."))
-            return
-        plan = il.plan_undo(record)
-        if plan.blockers:
-            QMessageBox.warning(self, title, "\n\n".join(plan.blockers))
-            return
-        what = tr("Se devolverán {n} archivos a su ruta original en el origen y se quitarán de la librería.",
-                  "{n} files will be returned to their original path on the source and removed from the library.",
-                  n=plan.files) if plan.move else \
-            tr("Se borrarán de la librería las {n} copias que creó la importación (el origen no se toca).",
-               "The {n} copies created by the import will be deleted from the library (the source is not touched).",
-               n=plan.files)
-        info = [what,
-                tr("Importación: {d} · {a}", "Import: {d} · {a}", d=plan.started.replace("T", " "),
-                   a=tr("mover", "move") if plan.move else tr("copiar", "copy")),
-                tr("Objetos: {o}", "Objects: {o}", o=", ".join(plan.objects) or "—"),
-                tr("Origen: {s}", "Source: {s}", s=", ".join(plan.sources)),
-                tr("Librería: {b}", "Library: {b}", b=plan.base),
-                tr("Tamaño: {s}", "Size: {s}", s=human_size(plan.total_bytes)),
-                tr("También se quita lo que organizar y el análisis hayan generado de esas tomas.",
-                   "What organizing and the analysis generated for those frames is removed too.")]
-        if plan.problems:
-            info.append("⚠ " + "\n⚠ ".join(plan.problems[:8]))
-        box = QMessageBox(QMessageBox.Warning, title, tr("¿Deshacer la última importación?", "Undo the last import?"),
-                          parent=self)
-        box.setInformativeText("\n\n".join(info))
-        ok = box.addButton(tr("Deimportar", "Undo import"), QMessageBox.DestructiveRole)
-        cancel = box.addButton(tr("Cancelar", "Cancel"), QMessageBox.RejectRole)
-        box.setDefaultButton(cancel)
-        box.setEscapeButton(cancel)
-        box.exec()
-        if box.clickedButton() is not ok:
-            return
+        dlg = self._settings_dialog(section)
+        dlg.exec()
+        if dlg.language:                          # se reconstruye la ventana y se vuelve a Apariencia
+            new = switch_language(self, dlg.language)
+            QTimer.singleShot(0, lambda: new.open_settings(dlg.pages.currentIndex()))
 
-        def done(rep: "il.UndoReport", _cancelled: bool) -> None:
-            self.statusBar().showMessage(" · ".join(rep.lines()))
-            text = "\n".join(rep.lines())
-            if rep.errors:
-                QMessageBox.warning(self, title, text + "\n\n" + "\n".join(rep.errors[:20]))
-            else:
-                QMessageBox.information(self, title, text)
-            self.rescan()
+    def _settings_dialog(self, section: int = 0) -> "SettingsDialog":
+        from .settings_dialog import SettingsDialog         # aquí: settings_dialog importa este módulo
+        dlg = SettingsDialog(self)
+        dlg.sections.setCurrentRow(section)
+        return dlg
 
-        self._run_task(TaskWorker(il.undo_import, record, parent=self),
-                       tr("Deshaciendo la importación…", "Undoing the import…"), tr("Deshaciendo", "Undoing"), done)
+    def organize_selected(self) -> None:
+        """ORGANIZE FILES sobre lo seleccionado en el árbol (con resumen y confirmación)."""
+        self.start_action(ORGANIZE)
+
+    def apply_colors(self) -> None:
+        """Vuelve a pintar con el tema elegido, sin leer nada del disco."""
+        colors = themes.colors(M.load_settings())
+        M.apply_theme(QApplication.instance(), colors)
+        set_colors(colors)
+        if self.scan is not None:
+            self._fill(self.scan)
 
     # ------------------------------------------------------------ idioma #
-    def _on_language_chosen(self, _index: int) -> None:
-        code = self.lang_combo.currentData()
-        if code == i18n.language() or self._busy():
-            return
-        M.save_settings(language=code)
-        switch_language(self, code)
-
     # ------------------------------------------------------------- cierre #
     def closeEvent(self, event) -> None:  # noqa: N802
         if self._task is not None:                       # moviendo archivos: no cerrar a medias
@@ -1666,6 +1720,7 @@ def switch_language(old: LibraryWindow, code: str) -> LibraryWindow:
     i18n.set_language(code)
     new = LibraryWindow(base)
     new.offer_restore = old.offer_restore
+    new._remembered = old._tree_state()                  # el árbol sigue como estaba
     if maximized:
         new.showMaximized()
     else:

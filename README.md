@@ -32,7 +32,7 @@ your equipment and on the statistics of the session itself, lets you review them
 you decide, moves them to `light/<FILTER>/` or to `rejected/`. **It never deletes or overwrites anything**:
 rejected frames can go to the system Trash, where they can be recovered.
 
-> The interface is available in **English and Spanish** (selector at the top right of the main screen). The move buttons
+> The interface is available in **English and Spanish** (File → Settings → Appearance). The move buttons
 > (ORGANIZE FILES, PREPARE FOR APP, RESTORE FROM ALL) are the same in both languages.
 > *Este README también está en [español](README.es.md).*
 
@@ -55,7 +55,7 @@ rejected frames can go to the system Trash, where they can be recovered.
 
 ## Language
 
-The app is available in **English** and **Spanish**. Pick the language in the drop-down at the top right of the Library
+The app is available in **English** and **Spanish**. Pick the language in **File → Settings → Appearance**
 (*English* / *Español*). It switches immediately, without restarting, with the same library. On first launch the app follows the
 system language (Spanish if the system is in Spanish, English otherwise) and then remembers your choice in
 `fits_organizer_settings.json`.
@@ -290,14 +290,15 @@ MyLibrary/
 
 ![Library](screenshots/en/library.png)
 
-- **📂 Select library** chooses the root folder of the library. The app remembers it and opens it on the next start.
+- **File → Select library…** (or Settings → Library) chooses the root folder of the library. The app remembers it and opens it on the next start.
 - The window has three panels:
   - **Folder tree** (left): camera → year → session → target → filter (when a target has a single filter its
     folder is not shown: select the target to see its files). Folders you create yourself are shown too; those
     inside a filter folder count as frames of that filter. Each session has a **Flats** folder when it holds files; it is
     listed before the targets, as is a processed folder (`processed` / `Procesados`) kept in the session. **Flats**
     (light blue), **stacked** (violet blue), **processed** (light purple) and **rejected** (red) have their own colors;
-    the last three are shown in bold italics, and the files inside processed use its color. **Expand all** and
+    the last three are shown in bold italics, and the files inside processed use its color. Inside a target the order is
+    processed, stacked, the filters (alphabetically, with any other folders) and rejected last. **Expand all** and
     **Collapse all** are above the tree, with a box to **search objects** (`Ctrl+F` / `⌘F`): the tree keeps the targets
     whose name contains what you type, ignoring case and spaces (`M41` = `M 41`).
   - **Files** (center): everything inside the selected folder and its subfolders, with filter, exposure, size, resolution
@@ -319,6 +320,14 @@ MyLibrary/
   `rejected/`, accepted to `light/<FILTER>/` (nothing is overwritten: a repeated name gets a number). The mark is saved
   in the session file of the target.
 - While the Analyzer is open, the Library updates the target being analyzed (for example, `rejected/` appears).
+- **File → Settings** (`Ctrl+,` / `⌘,`): library, catalog backups, import defaults and warning margins, equipment
+  (telescopes and reducers), default rejection level, appearance (language and color themes: blue, forest or ocean,
+  with your own colors for the interface and the folders; *rejected* is always red), deletion and maintenance
+  (rescan, clear the reading cache, open the error log).
+- **Drag and drop from Explorer / Finder** onto a session (or any folder inside it) imports the files or folders into
+  that session. A confirmation always appears: you choose **copy or move** (it starts with your default) and see the
+  destination session, the target detected in each file (each frame goes to that target, not to the folder you drop it
+  on), camera, filter, nights and warnings. A different camera cannot be confirmed.
 - **Right-click → Import into this session…**: on a session or any folder inside it (target, filter, Flats…). It is the
   same Import, but everything goes to that session, without asking for telescope or session (darks and bias still go to
   the camera calibration). Frames from another camera are blocked; a different focal length or distant nights only warn.
@@ -326,6 +335,8 @@ MyLibrary/
   it, after a confirmation (`IC1805` → `Heart`). The alias is remembered: new frames of that target go to the aliased
   folder, and you can search by alias or ID. To go back, type the ID. The same name can be used in
   different sessions; nothing is renamed only if the name is not valid or that folder already exists in the session.
+  On Windows it also works while Explorer is looking inside the folder; if a program has one of its files open, the
+  app says which one.
 - On **processed** folders, the number in the tree is how many files they hold.
 - **🔍 Analyze Lights** (or a double-click on a target or filter) opens the **Analyzer** for **one** target: Blink viewer
   and analysis. It opens at 80 % of the main window, which stays locked until you close it. `F5` reads the library again.
@@ -426,7 +437,7 @@ From the Library, on the selected folder and below, with a summary first:
 
 | Button | What it does |
 |---|---|
-| **ORGANIZE FILES** | Sorts without analysis: `light/<FILTER>/` (and `rejected/` if there is analysis or ✋ marks) |
+| **ORGANIZE FILES** (in File → Settings → Maintenance) | Sorts without analysis: `light/<FILTER>/` (and `rejected/` if there is analysis or ✋ marks) |
 | **PREPARE FOR APP** | Moves the accepted frames from `light/<FILTER>/` to `all/`, all together, for *Astro Pixel Processor*. Only for one target or one of its folders |
 | **RESTORE FROM ALL** | Puts the frames in `all/` back where they came from |
 
@@ -601,7 +612,6 @@ code comments are in Spanish.
 | `field_check.py` · `optics_dialog.py` | Coma, curvature, tilt and vignetting; the "corrector?" question |
 | `filter_names.py` · `filter_match.py` · `filter_dialog.py` | Unified name of each filter, recognition and dialogs |
 | `importer.py` · `import_dialog.py` | Import from ASIAIR / Stellavita USB drives or folders (core without Qt, and dialog) |
-| `import_log.py` | Record of each import and how to undo it |
 | `file_organizer.py` | `light/`, `all/` (with journal), `rejected/`, `previews/`, moves and Trash |
 | `analysis_cache.py` | Per-folder session JSON (save, restore, migrate) |
 | `stack_detect.py` · `ignored_dialog.py` | Detection of stacks, masters and non-FITS files, and its dialog |
@@ -615,7 +625,7 @@ code comments are in Spanish.
 ## Tests
 
 ```bash
-python -m pytest tests/test_libreria.py   # library, sessions, library.db, all/ and undo import (needs pytest)
+python -m pytest tests/test_libreria.py   # library, sessions, library.db and all/ (needs pytest)
 python -m pytest tests/test_catalog_backup.py   # catalog backups, rotation, migration and recovery
 python tests/test_session_import.py .     # "Import into this session", single-filter tree and restore (offscreen)
 python tests/test_rejection_json.py .     # rejection engine with real metrics, no Qt or FITS
@@ -624,13 +634,9 @@ python tests/test_nina.py .               # N.I.N.A. file names, folder template
 python tests/test_search_catalog.py .     # object search, dialog folders, telescope catalog (offscreen)
 python tests/test_import_results.py .     # stacks → stacked/, processed images → processed/ (offscreen)
 python tests/test_import.py .             # import core with synthetic ASIAIR / Stellavita folders, no Qt
-python tests/test_import_undo.py .        # import record and undo (copy and move), no Qt
 ```
 
 The other tests in `tests/` use Qt in offscreen mode (`QT_QPA_PLATFORM=offscreen`) and synthetic FITS files.
-
-**Developers:** adding `"test_mode": true` to `fits_organizer_settings.json` shows an *Undo import* button that reverts
-the last import (using its record), to test the import flow again and again.
 
 ## License
 

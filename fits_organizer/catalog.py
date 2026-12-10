@@ -130,6 +130,16 @@ class Catalog:
             con.execute("INSERT OR REPLACE INTO reducers VALUES (?, ?, ?)", (key, name.strip(), float(factor)))
         return key
 
+    def remove_equipment(self, key: str, reducer: bool) -> None:
+        """Quita un tubo o un reductor del catálogo y lo que se recordaba con él."""
+        with self._db() as con:
+            if reducer:
+                con.execute("DELETE FROM reducers WHERE slug = ?", (key,))      # i18n: ok
+                con.execute("DELETE FROM trains WHERE reducer = ?", (key,))     # i18n: ok
+            else:
+                con.execute("DELETE FROM telescopes WHERE slug = ?", (key,))    # i18n: ok
+                con.execute("DELETE FROM trains WHERE telescope = ?", (key,))   # i18n: ok
+
     def candidates(self, focal: Optional[float]) -> list[tuple[str, Optional[str]]]:
         """Combinaciones (tubo, reductor) cuya focal resultante está dentro de la tolerancia, la más cercana antes."""
         if not focal:

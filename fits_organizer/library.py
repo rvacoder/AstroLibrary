@@ -466,12 +466,23 @@ def _folder_node(folder: Path, kind: str, obj: Optional[Path] = None, readonly: 
 
 
 # Carpetas de una sesión que van antes que los objetos, en este orden
-_SESSION_FIRST = (st.FLATS_DIR.lower(), st.DARKFLATS_DIR.lower(), st.PROCESSED_DIR, "procesados")   # i18n: ok
+_SESSION_FIRST = (st.FLATS_DIR.lower(), st.DARKFLATS_DIR.lower(), st.PROCESSED_DIR, "procesados",   # i18n: ok
+                  st.STACKED_DIR)
 
 
 def _session_rank(node: "Node") -> int:
     name = node.path.name.lower()
     return _SESSION_FIRST.index(name) if name in _SESSION_FIRST else len(_SESSION_FIRST)
+
+
+def _object_rank(node: "Node") -> int:
+    """Orden fijo dentro de un objeto: processed, stacked, lights (filtros y demás carpetas) y rejected."""
+    name = node.path.name.lower()
+    if name in (st.PROCESSED_DIR, "procesados"):          # i18n: ok
+        return 0
+    if name == st.STACKED_DIR:
+        return 1
+    return 3 if name == fo.REJECTED_DIR and node.kind == NODE_FOLDER else 2
 
 
 def _object_node(obj: "LibraryObject") -> Node:
@@ -490,6 +501,9 @@ def _object_node(obj: "LibraryObject") -> Node:
     if len(node.children) == 1 and len(obj.filters) <= 1:
         node.children = node.children[0].children
     node.children.extend(others)
+    # estable: en lights, primero los filtros (alfabéticos) y luego las demás carpetas
+    node.children.sort(key=lambda c: (_object_rank(c), c.kind != NODE_FILTER,
+                                      c.path.name.lower() if c.kind == NODE_FILTER else ""))
     return node
 
 

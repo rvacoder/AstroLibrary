@@ -7,7 +7,7 @@ Diálogo «Importar»: trae las tomas nuevas (USB del ASIAIR / Stellavita o cual
 Pasos: 1) elegir origen (modo Automático = unidades detectadas, modo Manual = arrastrar o elegir carpeta) y qué
 importar y copiar / mover → 2) resumen obligatorio, donde se **confirman el telescopio, el reductor y la sesión** →
 3) progreso (hilo aparte, cancelable) → 4) informe. No analiza nada: eso se hace en la Biblioteca, un objeto cada vez.
-El trabajo lo hace ``importer.py`` (sin Qt) y cada importación queda registrada (``import_log.py``).
+El trabajo lo hace ``importer.py`` (sin Qt).
 """
 
 from __future__ import annotations
@@ -27,12 +27,12 @@ from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComb
                                QProgressBar, QPushButton, QRadioButton, QStackedWidget, QTextBrowser,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
+from . import error_log
 from . import importer as im
 from . import sessions as ss
 from .catalog import Catalog, find_sessions, read_session
 from .equipment import telescope_catalog
 from .i18n import plural, tr
-from .import_log import ImportJournal
 from .structure import folder_dialog_start
 
 PAGE_SELECT, PAGE_SUMMARY, PAGE_PROGRESS, PAGE_REPORT = range(4)
@@ -79,8 +79,10 @@ class DropZone(QFrame):
         self.setAcceptDrops(True)
         self.setCursor(Qt.PointingHandCursor)
         self.setMinimumHeight(130)
-        self.setStyleSheet("#dropZone { border: 2px dashed #6b7a99; border-radius: 10px; background: #1d2230; }"
-                           "#dropZone[hover=true] { border-color: #5aa0ff; background: #232b40; }")
+        # colores del tema (paleta de la app)
+        self.setStyleSheet("#dropZone { border: 2px dashed palette(highlight); border-radius: 10px; "
+                           "background: palette(base); }"
+                           "#dropZone[hover=true] { background: palette(button); }")
         lay = QVBoxLayout(self)
         self.title = QLabel()
         self.title.setAlignment(Qt.AlignCenter)
@@ -224,9 +226,12 @@ class ImportDialog(QDialog):
         self._trains: dict = {}                     # TrainGroup.key → (tubo, reductor)
         self._choices: dict = {}                    # sid de sesión → ruta o NEW
         self._sessions: Optional[list] = None       # sesiones que ya hay en la librería (se leen una vez)
-        self._journal: Optional[ImportJournal] = None
+        self._ran = False                           # se llegó a ejecutar
         self._noobj: dict = {}                      # (tipo, None) → nombre escrito para los que no tienen objeto
         self._result_choices: dict = {}             # objeto → sesión de sus apilados / procesadas
+        self._preparing = False                     # soltado sobre una sesión: leyendo, antes de confirmar
+        self._dropped = False
+        self._stop = False                          # el usuario canceló mientras se preparaba
         self._known: list = []                      # sesiones que ofrece el selector (catalog.Session)
         self.base = Path(settings["library_base"]) if settings.get("library_base") else None
         self._remembered = settings.get("import_action") in (im.ACTION_COPY, im.ACTION_MOVE) \
@@ -558,6 +563,19 @@ class ImportDialog(QDialog):
         lay.addWidget(self.confirm_box)
         self.summary_view = QTextBrowser()
         lay.addWidget(self.summary_view, 1)
+        # soltado sobre una sesión: copiar o mover se elige aquí
+        self.drop_action = QWidget()
+        al = QHBoxLayout(self.drop_action)
+        al.setContentsMargins(0, 0, 0, 0)
+        al.addWidget(QLabel(tr("¿Qué hago con los archivos?", "What should I do with the files?")))
+        self.rb_go_copy = QRadioButton(tr("COPIAR ARCHIVOS", "COPY FILES"))
+        self.rb_go_move = QRadioButton(tr("MOVER ARCHIVOS", "MOVE FILES"))
+        self.rb_go_move.toggled.connect(self._pick_drop_action)
+        al.addWidget(self.rb_go_copy)
+        al.addWidget(self.rb_go_move)
+        al.addStretch(1)
+        self.drop_action.setVisible(False)
+        lay.addWidget(self.drop_action)
         row = QHBoxLayout()
         b_back = QPushButton(tr("← Volver", "← Back"))
         b_back.clicked.connect(lambda: self.pages.setCurrentIndex(PAGE_SELECT))
@@ -566,6 +584,9 @@ class ImportDialog(QDialog):
         self.btn_go.clicked.connect(self.start_import)
         row.addWidget(b_back)
         row.addStretch(1)
+        b_cancel = QPushButton(tr("Cancelar", "Cancel"))
+        b_cancel.clicked.connect(self.reject)
+        row.addWidget(b_cancel)
         row.addWidget(self.btn_go)
         lay.addLayout(row)
         return page
@@ -602,6 +623,72 @@ class ImportDialog(QDialog):
         row.addWidget(self.btn_close)
         lay.addLayout(row)
         return page
+
+    # ------------------------------------------- soltado en una sesión #
+    def import_dropped(self, paths: list) -> None:
+        """Lo arrastrado sobre una sesión (``session``): se lee y se pasa a la pantalla de confirmación, donde se
+        elige copiar o mover y se ven sesión, objetos, cámara, filtros y avisos. Nada se toca sin confirmar."""
+        self._preparing = self._dropped = True
+        self.prog_title.setText(tr("Revisando lo que se importará a la sesión {s}…",
+                                   "Checking what will be imported into session {s}…", s=self.session.name))
+        self.prog_file.setText("")
+        self.prog_stats.setText("")
+        self.prog_bar.setRange(0, 0)
+        self.pages.setCurrentIndex(PAGE_PROGRESS)
+        self.resize(620, 240)
+        self.load_paths(paths)
+
+    def _need_user(self, page: int) -> None:
+        self._preparing = False
+        self.prog_bar.setRange(0, 1000)
+        self.resize(1020, 760)
+        self.pages.setCurrentIndex(page)
+
+    def _drop_after_scan(self) -> None:
+        if self._stop:
+            self.reject()
+        elif not self._scan.items or not self.selected_keys():       # nada que confirmar: hay que mirar el origen
+            self._need_user(PAGE_SELECT)
+        else:
+            self.go_summary()
+
+    def _pick_drop_action(self, move: bool) -> None:
+        (self.rb_move if move else self.rb_copy).setChecked(True)
+        self._replan()
+
+    def _unnamed(self) -> int:
+        """Archivos sin objeto a los que no se les ha escrito uno: no se importarán."""
+        return sum(1 for i in (self._scan.items if self._scan else [])
+                   if i.kind in _NEEDS_OBJECT and i.obj is None and not self._noobj.get((i.kind, None)))
+
+    def _detected_html(self) -> str:
+        """Lo que dicen los propios archivos: objeto, tipo, cámara, filtro y noches."""
+        e = html.escape
+        rows: dict = {}
+        for i in self._items:
+            camera = i.camera if i.instrume else tr("sin dato", "no data")
+            key = (i.obj or "—", _kind_text(i.kind), camera, i.filter or "—")
+            row = rows.setdefault(key, [0, set()])
+            row[0] += 1
+            row[1].add(i.night)
+        h = [f"<p><b>{e(tr('Detectado en los archivos', 'Detected in the files'))}</b> — " + e(tr(
+            "cada toma va al objeto que indica su archivo, no a la carpeta donde la soltaste.",
+            "each frame goes to the target its file says, not to the folder you dropped it on.")) + "</p>"]
+        h.append("<table cellpadding='4' cellspacing='0' width='100%'><tr style='background:#2a3045'>"
+                 + "".join(f"<th align='left'>{e(t)}</th>" for t in (
+                     tr("Objeto", "Target"), tr("Tipo", "Type"), tr("Cámara", "Camera"), tr("Filtro", "Filter"),
+                     tr("Archivos", "Files"), tr("Noches", "Nights"))) + "</tr>")
+        for key, (count, nights) in sorted(rows.items()):
+            cells = [*key, str(count), ", ".join(sorted(nights))]
+            h.append("<tr>" + "".join(f"<td>{e(str(c))}</td>" for c in cells) + "</tr>")
+        h.append("</table>")
+        if self._unnamed():
+            h.append("<p style='color:#e8a33d'>⚠ " + e(plural(
+                self._unnamed(), "{n} archivo sin objeto: no se importa («← Volver» para escribir su nombre).",
+                "{n} archivos sin objeto: no se importan («← Volver» para escribir su nombre).",
+                "{n} file without a target: not imported (“← Back” to type its name).",
+                "{n} files without a target: not imported (“← Back” to type their name).")) + "</p>")
+        return "".join(h)
 
     # -------------------------------------------------------- origen #
     def _on_mode(self, idx: int) -> None:
@@ -754,6 +841,8 @@ class ImportDialog(QDialog):
         self.tree.blockSignals(False)
         self._describe_scan(result)
         self._update_next()
+        if self._preparing:
+            self._drop_after_scan()
 
     @property
     def _noobj_name(self) -> Optional[str]:
@@ -832,7 +921,7 @@ class ImportDialog(QDialog):
     def go_summary(self) -> None:
         if not (self._scan and self.base):
             return
-        if self._camera_conflict():
+        if self._camera_conflict() and not self._dropped:    # al soltar, el bloqueo se ve en la confirmación
             return
         self._items = self._selected_items()
         self._sessions = None
@@ -875,7 +964,18 @@ class ImportDialog(QDialog):
         else:
             self.btn_go.setText(tr("Copiar {n} archivos", "Copy {n} files", n=len(plan.to_write)))
         self.btn_go.setEnabled(plan.ok and (bool(plan.to_write) or plan.move and bool(plan.skipped)))
-        self.pages.setCurrentIndex(PAGE_SUMMARY)
+        self.drop_action.setVisible(self._dropped)
+        if self._dropped:
+            for radio, on in ((self.rb_go_copy, not plan.move), (self.rb_go_move, plan.move)):
+                radio.blockSignals(True)
+                radio.setChecked(on)
+                radio.blockSignals(False)
+        if self._preparing and self._stop:
+            self.reject()
+        elif self._preparing:
+            self._need_user(PAGE_SUMMARY)
+        else:
+            self.pages.setCurrentIndex(PAGE_SUMMARY)
 
     # ------------------------------------- confirmar equipo y sesión #
     def _fill_confirm(self, plan: im.ImportPlan) -> None:
@@ -1035,6 +1135,9 @@ class ImportDialog(QDialog):
         if self.session is not None:
             h.append("<p><b>" + e(tr("Sesión de destino:", "Destination session:")) + "</b> "
                      + e(self._session_text()) + "</p>")
+        if self._dropped:
+            h.append(self._detected_html())
+            h.append("<p></p>")
         h.append("<table cellpadding='4' cellspacing='0' width='100%'><tr style='background:#2a3045'>"
                  f"<th align='left'>{e(tr('Destino en la librería', 'Destination in the library'))}</th>"
                  f"<th align='left'>{e(tr('Tipo', 'Type'))}</th>"
@@ -1069,7 +1172,7 @@ class ImportDialog(QDialog):
     @property
     def ran(self) -> bool:
         """¿Se llegó a ejecutar la importación? (si no, la librería no ha cambiado)"""
-        return self._journal is not None
+        return self._ran
 
     @property
     def report(self) -> Optional[im.ImportReport]:
@@ -1085,17 +1188,20 @@ class ImportDialog(QDialog):
             return
         # Ajustes: la elección de copiar/mover solo se recuerda si el usuario lo marca
         remember = self.chk_remember.isChecked()
-        self._save(import_remember=remember, import_action=(self.action() if remember else None),
-                   library_base=str(plan.base), last_import_base=str(plan.base))
+        if self._dropped:                       # lo elegido al soltar no cambia el valor por defecto
+            self._save(library_base=str(plan.base))
+        else:
+            self._save(import_remember=remember, import_action=(self.action() if remember else None),
+                       library_base=str(plan.base))
+        self._stop = False
         self.prog_title.setText(tr("Moviendo…", "Moving…") if plan.move else tr("Copiando…", "Copying…"))
         self.prog_file.setText("")
         self.prog_bar.setValue(0)
         self.prog_stats.setText("")
         self.btn_cancel_run.setEnabled(True)
         self.pages.setCurrentIndex(PAGE_PROGRESS)
-        self._journal = journal = ImportJournal()
-        self._run(lambda progress, cancelled: im.execute_plan(plan, progress=progress, cancelled=cancelled,
-                                                              journal=journal),
+        self._ran = True
+        self._run(lambda progress, cancelled: im.execute_plan(plan, progress=progress, cancelled=cancelled),
                   self._finished, on_progress=self._on_import_progress)
 
     def _on_import_progress(self, p: im.ImportProgress) -> None:
@@ -1108,6 +1214,7 @@ class ImportDialog(QDialog):
                                    tb=im.human_size(p.total_bytes), v=im.human_size(p.speed), e=_eta_text(p.eta)))
 
     def _cancel_run(self) -> None:
+        self._stop = True
         if self._worker is not None:
             self._worker.cancel()
             self.btn_cancel_run.setEnabled(False)
@@ -1133,6 +1240,8 @@ class ImportDialog(QDialog):
                                        "To analyze an object, select it in the Library and press “Analyze Lights”.")) + "</p>")
         self.report_view.setHtml("".join(h))
         self.pages.setCurrentIndex(PAGE_REPORT)
+        if self._dropped and not rep.errors and not rep.cancelled:
+            self.accept()                       # ya se confirmó: el resultado se dice en la barra de estado
 
     # ------------------------------------------------------- hilos #
     def _run(self, fn: Callable, on_result: Callable, on_progress: Optional[Callable] = None, busy: bool = True) -> None:
@@ -1151,12 +1260,13 @@ class ImportDialog(QDialog):
             w.deleteLater()
 
         def failed(msg, w=w):
+            error_log.write(msg)
             if self._worker is w:
                 self._worker = None
             self.btn_refresh.setEnabled(True)
             self.scan_label.setText("")
             QMessageBox.critical(self, tr("Importar", "Import"), msg)
-            self.pages.setCurrentIndex(PAGE_SELECT)
+            self._need_user(PAGE_SELECT)
             self._update_next()
 
         w.result.connect(done)

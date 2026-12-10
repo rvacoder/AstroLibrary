@@ -31,7 +31,7 @@ estadística de la propia sesión, te deja revisarlas en un visor tipo **Blink**
 `light/<FILTRO>/` o a `rejected/`. **Nunca borra ni sobrescribe nada**: lo rechazado puede ir a la Papelera del
 sistema, que es recuperable.
 
-> La interfaz está en **español e inglés** (selector arriba a la derecha de la pantalla principal). Los botones de movimiento
+> La interfaz está en **español e inglés** (Archivo → Configuración → Apariencia). Los botones de movimiento
 > (ORGANIZE FILES, PREPARE FOR APP, RESTORE FROM ALL) son los mismos en los dos idiomas.
 > *This README is also available in [English](README.md).*
 
@@ -54,8 +54,8 @@ sistema, que es recuperable.
 
 ## Idioma
 
-La app está en **español** e **inglés**. El idioma se elige en el desplegable de arriba a la derecha de la
-Biblioteca (*Español* / *English*) y cambia al momento, sin reiniciar, con la misma librería. La primera vez la app usa el idioma del
+La app está en **español** e **inglés**. El idioma se elige en **Archivo → Configuración → Apariencia**
+(*Español* / *English*) y cambia al momento, sin reiniciar, con la misma librería. La primera vez la app usa el idioma del
 sistema (español si el sistema está en español; inglés en cualquier otro caso) y después recuerda tu elección en
 `fits_organizer_settings.json`.
 
@@ -291,7 +291,7 @@ MiLibreria/
 
 ![Biblioteca](screenshots/library.png)
 
-- **📂 Seleccionar librería** elige la carpeta raíz de la librería. La app la recuerda y al arrancar abre esa.
+- **Archivo → Seleccionar librería…** (o Configuración → Librería) elige la carpeta raíz de la librería. La app la recuerda y al arrancar abre esa.
 - La ventana tiene tres paneles:
   - **Árbol de carpetas** (izquierda): cámara → año → sesión → objeto → filtro (si el objeto tiene un solo filtro, su
     carpeta no se muestra: sus archivos se ven al elegir el objeto). También se ven las carpetas que crees
@@ -299,6 +299,8 @@ MiLibreria/
     hay archivos; va antes que los objetos, igual que una carpeta de procesados (`processed` / `Procesados`) guardada en
     la sesión. **Flats** (azul claro), **stacked** (azul violáceo), **processed** (morado claro) y **rejected** (rojo) tienen color
     propio; las tres últimas van en negrita y cursiva, y los archivos de processed usan su color.
+    Dentro de un objeto el orden es processed, stacked, los filtros (alfabéticamente, con las demás carpetas) y
+    rejected al final.
     Encima del árbol están **Expandir todo** y **Contraer todo**, y una caja para **buscar objetos** (`Ctrl+F` / `⌘F`):
     deja en el árbol los objetos cuyo nombre contiene lo escrito, sin distinguir mayúsculas ni espacios (`M41` = `M 41`).
   - **Archivos** (centro): todo lo que hay en la carpeta elegida y sus subcarpetas, con filtro, duración, tamaño,
@@ -320,6 +322,14 @@ MiLibreria/
   `rejected/`, aceptada a `light/<FILTRO>/` (no se sobrescribe nada: un nombre repetido recibe un número). La marca se
   guarda en el JSON de sesión del objeto.
 - Con el Analizador abierto, la Biblioteca actualiza el objeto que se analiza (por ejemplo, aparece `rejected/`).
+- **Archivo → Configuración** (`Ctrl+,` / `⌘,`): librería, respaldos del catálogo, importación por defecto y márgenes
+  de los avisos, equipo (telescopios y reductores), nivel de rechazo por defecto, apariencia (idioma y temas de color:
+  azul, bosque u océano, con tus propios colores para la interfaz y las carpetas; *rejected* va siempre en rojo),
+  borrado y mantenimiento (reescanear, limpiar la caché de lectura, abrir el registro de errores).
+- **Arrastrar y soltar desde el Explorador / Finder** sobre una sesión (o cualquier carpeta dentro de ella) importa los
+  archivos o carpetas a esa sesión. Siempre aparece una confirmación: eliges **copiar o mover** (empieza con tu opción por
+  defecto) y ves la sesión de destino, el objeto detectado en cada archivo (cada toma va a ese objeto, no a la carpeta
+  donde la sueltes), cámara, filtro, noches y avisos. Una cámara distinta no se puede confirmar.
 - **Clic derecho → Importar a esta sesión…**: sobre una sesión o cualquier carpeta dentro de ella (objeto, filtro,
   Flats…). Es el mismo Importar, pero todo va a esa sesión, sin preguntar telescopio ni sesión (los darks y bias siguen
   yendo a la calibración de la cámara). Las tomas de otra cámara se bloquean; otra focal o noches lejanas solo avisan.
@@ -328,6 +338,8 @@ MiLibreria/
   objeto van a la carpeta con el alias, y se puede buscar por el alias o por el ID. Para volver al original, escribe el ID.
   El mismo nombre puede
   repetirse en sesiones distintas; solo no se renombra si no vale o si ya existe esa carpeta dentro de la sesión.
+  En Windows también funciona con el Explorador mirando dentro de la carpeta; si un programa tiene abierto alguno de
+  sus archivos, la app dice cuál es.
 - En las carpetas **processed**, la cifra del árbol es el número de archivos que contienen.
 - **🔍 Analizar Lights** (o doble clic en un objeto o filtro) abre el **Analizador** de **un** objeto: visor Blink y
   análisis. Se abre al 80 % de la ventana principal, que queda bloqueada hasta cerrarlo. `F5` vuelve a leer la librería.
@@ -426,7 +438,7 @@ Desde la Biblioteca, sobre la carpeta elegida hacia abajo y con un resumen previ
 
 | Botón | Qué hace |
 |---|---|
-| **ORGANIZE FILES** | Ordena sin necesidad de analizar: `light/<FILTRO>/` (y `rejected/` si hay análisis o marcas ✋) |
+| **ORGANIZE FILES** (en Archivo → Configuración → Mantenimiento) | Ordena sin necesidad de analizar: `light/<FILTRO>/` (y `rejected/` si hay análisis o marcas ✋) |
 | **PREPARE FOR APP** | Mueve las aceptadas de `light/<FILTRO>/` a `all/`, todas juntas, para el *Astro Pixel Processor*. Solo para un objeto o una de sus carpetas |
 | **RESTORE FROM ALL** | Devuelve las tomas de `all/` a donde estaban |
 
@@ -600,7 +612,6 @@ de la tabla están en la raíz. El núcleo no depende de Qt; la interfaz está e
 | `field_check.py` · `optics_dialog.py` | Coma, curvatura, inclinación y viñeteo; pregunta «¿corrector?» |
 | `filter_names.py` · `filter_match.py` · `filter_dialog.py` | Nombre único de cada filtro, reconocimiento y diálogos |
 | `importer.py` · `import_dialog.py` | Importar desde USB del ASIAIR / Stellavita o carpetas (núcleo sin Qt y diálogo) |
-| `import_log.py` | Registro de cada importación y cómo deshacerla |
 | `file_organizer.py` | `light/`, `all/` (con registro), `rejected/`, `previews/`, movimientos y Papelera |
 | `analysis_cache.py` | JSON de sesión por carpeta (guardar, restaurar, migrar) |
 | `stack_detect.py` · `ignored_dialog.py` | Detección de apilados, masters y no-FITS, y su diálogo |
@@ -614,7 +625,7 @@ de la tabla están en la raíz. El núcleo no depende de Qt; la interfaz está e
 ## Pruebas
 
 ```bash
-python -m pytest tests/test_libreria.py   # librería, sesiones, library.db, all/ y Deimportar (requiere pytest)
+python -m pytest tests/test_libreria.py   # librería, sesiones, library.db y all/ (requiere pytest)
 python -m pytest tests/test_catalog_backup.py   # respaldos, rotación, migración y recuperación del catálogo
 python tests/test_session_import.py .     # «Importar a esta sesión», árbol con un solo filtro y restaurar (offscreen)
 python tests/test_rejection_json.py .     # motor de rechazo con métricas reales, sin Qt ni FITS
@@ -623,13 +634,9 @@ python tests/test_nina.py .               # nombres, plantillas de carpetas y en
 python tests/test_search_catalog.py .     # búsqueda, carpeta de los diálogos y catálogo de telescopios (offscreen)
 python tests/test_import_results.py .     # apilados → stacked/, procesadas → processed/ (offscreen)
 python tests/test_import.py .             # núcleo de importación con carpetas sintéticas ASIAIR / Stellavita, sin Qt
-python tests/test_import_undo.py .        # registro de importación y deshacer (copiar y mover), sin Qt
 ```
 
 Las demás pruebas de `tests/` usan Qt en modo offscreen (`QT_QPA_PLATFORM=offscreen`) y FITS sintéticos.
-
-**Desarrolladores:** con `"test_mode": true` en `fits_organizer_settings.json` aparece un botón *Deimportar* que deshace
-la última importación (usando su registro), para probar el flujo de importación las veces que haga falta.
 
 ## Licencia
 

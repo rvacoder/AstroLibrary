@@ -133,6 +133,7 @@ def wait(cond, secs=60):
 
 for lang in ("es", "en"):
     i18n.set_language(lang)
+    M.save_settings(library_last_viewed=None)          # sin carpeta recordada: nada seleccionado al abrir
     win = L.LibraryWindow(str(base))
     win.resize(1300, 720)
     win.show()
@@ -140,20 +141,20 @@ for lang in ("es", "en"):
     top = [win.tree.topLevelItem(i).text(0) for i in range(win.tree.topLevelItemCount())]
     check(top == ["_Calibracion", "IC342", "M31", "NGC7000", "notas", "rota", "vacia"], f"[{lang}] árbol {top}")
     check(win.item_for(base / "_Calibracion").childCount() == 4, f"[{lang}] calibración en el árbol")
-    check(not win.btn_review.isEnabled() and not win.btn_organize.isEnabled(), f"[{lang}] sin selección, nada activo")
+    check(not win.btn_review.isEnabled() and not win.btn_toggle.isEnabled(), f"[{lang}] sin selección, nada activo")
     check(win.btn_review.text().endswith("Analizar Lights" if lang == "es" else "Analyze Lights"), f"[{lang}] texto del botón")
-    check(win.btn_import.objectName() == "primary" and win.btn_undo_import.isHidden(), f"[{lang}] Importar azul, sin Deimportar")
+    check(win.btn_import.objectName() == "primary" and not hasattr(win, "btn_organize"), f"[{lang}] Importar azul")
     ha = win.item_for(m31 / "organized" / "Ha")
     ha.setSelected(True)
     check(win.btn_review.isEnabled() and win.selected_paths() == [str(m31)], f"[{lang}] fila de filtro = su objeto")
     check(win.files.topLevelItemCount() == 2, f"[{lang}] listado del filtro {win.files.topLevelItemCount()}")
     win.item_for(base / "NGC7000").setSelected(True)
-    check(not win.btn_review.isEnabled() and not win.btn_toggle.isEnabled() and win.btn_organize.isEnabled()
+    check(not win.btn_review.isEnabled() and not win.btn_toggle.isEnabled()
           and len(win.selected_paths()) == 2, f"[{lang}] dos objetos: organizar sí, revisar y preparar no")
     win.tree.clearSelection()
     win.item_for(base / "_Calibracion").setSelected(True)
     check(win.files.topLevelItemCount() == 8 and not any(
-        b.isEnabled() for b in (win.btn_review, win.btn_organize, win.btn_toggle)),
+        b.isEnabled() for b in (win.btn_review, win.btn_toggle)),
         f"[{lang}] calibración: se ve, nada que revisar ni organizar")
     win.files.setCurrentItem(win.files.topLevelItem(0))
     check(wait(lambda: win.preview.picture.source is not None), f"[{lang}] vista previa de un FITS")
@@ -180,7 +181,7 @@ for lang in ("es", "en"):
     check(review.isModal() and review.parent() is win, f"[{lang}] modal sobre la principal")
     check(review.width() >= int(win.width() * 0.8) and review.width() <= max(int(win.width() * 0.8),
           review.minimumSizeHint().width()), f"[{lang}] 80 % de la principal {review.size()} / {win.size()}")
-    check(not win.btn_organize.isEnabled(), f"[{lang}] con la revisión abierta no se organiza")
+    check(not win.btn_toggle.isEnabled(), f"[{lang}] con la revisión abierta no se mueve nada")
     win.review.close()
     check(wait(lambda: win.review is None and win._worker is None), f"[{lang}] al cerrar vuelve y refresca")
     check(win.selected_paths() == [str(target)], f"[{lang}] conserva la selección")

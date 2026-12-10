@@ -574,8 +574,8 @@ def session_has_choices(session: Optional[dict]) -> bool:
 
 
 def _default_level():
-    from .rejection import DEFAULT_LEVEL
-    return DEFAULT_LEVEL
+    from . import rejection
+    return rejection.user_level
 
 
 def _default_central():

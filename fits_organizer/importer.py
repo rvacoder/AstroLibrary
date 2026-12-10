@@ -1321,6 +1321,11 @@ def _plan_results(plan: ImportPlan, items: list, choices: dict, indexes: dict, p
             plan.entries.append(_decide(it, objdir / folder, indexes[camera], planned))
 
 
+# Márgenes de los avisos al importar a una sesión ya elegida (Configuración → Importar)
+WARN_GAP_DAYS = ss.GAP_DAYS
+WARN_FOCAL = 0.03
+
+
 def _for_session(plan: ImportPlan, items: list, target) -> list:
     """Comprueba que las tomas encajan en la sesión elegida: otra cámara bloquea; otra focal o noches lejanas
     solo avisan."""
@@ -1332,16 +1337,16 @@ def _for_session(plan: ImportPlan, items: list, target) -> list:
                                 "uncheck them.", other=", ".join(other), camera=target.camera))
         items = [i for i in items if i not in tied or not i.instrume or i.camera.lower() == target.camera.lower()]
     if target.focal:
-        odd = sorted({round(i.focal) for i in tied if i.focal and abs(i.focal - target.focal) / target.focal > 0.03})
+        odd = sorted({round(i.focal) for i in tied if i.focal and abs(i.focal - target.focal) / target.focal > WARN_FOCAL})
         if odd:
             plan.warnings.append(PlanWarning("session_focal", {
                 "focal": ", ".join(map(str, odd)), "session": round(target.focal)}))
     far = sorted({i.night for i in tied
-                  if ss._days(i.night, target.first_night) > ss.GAP_DAYS
-                  or ss._days(target.last_night, i.night) > ss.GAP_DAYS})
+                  if ss._days(i.night, target.first_night) > WARN_GAP_DAYS
+                  or ss._days(target.last_night, i.night) > WARN_GAP_DAYS})
     if far:
         plan.warnings.append(PlanWarning("session_nights", {
-            "nights": ", ".join(far[:6]) + ("…" if len(far) > 6 else ""), "days": ss.GAP_DAYS}))
+            "nights": ", ".join(far[:6]) + ("…" if len(far) > 6 else ""), "days": WARN_GAP_DAYS}))
     return items
 
 
@@ -1559,12 +1564,8 @@ def _clean_empty_dirs(dirs: set, scan_roots: set) -> int:
     return removed
 
 
-def execute_plan(plan: ImportPlan, progress: ProgressCb = _noop, cancelled: CancelCb = _never,
-                 journal=None) -> ImportReport:
-    """Ejecuta el plan. Escribe solo bajo ``plan.base``; en modo mover borra del origen solo lo verificado.
-
-    ``journal`` (``import_log.ImportJournal``) anota cada archivo para poder deshacer la importación; en modo mover
-    lo anota **antes** de borrar el origen (si no se puede anotar, no se borra)."""
+def execute_plan(plan: ImportPlan, progress: ProgressCb = _noop, cancelled: CancelCb = _never) -> ImportReport:
+    """Ejecuta el plan. Escribe solo bajo ``plan.base``; en modo mover borra del origen solo lo verificado."""
     rep = ImportReport()
     if not plan.ok:
         rep.errors.append((str(plan.base), "; ".join(plan.blockers) or "plan"))
@@ -1585,14 +1586,6 @@ def execute_plan(plan: ImportPlan, progress: ProgressCb = _noop, cancelled: Canc
         prog.done_bytes += n
         if time.monotonic() - t0 - prog.elapsed > 0.2:
             tick()
-
-    if journal is not None:
-        try:
-            journal.start(plan.base, plan.move, plan.object_dirs, plan.trees)
-        except (OSError, ValueError) as exc:
-            rep.errors.append((str(plan.base), tr("no se pudo crear el registro de la importación: {e}",
-                                                  "could not create the import record: {e}", e=exc)))
-            return rep
 
     try:
         for entry in plan.entries:
@@ -1634,8 +1627,6 @@ def execute_plan(plan: ImportPlan, progress: ProgressCb = _noop, cancelled: Canc
                     elif it.kind in RESULT_KINDS:
                         for sub in st.OBJECT_SUBDIRS:              # <objeto>/stacked|processed/x
                             (final.parents[1] / sub).mkdir(exist_ok=True)
-                if journal is not None and verified:
-                    journal.add(src, it.root, final, it.size, created, it.kind, it.obj)
                 if plan.move:
                     if verified:
                         try:
@@ -1661,11 +1652,6 @@ def execute_plan(plan: ImportPlan, progress: ProgressCb = _noop, cancelled: Canc
         rep.cancelled = True
     if plan.move and deleted_dirs:
         rep.dirs_removed = _clean_empty_dirs(deleted_dirs, roots)
-    if journal is not None:
-        try:
-            journal.finish(rep.cancelled)
-        except OSError as exc:
-            rep.errors.append((str(plan.base), str(exc)))
     if rep.copied or rep.skipped:
         _update_catalog(plan, rep)
     rep.elapsed = time.monotonic() - t0

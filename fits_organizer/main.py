@@ -34,9 +34,15 @@ from . import RESOURCE_DIR, USER_DIR
 from . import analysis_cache as ac
 from . import catalog_backup
 from . import equipment as eq
+from . import error_log
 from . import field_check as fc
 from . import file_organizer as fo
+from . import filter_dialog as fd
 from . import filter_match as fm
+from . import importer
+from . import rejection_panel as rp
+from . import sessions
+from . import themes
 from . import rejection as rj
 from . import stack_detect as sd
 from . import i18n
@@ -55,6 +61,11 @@ APP_NAME = "Fits Organizer"
 ORGANIZE_TEXT = "ORGANIZE FILES"
 
 
+def organize_where() -> str:
+    """ORGANIZE FILES y dónde está."""
+    return tr("{b} (Configuración → Mantenimiento)", "{b} (Settings → Maintenance)", b=ORGANIZE_TEXT)
+
+
 # Un solo botón de análisis: muestra una u otra etiqueta según el estado de la carpeta (ver _refresh_analysis_button)
 def analyze_text() -> str:
     return tr("⚙ Ejecutar Análisis Batch", "⚙ Run Batch Analysis")
@@ -68,7 +79,7 @@ def reanalyze_text() -> str:
 # de los objetos analizados: el nivel de rechazo, el perfil del filtro, la óptica, los estados y las marcas
 # viven en el JSON de sesión de cada Carpeta Raíz (analysis_cache.SESSION_FILENAME).
 SETTINGS_PATH = USER_DIR / "fits_organizer_settings.json"
-APP_SETTINGS_KEYS = ("last_root", "language", "import_base", "import_action", "import_remember", "last_import_base", "import_source", "library_base", "test_mode")   # language: "es" / "en" (sin clave = idioma del sistema)
+APP_SETTINGS_KEYS = ("last_root", "language", "import_base", "import_action", "import_remember", "import_source", "library_base", "library_last_viewed")   # language: "es" / "en" (sin clave = idioma del sistema)
 # Claves de sesión que versiones anteriores guardaban aquí. migrate_app_settings las aparta en
 # "legacy_session": solo se usan para dar configuración a un fits_analysis.json antiguo (que se analizó con
 # ellas) al migrarlo. Nunca se aplican a una carpeta sin JSON. Se pueden borrar a mano.
@@ -107,11 +118,6 @@ def save_settings(**values) -> None:
         tmp.replace(SETTINGS_PATH)
     except OSError:
         pass   # carpeta de solo lectura: simplemente no se recuerda
-
-
-def test_mode() -> bool:
-    """Modo pruebas (``"test_mode": true`` en ``fits_organizer_settings.json``): muestra «Deimportar»."""
-    return load_settings().get("test_mode") is True
 
 
 class ElidedLabel(QLabel):
@@ -186,7 +192,11 @@ SEL_MANUAL_BAD_ROW = QColor(140, 38, 100) # ✋ rechazada a mano (granate más v
 SEL_STRIPE_W = 4                          # franja de estado en el borde izquierdo de la fila seleccionada
 FOLDER_ICON = "📁"
 
-STYLESHEET = f"""
+def _stylesheet(c: dict) -> str:
+    """Hoja de estilo con los colores ``c`` (ver ``themes.py``). El rojo de borrar / rechazar no cambia."""
+    return f"""
+QRadioButton::indicator {{ width: 12px; height: 12px; border: 1px solid {c['muted']}; border-radius: 7px; }}
+QRadioButton::indicator:checked {{ background: {c['accent']}; border-color: {c['accent']}; }}
 QWidget {{ background: {BG}; color: {TEXT}; font-size: 13px; }}
 QFrame#panel {{ background: {PANEL}; border: 1px solid {BORDER}; border-radius: 8px; }}
 QLabel#muted {{ color: {MUTED}; }}
@@ -202,19 +212,19 @@ QLabel#info {{ font-family: Menlo, Consolas, monospace; padding: 4px 6px; }}
 QPushButton {{ background: {PANEL_2}; border: 1px solid {BORDER}; border-radius: 6px;
                padding: 6px 12px; }}
 QPushButton:hover {{ border-color: {ACCENT}; }}
-QPushButton:pressed {{ background: #2b3140; }}
-QPushButton:disabled {{ color: #555b66; border-color: #24282f; }}
+QPushButton:pressed {{ background: {c['pressed']}; }}
+QPushButton:disabled {{ color: {c['disabled_text']}; border-color: {c['disabled_border']}; }}
 QPushButton:checked {{ background: {ACCENT}; color: white; border-color: {ACCENT}; }}
 QPushButton#primary {{ background: {ACCENT}; color: white; border-color: {ACCENT}; font-weight: 600; }}
-QPushButton#primary:disabled {{ background: #2a3550; color: #7f8aa3; }}
+QPushButton#primary:disabled {{ background: {c['primary_off']}; color: {c['primary_off_text']}; }}
 QPushButton#toggle {{ font-weight: 600; }}
 QPushButton#danger {{ background: #3a1517; color: #ff9b9b; border-color: {DANGER}; font-weight: 600; }}
 QPushButton#danger:hover {{ background: {DANGER}; color: white; }}
 QPushButton#danger:disabled {{ background: #221416; color: #6b4a4a; border-color: #3a2224; }}
 QComboBox, QDoubleSpinBox, QSpinBox {{ background: {PANEL_2}; border: 1px solid {BORDER}; border-radius: 6px;
                              padding: 4px 8px; }}
-QTableView {{ background: {PANEL}; alternate-background-color: #1e2128; gridline-color: {BORDER};
-              border: none; selection-background-color: #2d4a80; selection-color: white; }}
+QTableView {{ background: {PANEL}; alternate-background-color: {c['alt']}; gridline-color: {BORDER};
+              border: none; selection-background-color: {c['selection']}; selection-color: white; }}
 QHeaderView::section {{ background: {PANEL_2}; color: {MUTED}; border: none;
                         border-bottom: 1px solid {BORDER}; padding: 5px; }}
 QSlider::groove:horizontal {{ height: 4px; background: {BORDER}; border-radius: 2px; }}
@@ -224,7 +234,7 @@ QProgressDialog {{ background: {PANEL}; }}
 QProgressBar {{ border: 1px solid {BORDER}; border-radius: 4px; text-align: center; background: {PANEL_2}; }}
 QProgressBar::chunk {{ background: {ACCENT}; border-radius: 3px; }}
 QMenuBar, QMenu {{ background: {PANEL}; }}
-QMenu::item:selected {{ background: #2d4a80; }}
+QMenu::item:selected {{ background: {c['selection']}; }}
 QToolTip {{ background: {PANEL_2}; color: {TEXT}; border: 1px solid {BORDER}; }}
 QTabWidget::pane {{ border: 1px solid {BORDER}; border-radius: 6px; top: -1px; background: {BG}; }}
 QTabBar::tab {{ background: {PANEL_2}; color: {MUTED}; border: 1px solid {BORDER}; padding: 6px 14px;
@@ -235,22 +245,32 @@ QTableWidget QLineEdit {{ background: {PANEL_2}; border: 1px solid {ACCENT}; }}
 """
 
 
-def apply_dark_theme(app: QApplication) -> None:
+STYLESHEET = _stylesheet(themes.THEMES[themes.DEFAULT])
+
+
+def apply_theme(app: QApplication, colors: dict) -> None:
+    """Pone los colores ``colors`` en toda la app (también en caliente)."""
+    global BG, PANEL, PANEL_2, BORDER, TEXT, MUTED, ACCENT, SEL_OK_ROW, STYLESHEET
+    BG, PANEL, PANEL_2, BORDER = colors["bg"], colors["panel"], colors["panel2"], colors["border"]
+    TEXT, MUTED, ACCENT = colors["text"], colors["muted"], colors["accent"]
+    SEL_OK_ROW = QColor(colors["selection"])
+    rp.ACCENT = fd.ACCENT = ACCENT
+    STYLESHEET = _stylesheet(colors)
     app.setStyle("Fusion")
     pal = QPalette()
-    pal.setColor(QPalette.Window, QColor(BG))
-    pal.setColor(QPalette.WindowText, QColor(TEXT))
-    pal.setColor(QPalette.Base, QColor(PANEL))
-    pal.setColor(QPalette.AlternateBase, QColor("#1e2128"))
-    pal.setColor(QPalette.Text, QColor(TEXT))
-    pal.setColor(QPalette.Button, QColor(PANEL_2))
-    pal.setColor(QPalette.ButtonText, QColor(TEXT))
-    pal.setColor(QPalette.Highlight, QColor("#2d4a80"))
-    pal.setColor(QPalette.HighlightedText, QColor("white"))
-    pal.setColor(QPalette.ToolTipBase, QColor(PANEL_2))
-    pal.setColor(QPalette.ToolTipText, QColor(TEXT))
+    for role, value in ((QPalette.Window, BG), (QPalette.WindowText, TEXT), (QPalette.Base, PANEL),
+                        (QPalette.AlternateBase, colors["alt"]), (QPalette.Text, TEXT), (QPalette.Button, PANEL_2),
+                        (QPalette.ButtonText, TEXT), (QPalette.Highlight, colors["selection"]),
+                        (QPalette.HighlightedText, "white"), (QPalette.ToolTipBase, PANEL_2),
+                        (QPalette.ToolTipText, TEXT)):
+        pal.setColor(role, QColor(value))
     app.setPalette(pal)
     app.setStyleSheet(STYLESHEET)
+
+
+def apply_dark_theme(app: QApplication) -> None:
+    """El tema por defecto."""
+    apply_theme(app, themes.THEMES[themes.DEFAULT])
 
 
 # --------------------------------------------------------------------------- #
@@ -2024,7 +2044,7 @@ class MainWindow(QMainWindow):
         txt = tr("Ignorados: {s} (no se analizan", "Ignored: {s} (not analyzed", s=sd.summary_text(items))
         txt += (tr("; solo los previews se mueven: {n} irán a {d}/ con {btn})",
                    "; only previews are moved: {n} will go to {d}/ with {btn})",
-                   n=n_prev, d=fo.PREVIEWS_DIR, btn=ORGANIZE_TEXT) if n_prev
+                   n=n_prev, d=fo.PREVIEWS_DIR, btn=organize_where()) if n_prev
                 else tr(" ni se mueven)", " nor moved)"))
         n_master = sum(1 for it in items if it.kind == sd.KIND_MASTER)
         if n_master:
@@ -2049,7 +2069,7 @@ class MainWindow(QMainWindow):
         if n_prev:
             tip += "\n" + plural(n_prev, "{n} preview se moverá a {d}/ con {btn}", "{n} previews se moverán a {d}/ con {btn}",
                                  "{n} preview will be moved to {d}/ with {btn}",
-                                 "{n} previews will be moved to {d}/ with {btn}", d=fo.PREVIEWS_DIR, btn=ORGANIZE_TEXT)
+                                 "{n} previews will be moved to {d}/ with {btn}", d=fo.PREVIEWS_DIR, btn=organize_where())
         self.btn_ignored.setToolTip(tip + "\n" + tr("Clic: ver la lista, el motivo y cambiar la decisión",
                                                     "Click: see the list, the reason and change the decision"))
 
@@ -2930,16 +2950,35 @@ def initial_language(settings: dict, system_name: str) -> str:
     return i18n.language_for_system(system_name)
 
 
+def apply_preferences(settings: dict) -> None:
+    """Lleva a los módulos sin Qt lo elegido en Configuración (lo que falte o no valga, como siempre)."""
+
+    def number(key: str, default, low, high):
+        value = settings.get(key)
+        ok = isinstance(value, (int, float)) and not isinstance(value, bool) and low <= value <= high
+        return value if ok else default
+
+    importer.WARN_GAP_DAYS = int(number("import_gap_days", sessions.GAP_DAYS, 1, 365))
+    importer.WARN_FOCAL = number("import_focal_percent", 3, 1, 50) / 100
+    rj.user_level = int(number("rejection_level", rj.DEFAULT_LEVEL, 0, 4))
+    catalog_backup.KEEP_RECENT = int(number("backup_keep", 10, 1, 200))
+    mirror = settings.get("backup_mirror")                    # 2.ª copia del catálogo
+    catalog_backup.MIRROR_ROOT = Path(mirror) if isinstance(mirror, str) and mirror \
+        else USER_DIR / catalog_backup.BACKUPS_DIR
+
+
 def main() -> int:
     multiprocessing.freeze_support()          # necesario si se empaqueta (PyInstaller)
     _set_windows_app_id()                     # antes de crear ventanas
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setWindowIcon(app_icon())             # ventana principal, diálogos y barra de tareas / Dock
-    apply_dark_theme(app)
-    i18n.set_language(initial_language(load_settings(), QLocale.system().name()))
+    error_log.install(USER_DIR)
+    settings = load_settings()
+    apply_preferences(settings)
+    apply_theme(app, themes.colors(settings))
+    i18n.set_language(initial_language(settings, QLocale.system().name()))
     from .library_window import show_library  # aquí: library_window importa este módulo
-    catalog_backup.MIRROR_ROOT = USER_DIR / catalog_backup.BACKUPS_DIR      # 2.ª copia del catálogo
     arg = Path(sys.argv[1]) if len(sys.argv) > 1 else None
     show_library(arg if arg is not None and arg.is_dir() else None)
     return app.exec()

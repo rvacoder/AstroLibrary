@@ -1,4 +1,4 @@
-"""Librería (cámara / año / sesión / objeto): importación, catálogo, all/ y Deimportar. pytest, sin Qt.
+"""Librería (cámara / año / sesión / objeto): importación, catálogo y all/. pytest, sin Qt.
 
 Uso: python -m pytest tests/test_libreria.py
 """
@@ -16,7 +16,7 @@ sys.path.insert(0, str(APP / "tests"))
 
 from make_fits import make_fits                                                       # noqa: E402
 from fits_organizer import analysis_cache as ac, catalog as cat, file_organizer as fo   # noqa: E402
-from fits_organizer import import_log as il, importer as im, library as lib            # noqa: E402
+from fits_organizer import importer as im, library as lib            # noqa: E402
 from fits_organizer import library_ops as ops, sessions as ss, structure as st         # noqa: E402
 
 OSC = {"INSTRUME": "ATR2600C", "BAYERPAT": "RGGB"}
@@ -40,14 +40,13 @@ def calib(usb, kind, night, i=0, filt="LPRO", focal=854, cam=OSC):
                      filt=filt if kind == "Flat" else None, exp=300 if kind == "Dark" else 1, **extra)
 
 
-def run(usb, root, move=False, journal=False, **kw):
+def run(usb, root, move=False, **kw):
     scan = im.scan_paths([usb], tz=timezone.utc)
     plan = im.build_plan(scan.items, root, move, scan=scan, **kw)
     assert plan.ok, plan.blockers
-    log = il.ImportJournal() if journal else None
-    rep = im.execute_plan(plan, journal=log)
+    rep = im.execute_plan(plan)
     assert not rep.errors, rep.errors
-    return plan, rep, log
+    return plan, rep
 
 
 def tree(root):
@@ -91,7 +90,7 @@ def test_estructura_sesiones_y_calibracion(tmp_path, root):
     for night in ("2026-11-30", "2026-12-01"):                                          # un lote a caballo de dos meses
         calib(usb, "Dark", night)
     calib(usb, "Bias", "2026-12-01")
-    plan, rep, _ = run(usb, root)
+    plan, rep = run(usb, root)
     session = "ATR2600C/2026/Session_2026-12-02_SharpStar854"
     files = tree(root)
     assert f"{session}/NGC5139/light/Ha/Light_NGC_5139_20261202_0000.fits" in files
@@ -126,10 +125,10 @@ def test_noche_seguida_continua_sesion_y_flats_posteriores(tmp_path, root):
     light(usb1, "M_31", "2026-12-01")
     run(usb1, root)
     light(usb2, "M_33", "2026-12-02")
-    plan, _rep, _ = run(usb2, root)
+    plan, _rep = run(usb2, root)
     assert [s.path.name for s in plan.segments] == ["Session_2026-12-01_SharpStar854"]
     calib(usb3, "Flat", "2027-01-15")                          # un mes y medio después: a la anterior, avisando
-    plan, _rep, _ = run(usb3, root)
+    plan, _rep = run(usb3, root)
     assert any(w.code == "flats_previous" for w in plan.warnings)
     assert (root / "ATR2600C/2026/Session_2026-12-01_SharpStar854/Flats/Flat_2027-01-15_0.fits").is_file()
     # el usuario puede pedir una sesión nueva
@@ -170,9 +169,9 @@ def test_repetidos_no_se_sobrescriben(tmp_path, root):
     other = usb2 / "sequence" / "M_31" / "Light" / first.name       # mismo nombre y tamaño, otra imagen
     make_fits(other, date_obs="2026-12-01T23:00:00", filt="LPRO", FOCALLEN=854, **OSC)
     assert other.stat().st_size == first.stat().st_size
-    _plan, rep, _ = run(usb2, root)
+    _plan, rep = run(usb2, root)
     assert rep.renamed == 1 and rep.copied == 1
-    _plan, rep, _ = run(usb1, root)
+    _plan, rep = run(usb1, root)
     assert rep.skipped == 1 and rep.copied == 0
     assert len(tree(root)) == 2
 
@@ -214,7 +213,7 @@ def _object(tmp_path, root):
     usb = tmp_path / "usb"
     for i, filt in enumerate(("Ha", "Ha", "OIII")):
         light(usb, "M_31", "2026-12-01", i, filt=filt)
-    _plan, rep, _ = run(usb, root)
+    _plan, rep = run(usb, root)
     return rep.objects["M31"]
 
 
@@ -280,30 +279,3 @@ def test_organizar_disposicion_anterior(tmp_path):
     assert (obj / "light" / "Ha" / "a.fits").is_file() and not (obj / "organized").exists()
 
 
-@pytest.mark.parametrize("move", [False, True])
-def test_deimportar(tmp_path, root, move):
-    usb = tmp_path / "usb"
-    light(usb, "M_31", "2026-12-01")
-    calib(usb, "Flat", "2026-12-01")
-    calib(usb, "Dark", "2026-12-01")
-    source = digest(usb)
-    _plan, rep, log = run(usb, root, move=move, journal=True)
-    obj = rep.objects["M31"]
-    state = ops.load_object(obj)                              # analizar / organizar y preparar para APP
-    ops.move_objects([state], fo.MODE_ALL)
-    assert (obj / ac.SESSION_FILENAME).is_file()
-    undo = il.undo_import(log.path)
-    assert not undo.errors, undo.errors
-    assert tree(root) == [] and digest(usb) == source
-    assert not (root / "ATR2600C").exists()
-
-
-def test_deimportar_no_toca_lo_anterior(tmp_path, root):
-    usb1, usb2 = tmp_path / "u1", tmp_path / "u2"
-    light(usb1, "M_31", "2026-12-01")
-    run(usb1, root)
-    before = tree(root)
-    light(usb2, "M_31", "2026-12-02", 1)
-    _plan, _rep, log = run(usb2, root, journal=True)
-    assert len(tree(root)) == 2
-    assert not il.undo_import(log.path).errors and tree(root) == before

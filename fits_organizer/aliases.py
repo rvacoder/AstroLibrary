@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import catalog as cat
-from . import import_log as il
+from . import folder_move as fm
 from . import importer as im
 from . import structure as st
 from .i18n import tr
@@ -164,6 +164,18 @@ def _remember(plan: RenamePlan, done: list) -> None:
         catalog.set_alias_folder(folder.relative_to(base).as_posix(), other)
 
 
+def _rename_error(folder: Path, exc: OSError) -> str:
+    """El fallo de un renombrado, diciendo qué programa tiene la carpeta en uso si se puede saber."""
+    programs = fm.blockers(folder) if isinstance(exc, PermissionError) else []
+    if programs:
+        names = [tr("el Explorador de Windows", "Windows Explorer") if p.lower() == "explorer.exe" else p
+                 for p in programs]
+        return tr("No se pudo renombrar {p}: la está usando {w}. Cierra esas ventanas o programas y vuelve a "
+                  "intentarlo.", "Could not rename {p}: it is being used by {w}. Close those windows or programs and "
+                  "try again.", p=folder, w=", ".join(names))
+    return tr("No se pudo renombrar {p}: {e}", "Could not rename {p}: {e}", p=folder, e=exc)
+
+
 def apply_rename(plan: RenamePlan) -> list[str]:
     """Renombra las carpetas y guarda el alias. Devuelve los errores; si los hay, no queda nada cambiado."""
     if not plan.ok:
@@ -174,26 +186,19 @@ def apply_rename(plan: RenamePlan) -> list[str]:
         failed = []
         for old, new in reversed(done):
             try:
-                os.rename(new, old)
+                fm.rename(new, old)
             except OSError as exc:
                 failed.append(f"{new}: {exc}")
         return failed
 
     for old, new in plan.renames:
         try:
-            if new.exists() and not os.path.samefile(old, new):
-                raise FileExistsError(str(new))
-            os.rename(old, new)
+            fm.rename(old, new)
         except OSError as exc:
-            return [tr("No se pudo renombrar {p}: {e}", "Could not rename {p}: {e}", p=old, e=exc)] + undo()
+            return [_rename_error(old, exc)] + undo()
         done.append((old, new))
     try:
         _remember(plan, done)
     except (OSError, sqlite3.Error) as exc:
         return [tr("No se pudo guardar el alias: {e}", "Could not save the alias: {e}", e=exc)] + undo()
-    try:                          # que «Deimportar» no devuelva nada a la carpeta con el nombre anterior
-        il.rename_paths(plan.base, {old.relative_to(plan.base).as_posix(): new.relative_to(plan.base).as_posix()
-                                    for old, new in done})
-    except OSError:
-        pass
     return []

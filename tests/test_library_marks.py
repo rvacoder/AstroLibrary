@@ -85,6 +85,28 @@ def main() -> None:
           "los archivos de processed, en su color")
     check(color(row("stacked_M31.fits")) in L.FOLDER_STYLES["stacked"], "stacked sigue en el suyo")
 
+    # --------------------------------------------------------- orden del árbol #
+    other = base / "CAM" / "2026" / "Session_2026-12-02_T854" / "IC1805"
+    for filt in ("SII", "Ha", "OIII"):
+        make_fits(other / "light" / filt / f"{filt}.fits", filt=filt, date_obs="2026-12-02T22:00:00", INSTRUME="CAM")
+    for rel in ("processed", "stacked", "rejected", "all", "mias"):
+        make_fits(other / rel / f"{rel}.fits", filt="Ha", date_obs="2026-12-02T23:00:00", INSTRUME="CAM")
+    make_fits(other.parent / "stacked" / "s.fits", date_obs="2026-12-02T23:00:00", INSTRUME="CAM")
+    make_fits(other.parent / "processed" / "p.fits", date_obs="2026-12-02T23:00:00", INSTRUME="CAM")
+    win.rescan()
+    idle()
+
+    def children(path):
+        item = win.item_for(path)
+        return [Path(item.child(i).data(L.COL_NAME, L.PATH_ROLE)).name for i in range(item.childCount())]
+
+    check(children(other) == ["processed", "stacked", "Ha", "OIII", "SII", "all", "mias", "rejected"],
+          f"orden del árbol en el objeto {children(other)}")
+    check(children(other.parent) == ["processed", "stacked", "IC1805"], f"y en la sesión {children(other.parent)}")
+    win.tree.clearSelection()
+    win.item_for(obj).setSelected(True)
+    idle()
+
     # ------------------------------------------------------- orden del listado #
     def names():
         return [win.files.topLevelItem(i).text(L.FILE_NAME) for i in range(win.files.topLevelItemCount())]

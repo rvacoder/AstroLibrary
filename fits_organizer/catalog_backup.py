@@ -199,9 +199,9 @@ def to_remove(found: list, now: datetime) -> list:
     return [b for b in ordered if b.path not in keep]
 
 
-def _backup_into(db: Path, folder: Path, digest: str, now: datetime) -> Optional[Path]:
+def _backup_into(db: Path, folder: Path, digest: str, now: datetime, force: bool = False) -> Optional[Path]:
     found = _in_folder(folder, False)
-    if found:
+    if found and not force:
         last = found[0]
         if timedelta(0) <= now - last.when < MIN_INTERVAL:
             return None
@@ -216,8 +216,10 @@ def _backup_into(db: Path, folder: Path, digest: str, now: datetime) -> Optional
     return dest
 
 
-def backup(root: Path, now: Optional[datetime] = None) -> list:
+def backup(root: Path, now: Optional[datetime] = None, force: bool = False) -> list:
     """Respalda el catálogo de ``root`` en la librería y junto a la app. Devuelve las copias creadas.
+
+    Con ``force`` («Respaldar ahora») copia aunque no haya cambios ni haya pasado una hora.
 
     No hace nada (sin error) si la librería no está (disco desconectado) o la base no está sana: una base dañada
     nunca desplaza a las copias buenas."""
@@ -235,7 +237,7 @@ def backup(root: Path, now: Optional[datetime] = None) -> list:
         if folder is None:
             continue
         try:
-            dest = _backup_into(db, folder, digest, now)
+            dest = _backup_into(db, folder, digest, now, force)
         except (OSError, sqlite3.Error):
             continue                      # una carpeta sin permiso o llena no impide la otra copia
         if dest is not None:
