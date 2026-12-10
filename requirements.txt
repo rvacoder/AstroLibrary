@@ -1,4 +1,4 @@
-# Fits Organizer - Python 3.10+ (Windows y macOS, Intel y Apple Silicon)
+# Astro Library - Python 3.10+ (Windows y macOS, Intel y Apple Silicon)
 # Todas tienen wheels precompilados: no hace falta compilador.
 PySide6>=6.5,<7
 pyqtgraph>=0.13.3

@@ -48,7 +48,7 @@ class IgnoredFilesDialog(QDialog):
 
     def __init__(self, items: list, parent=None):
         super().__init__(parent)
-        self.setWindowTitle(tr("Archivos ignorados · Fits Organizer", "Ignored files · Fits Organizer"))
+        self.setWindowTitle(tr("Archivos ignorados · Astro Library", "Ignored files · Astro Library"))
         self.resize(1100, 520)
         self._items = list(items)
         self._combos: dict[int, QComboBox] = {}

@@ -1,6 +1,6 @@
 @echo off
 rem ============================================================
-rem  Fits Organizer - crea un acceso directo en el Escritorio
+rem  Astro Library - crea un acceso directo en el Escritorio
 rem  que abre run.bat con el icono de la app (assets\fits_organizer.ico).
 rem  Se puede ejecutar de nuevo si mueves la carpeta de la app.
 rem ============================================================
@@ -14,19 +14,19 @@ if not exist "assets\fits_organizer.ico" (
 set "APP_DIR=%~dp0"
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$d=[Environment]::GetFolderPath('Desktop');" ^
-  "$s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $d 'Fits Organizer.lnk'));" ^
+  "$s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $d 'Astro Library.lnk'));" ^
   "$s.TargetPath=Join-Path $env:APP_DIR 'run.bat';" ^
   "$s.WorkingDirectory=$env:APP_DIR;" ^
   "$s.IconLocation=(Join-Path $env:APP_DIR 'assets\fits_organizer.ico')+',0';" ^
   "$s.WindowStyle=7;" ^
-  "$s.Description='Fits Organizer';" ^
+  "$s.Description='Astro Library';" ^
   "$s.Save()"
 if errorlevel 1 (
     echo [ERROR] No se pudo crear el acceso directo.
     pause
     exit /b 1
 )
-echo Acceso directo "Fits Organizer" creado en el Escritorio.
+echo Acceso directo "Astro Library" creado en el Escritorio.
 echo Para anclarlo: clic derecho sobre el acceso directo, Anclar a Inicio.
 timeout /t 4 >nul
 exit /b 0

@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "generated": "2026-12-07",
-  "description": "Base de datos local de filtros para Fits Organizer. Estática: la app no se conecta a internet.",
+  "description": "Base de datos local de filtros para Astro Library. Estática: la app no se conecta a internet.",
   "matching": "Normalizar FILTER (mayúsculas, sin espacios/guiones/guiones bajos) y comparar con aliases normalizados. Coincidencia exacta primero; si ninguna, usar la entrada genérica (generic=true). Con contexto (p. ej. INSTRUME Seestar) priorizar sus entradas.",
   "emission_lines_nm": {
     "Ha": {

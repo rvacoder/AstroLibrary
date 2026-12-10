@@ -192,7 +192,7 @@ class EquipmentDB:
         clean = [{k: v for k, v in f.items() if k not in ("user", "generic")} for f in entries]
         doc = {"schema_version": "1.0",
                # i18n: off  (dato del archivo, no de la interfaz)
-               "description": "Filtros creados por el usuario en Fits Organizer (mismo esquema que filters.json). "
+               "description": "Filtros creados por el usuario en Astro Library (mismo esquema que filters.json). "
                               "filters.json no se modifica.",
                # i18n: on
                "filters": clean}

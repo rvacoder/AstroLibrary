@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================
-#  Fits Organizer - crea «Fits Organizer.app» en el Escritorio (macOS)
+#  Astro Library - crea «Astro Library.app» en el Escritorio (macOS)
 #  Es una app mínima con el icono (assets/fits_organizer.icns) que abre la app de esta
 #  carpeta sin ventana de Terminal. Si falta instalar o actualizar las dependencias,
 #  abre run.command en la Terminal para que se vea el progreso.
@@ -9,7 +9,7 @@
 set -u
 
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-DEST="$HOME/Desktop/Fits Organizer.app"
+DEST="$HOME/Desktop/Astro Library.app"
 ICNS="$APP_DIR/assets/fits_organizer.icns"
 
 fail() {
@@ -31,10 +31,10 @@ cat > "$DEST/Contents/Info.plist" <<'PLIST'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key>            <string>Fits Organizer</string>
-    <key>CFBundleDisplayName</key>     <string>Fits Organizer</string>
+    <key>CFBundleName</key>            <string>Astro Library</string>
+    <key>CFBundleDisplayName</key>     <string>Astro Library</string>
     <key>CFBundleIdentifier</key>      <string>local.fitsorganizer.launcher</string>
-    <key>CFBundleExecutable</key>      <string>FitsOrganizer</string>
+    <key>CFBundleExecutable</key>      <string>AstroLibrary</string>
     <key>CFBundleIconFile</key>        <string>fits_organizer</string>
     <key>CFBundlePackageType</key>     <string>APPL</string>
     <key>CFBundleVersion</key>         <string>1.0</string>
@@ -47,12 +47,12 @@ PLIST
 
 {
     echo '#!/bin/bash'
-    echo "# Generado por crear_acceso_directo.command: abre Fits Organizer de esta carpeta."
+    echo "# Generado por crear_acceso_directo.command: abre Astro Library de esta carpeta."
     printf 'APP_DIR=%q\n' "$APP_DIR"
     cat <<'LAUNCHER'
 VPY="$APP_DIR/.venv/bin/python"
 if [ ! -f "$APP_DIR/fits_organizer/__main__.py" ]; then
-    /usr/bin/osascript -e 'display alert "Fits Organizer" message "No se encuentra la carpeta de la app (¿la has movido?). Vuelve a ejecutar crear_acceso_directo.command desde su nueva ubicación." as critical' >/dev/null 2>&1
+    /usr/bin/osascript -e 'display alert "Astro Library" message "No se encuentra la carpeta de la app (¿la has movido?). Vuelve a ejecutar crear_acceso_directo.command desde su nueva ubicación." as critical' >/dev/null 2>&1
     exit 1
 fi
 cd "$APP_DIR" || exit 1
@@ -66,11 +66,11 @@ fi
 # Primera vez o requirements.txt cambió: instala viendo el progreso en la Terminal.
 exec /usr/bin/open -a Terminal "$APP_DIR/run.command"
 LAUNCHER
-} > "$DEST/Contents/MacOS/FitsOrganizer"
-chmod +x "$DEST/Contents/MacOS/FitsOrganizer"
+} > "$DEST/Contents/MacOS/AstroLibrary"
+chmod +x "$DEST/Contents/MacOS/AstroLibrary"
 touch "$DEST"     # que el Finder recoja el icono
 
-echo "Creado «Fits Organizer.app» en el Escritorio."
+echo "Creado «Astro Library.app» en el Escritorio."
 echo "Puedes arrastrarlo al Dock o a la carpeta Aplicaciones."
 echo "Si mueves la carpeta de la app, vuelve a ejecutar este archivo."
 sleep 3

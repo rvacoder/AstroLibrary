@@ -148,7 +148,7 @@ def blockers(folder: Path) -> list[str]:
                 seen += 1
             if seen > _MAX_SCANNED:
                 break
-        names = {"Fits Organizer" if pid == os.getpid() else _process_name(pid) for pid in found}
+        names = {"Astro Library" if pid == os.getpid() else _process_name(pid) for pid in found}
         return sorted(names, key=str.lower)
     except OSError:
         return []

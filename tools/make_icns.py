@@ -7,7 +7,7 @@ macOS 10.7). Se puede ejecutar en Windows, macOS o Linux:
     python tools/make_icns.py
 
 Solo hace falta volver a ejecutarlo si cambia el PNG. Lo usa ``crear_acceso_directo.command`` para el
-``Fits Organizer.app`` del Escritorio; la ventana de la app usa el PNG (``fits_organizer.main.app_icon``).
+``Astro Library.app`` del Escritorio; la ventana de la app usa el PNG (``fits_organizer.main.app_icon``).
 """
 from __future__ import annotations
 

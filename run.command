@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================
-#  Fits Organizer - lanzador portable (macOS, Intel y Apple Silicon)
+#  Astro Library - lanzador portable (macOS, Intel y Apple Silicon)
 #  Doble clic en el Finder para abrir la app. La primera vez crea .venv/
 #  dentro de esta carpeta e instala las dependencias ahí (equivalente a run.bat).
 #  Uso:  ./run.command [carpeta]            abre la app (la Terminal se puede cerrar)
@@ -137,6 +137,6 @@ mkdir -p "$APP_DIR/.cache"
 nohup "$VPY" -m fits_organizer ${ARGS[@]+"${ARGS[@]}"} >"$LOG" 2>&1 </dev/null &
 disown 2>/dev/null || true
 echo
-echo "Fits Organizer se está abriendo. Ya puedes cerrar esta ventana."
+echo "Astro Library se está abriendo. Ya puedes cerrar esta ventana."
 echo "(Si no aparece, ábrelo con:  ./run.command --console  para ver el error; registro en .cache/fits_organizer.log)"
 exit 0

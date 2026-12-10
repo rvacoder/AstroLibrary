@@ -3,10 +3,10 @@
 </p>
 
 <p align="center">
-  <img src="assets/fits_organizer.png" alt="Fits Organizer icon" width="128">
+  <img src="assets/fits_organizer.png" alt="Astro Library icon" width="128">
 </p>
 
-<h1 align="center">Fits Organizer</h1>
+<h1 align="center">Astro Library</h1>
 
 <p align="center">
   Review, score and organize your astrophotography FITS frames before stacking.<br>
@@ -22,7 +22,7 @@
 
 ---
 
-**Fits Organizer** is a desktop application for **Windows and macOS**, written in Python + Qt (PySide6), for the most
+**Astro Library** is a desktop application for **Windows and macOS**, written in Python + Qt (PySide6), for the most
 tedious part of an astrophotography session: looking through hundreds of *lights*, removing the bad ones and leaving
 the rest ready to stack. It works with **mono** cameras (LRGB, SHO) and **color / OSC** cameras, and it is designed for
 the folders created by ASIAIR, NINA, StellaVita and similar tools.
@@ -119,14 +119,15 @@ filter table (`data/filters.json`) are only in Spanish.
 
 ## Download (Windows)
 
-No Python needed: download **`FitsOrganizer-<version>-windows.zip`** from the
-[Releases](../../releases) page, unzip it anywhere and double-click **`Fits Organizer.exe`**.
+No Python needed: download **`AstroLibrary-<version>-windows.zip`** from the
+[Releases](../../releases) page, unzip it anywhere and double-click **`Astro Library.exe`**.
 
 - **Windows SmartScreen** may show "Windows protected your PC", because the program is not code-signed. Click
   **More info → Run anyway**. You only need to do it once.
 - It is portable: your preferences (`fits_organizer_settings.json`) and your own filters (`data/user_filters.json`) are
   saved next to the `.exe`. If that folder is read-only (for example `Program Files`), they go to
-  `%APPDATA%\Fits Organizer` instead. To update, unzip the new version over the old folder, or copy those files across.
+  `%APPDATA%\Fits Organizer` instead. To update, unzip the new version over the old folder, or copy those files across (the app was
+  formerly called Fits Organizer: coming from that name, copy them into the new `Astro Library` folder).
 - The `.exe` is **for Windows only**. On **macOS** use `run.command`, with Python 3.10–3.13 installed (see
   [Installation](#installation)).
 
@@ -161,7 +162,7 @@ No Python needed: download **`FitsOrganizer-<version>-windows.zip`** from the
    - **Later launches** check that the environment works and open the app directly, without a console.
    - If `requirements.txt` changes, it installs only what is needed. If `.venv` is broken (for example, you copied the
      folder to another computer), it deletes it and creates it again.
-4. Optional: **double-click `crear_acceso_directo.bat`** to create a "Fits Organizer" shortcut on the Desktop, with its
+4. Optional: **double-click `crear_acceso_directo.bat`** to create a "Astro Library" shortcut on the Desktop, with its
    icon. From there you can pin it to Start or to the taskbar. If you move the app folder, run it again.
 
 `run.bat` variants:
@@ -190,7 +191,7 @@ without `.venv` and `.cache` (they weigh hundreds of MB) and it will reinstall i
      `run.bat`, it only reinstalls if `requirements.txt` changes, a package is missing or `.venv` is broken.
    - It removes the internet quarantine flag (`com.apple.quarantine`) from the app folder, so macOS does not ask again
      about the other files.
-4. Optional: **double-click `crear_acceso_directo.command`** to create **"Fits Organizer.app"** on the Desktop, with
+4. Optional: **double-click `crear_acceso_directo.command`** to create **"Astro Library.app"** on the Desktop, with
    its icon. Open it without Terminal and drag it to the Dock or to Applications if you like. If dependencies still need
    to be installed, it opens `run.command` in Terminal so you can see the progress. If you move the app folder, run it
    again.
@@ -233,7 +234,7 @@ python -m fits_organizer       # or: python -m fits_organizer "/path/to/session"
 
 ```bat
 pip install -r requirements.txt -r requirements-build.txt
-packaging\build_windows.bat 1.0.0    :: dist\Fits Organizer\ and FitsOrganizer-1.0.0-windows.zip
+packaging\build_windows.bat 1.0.0    :: dist\Astro Library\ and AstroLibrary-1.0.0-windows.zip
 ```
 
 It uses [`packaging/fits_organizer.spec`](packaging/fits_organizer.spec) (PyInstaller, one folder). Set `FO_CONSOLE=1`
@@ -650,7 +651,7 @@ The other tests in `tests/` use Qt in offscreen mode (`QT_QPA_PLATFORM=offscreen
 
 Copyright (c) 2026 Vandrac.
 
-Fits Organizer is distributed under the **[PolyForm Noncommercial 1.0.0](LICENSE)** license. You may use, study,
+Astro Library is distributed under the **[PolyForm Noncommercial 1.0.0](LICENSE)** license. You may use, study,
 modify and share it **for any noncommercial purpose**: personal use, hobby, research, education or nonprofit
 organizations. **Commercial use is not allowed** (selling it, including it in a paid product or service, etc.) without
 separate permission from the author. If you redistribute it, include the `LICENSE` file with its `Required Notice`

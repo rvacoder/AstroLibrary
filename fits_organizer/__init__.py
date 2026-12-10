@@ -1,4 +1,4 @@
-"""Fits Organizer: revisión, análisis de calidad y organización de tomas FITS de astrofotografía.
+"""Astro Library: revisión, análisis de calidad y organización de tomas FITS de astrofotografía.
 
 Arranque:  ``python -m fits_organizer [carpeta]`` desde la carpeta de la app (lo hacen ``run.bat`` / ``run.command``),
 o el ejecutable empaquetado con PyInstaller (``packaging/``).
@@ -38,7 +38,7 @@ def _user_data_dir() -> Path:
         base = Path.home() / "Library" / "Application Support"
     else:
         base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
-    return base / "Fits Organizer"
+    return base / "Fits Organizer"      # nombre anterior de la app: se conserva para no perder los ajustes
 
 
 if FROZEN:

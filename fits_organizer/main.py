@@ -2,7 +2,7 @@
 fits_organizer/main.py
 ======================
 
-Fits Organizer: inspección Blink, análisis en batch, curación y organización
+Astro Library: inspección Blink, análisis en batch, curación y organización
 de tomas FITS de astrofotografía (MONO LRGB/SHO y OSC).
 
 Ejecutar (desde la carpeta de la app):
@@ -57,7 +57,7 @@ from .optics_dialog import OpticsDialog, ask_corrector, session_trains, warn_spa
 from .rejection_panel import RejectionPanel
 from .workers import AnalysisWorker, DisplayCache, PrefetchSignals, PrefetchTask, TaskWorker
 
-APP_NAME = "Fits Organizer"
+APP_NAME = "Astro Library"
 ORGANIZE_TEXT = "ORGANIZE FILES"
 
 
@@ -1775,8 +1775,8 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------- utilidades #
     @staticmethod
     def _progress_title(verb: str, done: int, total: int) -> str:
-        """Título del diálogo de progreso: "Analizando 37 de 425 · Fits Organizer".
-        Sin total conocido (fase indeterminada) queda "Analizando… · Fits Organizer"."""
+        """Título del diálogo de progreso: "Analizando 37 de 425 · Astro Library".
+        Sin total conocido (fase indeterminada) queda "Analizando… · Astro Library"."""
         if total > 0:
             return tr("{verb} {d} de {t}", "{verb} {d} of {t}", verb=verb, d=min(done, total), t=total) \
                 + f" · {APP_NAME}"

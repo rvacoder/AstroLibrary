@@ -61,9 +61,9 @@ if sys.platform == "win32":
             check(False, "con un archivo abierto debía fallar")
         except PermissionError as exc:
             check(tree(obj) == before and not (base / "Melotte 15").exists(), "falla sin dejar nada a medias")
-            check("Fits Organizer" in fm.blockers(obj), f"dice quién la usa {fm.blockers(obj)}")
+            check("Astro Library" in fm.blockers(obj), f"dice quién la usa {fm.blockers(obj)}")
             text = al._rename_error(obj, exc)
-            check("la está usando" in text and "Fits Organizer" in text, text)
+            check("la está usando" in text and "Astro Library" in text, text)
 
 (base / "otra").mkdir()
 try:

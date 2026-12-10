@@ -1,6 +1,6 @@
 name: Release (Windows)
 
-# Al publicar un Release se compila el .exe y se adjunta FitsOrganizer-<tag>-windows.zip.
+# Al publicar un Release se compila el .exe y se adjunta AstroLibrary-<tag>-windows.zip.
 # "Run workflow" (workflow_dispatch) solo compila y deja el .zip como artefacto del run (sin tocar ningun Release).
 on:
   release:
@@ -35,8 +35,8 @@ jobs:
       - name: Comprimir
         shell: pwsh
         run: |
-          $name = "FitsOrganizer-$($env:TAG -replace '[^\w\.\-]', '_')-windows.zip"
-          Compress-Archive -Path "dist/Fits Organizer" -DestinationPath $name -CompressionLevel Optimal
+          $name = "AstroLibrary-$($env:TAG -replace '[^\w\.\-]', '_')-windows.zip"
+          Compress-Archive -Path "dist/Astro Library" -DestinationPath $name -CompressionLevel Optimal
           "ZIP_NAME=$name" >> $env:GITHUB_ENV
 
       - uses: actions/upload-artifact@v4

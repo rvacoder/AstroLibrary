@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "generated": "2026-12-07",
-  "description": "Base de datos local de cámaras para Fits Organizer. Estática: la app no se conecta a internet.",
+  "description": "Base de datos local de cámaras para Astro Library. Estática: la app no se conecta a internet.",
   "matching": "Normalizar INSTRUME (mayúsculas, quitar espacios/guiones/guiones bajos y sufijos como '(ASCOM)', 'Camera') y buscar coincidencia exacta con aliases normalizados; si no, la coincidencia de alias más larga contenida en INSTRUME. El header (XPIXSZ, BAYERPAT, EGAIN, XBINNING) siempre tiene prioridad sobre esta tabla.",
   "units": {
     "pixel_um": "µm",

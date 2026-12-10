@@ -1,7 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 # Spec de PyInstaller (modo onedir, sin consola). Se ejecuta desde la raíz del repo:
 #     pyinstaller packaging/fits_organizer.spec --noconfirm --clean
-# Resultado: dist/Fits Organizer/  (Fits Organizer.exe + _internal/ + data/ y assets/ dentro de _internal).
+# Resultado: dist/Astro Library/  (Astro Library.exe + _internal/ + data/ y assets/ dentro de _internal).
 import os
 from pathlib import Path
 
@@ -43,7 +43,7 @@ a = Analysis([str(ROOT / "packaging" / "entry.py")],
              binaries=binaries, datas=datas, hiddenimports=hiddenimports,
              hookspath=[], runtime_hooks=[], excludes=excludes, noarchive=False)
 pyz = PYZ(a.pure)
-exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Fits Organizer",
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Astro Library",
           console=bool(os.environ.get("FO_CONSOLE")),   # FO_CONSOLE=1: con consola para depurar
            icon=str(ROOT / "assets" / "fits_organizer.ico"), upx=False)
-coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="Fits Organizer")
+coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="Astro Library")

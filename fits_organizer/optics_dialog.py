@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QHBoxLayout
 from . import field_check as fc
 from .i18n import tr
 
-APP_NAME = "Fits Organizer"
+APP_NAME = "Astro Library"
 def answers() -> list[tuple[str, Optional[bool]]]:
     return [(tr("Sin respuesta", "No answer"), None),
             (tr("Sí, lleva corrector / reductor", "Yes, it has a corrector / reducer"), True),

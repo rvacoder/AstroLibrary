@@ -300,7 +300,7 @@ class AnalysisCache:
         try:
             data = json.loads(self.read_path.read_text(encoding="utf-8"))
             if not isinstance(data, dict) or data.get("format") not in (SESSION_FORMAT, LEGACY_FORMAT):
-                raise ValueError(tr("no es una sesión de Fits Organizer", "not a Fits Organizer session"))
+                raise ValueError(tr("no es una sesión de Astro Library", "not a Astro Library session"))
             frames = data.get("frames")
             if not isinstance(frames, list):
                 raise ValueError(tr("falta la lista 'frames'", "the 'frames' list is missing"))
@@ -509,12 +509,12 @@ class AnalysisCache:
             "format": SESSION_FORMAT,
             "schema": SCHEMA_VERSION,
             "algo_version": ANALYSIS_VERSION,
-            "app": "Fits Organizer",
+            "app": "Astro Library",
             "saved_at": datetime.now().isoformat(timespec="seconds"),
-            "note": tr("Sesión de Fits Organizer: única fuente del análisis, los estados Aceptada/Rechazada, "
+            "note": tr("Sesión de Astro Library: única fuente del análisis, los estados Aceptada/Rechazada, "
                        "las marcas manuales y la configuración de este objeto. Si se borra, la app trata "
                        "todas las tomas como nuevas y sin analizar (no se deduce nada de las subcarpetas).",
-                       "Fits Organizer session: the only source of the analysis, the Accepted/Rejected states, "
+                       "Astro Library session: the only source of the analysis, the Accepted/Rejected states, "
                        "the manual marks and the settings of this target. If it is deleted, the app treats "
                        "every frame as new and unanalyzed (nothing is inferred from the subfolders)."),
             "session": session,

@@ -1,6 +1,6 @@
 @echo off
 rem ============================================================
-rem  Fits Organizer - lanzador portable (Windows)
+rem  Astro Library - lanzador portable (Windows)
 rem  Doble clic para abrir la app. La primera vez crea .venv\
 rem  dentro de esta carpeta e instala las dependencias ahi.
 rem  Uso:  run.bat [carpeta]           abre la app (sin consola)
@@ -8,7 +8,7 @@ rem        run.bat --console [carpeta] abre con consola para ver errores
 rem        run.bat --reinstall         borra .venv y lo vuelve a crear
 rem ============================================================
 setlocal EnableExtensions
-title Fits Organizer
+title Astro Library
 cd /d "%~dp0"
 
 set "APP_DIR=%~dp0"

@@ -1,6 +1,6 @@
 # Datos de equipo: filtros y cámaras (schema_version 1.0)
 
-Dos archivos JSON estáticos que viajan con Fits Organizer. La app **no** consulta internet. Sirven para:
+Dos archivos JSON estáticos que viajan con Astro Library. La app **no** consulta internet. Sirven para:
 
 1. Resolver lo que dicen los headers `FILTER` e `INSTRUME` y obtener una entrada con datos de equipo.
 2. Mostrar al usuario dos tablas (Filtros y Cámaras) para que vea que filtro y cámara son parámetros más del panel de rechazo.
