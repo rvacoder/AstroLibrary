@@ -73,6 +73,26 @@ make_fits(A / "Live" / "l.fit")
 n = im.normalize_object
 check(n("IC342") == n("IC_342") == n("IC 342") == "IC342", "IC342 = IC_342 = IC 342")
 check(n("M_74") == n("M 74") == n("m74") == "M74", "M_74 = M 74 = m74")
+
+# --- Ángulo de rotación: nunca forma parte del objeto
+REAL = "Light_M 41_87deg_300.0s_Bin1_OPTQ_20260121-013527_0007.fit"
+for angle in ("87deg", "-12.5deg", "0deg", "12,5deg", "+3DEG"):
+    name = REAL.replace("87deg", angle)
+    check(im.classify_path(["Autorun", "Light"], name)[1] == "M41", f"{angle}: ASIAIR plano -> M41")
+    check(im.classify_path(["x"], name)[1] == "M41", f"{angle}: sin carpeta Light -> M41")
+    check(im.object_from_filename(name) == "M41", f"{angle}: unidad genérica -> M41")
+    check(im.classify_path(["Light", f"M 41_{angle}"], name)[1] == "M41", f"{angle}: carpeta del objeto -> M41")
+    check(im.object_from_folders([f"M 41_{angle}"]) == "M41", f"{angle}: carpeta contenedora -> M41")
+    rose = f"Light_Rosette Nebula_{angle}_300.0s_Bin1_20260121-013527_0007.fit"
+    check(im.classify_path(["x"], rose)[1] == "Rosette Nebula", f"{angle}: objeto con espacios (ASIAIR)")
+    check(im.object_from_filename(rose) == "Rosette Nebula", f"{angle}: objeto con espacios (genérico)")
+check(n("M 41 87deg") == "M41", "ángulo separado por espacio (OBJECT del encabezado)")
+check(n("Sh2-155_-90deg") == n("Sh2-155"), "catálogo con guion + ángulo negativo")
+check(im.classify_path(["x"], REAL.replace("_87deg", ""))[1] == "M41", "sin deg: igual que antes")
+check(n("Degas 87") == "Degas 87", "«deg» dentro de una palabra no se toca")
+with tempfile.TemporaryDirectory() as t:
+    (Path(t) / "M 41_87deg").mkdir()
+    check(im.resolve_object_dir(Path(t), "M41") == Path(t) / "M41", "no reutiliza una carpeta con ángulo")
 check(n("Sh2_101") == "Sh2-101" and n("NGC 7000") == "NGC7000" and n("C_60") == "C60", "otros catálogos")
 check(n("Nebulosa Norteamérica") == "Nebulosa Norteamérica", "nombre libre se conserva")
 check(n("a/b..") == "a_b", "saneo de separadores")

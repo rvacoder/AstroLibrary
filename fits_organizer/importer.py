@@ -206,14 +206,24 @@ def safe_name(text: str) -> str:
     return "" if out in ("", ".", "..") else out[:80]
 
 
+# ángulo de rotación de la cámara que algunos programas añaden al nombre (``_87deg``, ``_-12.5deg``)
+_ANGLE_TOKEN = re.compile(r"(?:^|[_\s]+)[-+]?\d+(?:[.,]\d+)?deg(?=$|[_\s])", re.IGNORECASE)
+
+
+def strip_angle(text: str) -> str:
+    """Quita los tokens de ángulo de rotación ``<número>deg``: nunca forman parte del nombre del objeto."""
+    return _ANGLE_TOKEN.sub("", text).strip(" _")
+
+
 def normalize_object(name: Optional[str]) -> Optional[str]:
     """Nombre de objeto normalizado: ``IC342 = IC_342 = IC 342 → IC342``; ``M_74 = M 74 → M74``.
 
     Catálogos (M, NGC, IC, C, Sh2, LDN…) + número; el resto de nombres se conserva (solo se sanea).
+    El ángulo de rotación se descarta (``M 41_87deg → M41``).
     """
     if name is None:
         return None
-    text = str(name).strip()
+    text = strip_angle(str(name).strip())
     m = _CATALOG_RE.match(text)
     if m:
         return _CATALOGS[m.group(1).upper()] + str(int(m.group(2))) + m.group(3).upper()
@@ -223,13 +233,14 @@ def normalize_object(name: Optional[str]) -> Optional[str]:
 
 def resolve_object_dir(base: Path, obj: str) -> Path:
     """Carpeta del objeto dentro de la base: reutiliza una existente con el mismo nombre normalizado
-    (``IC 342``, ``ic342``…) para no duplicar objetos; si no, ``<base>/<obj>``."""
+    (``IC 342``, ``ic342``…) para no duplicar objetos; si no, ``<base>/<obj>``.
+    No reutiliza carpetas con un ángulo en el nombre (``M 41_87deg``)."""
     base = Path(base)
     try:
         with os.scandir(base) as it:
             for e in sorted(it, key=lambda x: x.name):
                 if e.is_dir(follow_symlinks=False) and not e.name.startswith(("_", ".")) \
-                        and normalize_object(e.name) == obj:
+                        and strip_angle(e.name) == e.name and normalize_object(e.name) == obj:
                     return base / e.name
     except OSError:
         pass
@@ -346,7 +357,7 @@ def object_from_filename(filename: str, catalog_only: bool = False) -> Optional[
     2) si no hay, los trozos iniciales hasta el primero «técnico» (exposición, fecha, ganancia, filtro, contador).
     ``None`` si no se deduce nada razonable.
     """
-    stem = Path(filename).stem
+    stem = strip_angle(Path(filename).stem)
     tokens = [t for t in _NAME_SPLIT.split(stem) if t]
     while tokens and tokens[0].lower() in _NAME_STOP:
         tokens.pop(0)
@@ -380,7 +391,7 @@ def object_from_folders(dirs: Sequence[str]) -> Optional[str]:
     for d in reversed(list(dirs)):
         if d.lower() in GENERIC_DIRS:
             continue
-        if _CATALOG_RE.match(d.strip()):
+        if _CATALOG_RE.match(strip_angle(d.strip())):
             return normalize_object(d)
     return None
 
