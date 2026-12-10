@@ -98,6 +98,7 @@ filter table (`data/filters.json`) are only in Spanish.
   nights and calibration; from it you import and organize.
 - **Blink viewer** with Play/Pause, speed from 0.1 to 2 s, zoom and PixInsight-style automatic stretch (STF).
   *Superpixel* debayer for OSC.
+- **Compare with best**: a curtain between the selected frame and the best one of its filter, aligned by their stars.
 - **Parallel batch analysis** with [`sep`](https://github.com/kbarbary/sep): FWHM, eccentricity, roundness deviation,
   SNR, star count, background, background noise, BG Rate and **double stars** caused by guiding jumps.
 - **Rejection panel** with 5 levels (from *Very permissive* to *Very strict*), an Advanced view with per-filter
@@ -433,6 +434,17 @@ buttons filter the list by status.
 
 Right-clicking the list also offers "Show in Explorer/Finder", "Copy name" and "Copy full path".
 
+**Compare with best** (button under the list, or right click) puts the selected frame next to **the best one of its
+filter**: the accepted frame with the highest score. The score compares each metric with the median of the accepted
+frames of that filter (FWHM 35 %, SNR 25 %, eccentricity 20 %, stars 10 %, background 10 %); 100 is a typical frame and
+no status changes.
+
+- It is a **curtain**: the best on the left, the selected one on the right. Zoom and pan are shared.
+- Both are **aligned by their stars** (rotation, scale, shift and mirroring; 12 matching stars are needed). If that is
+  not possible, they are shown unaligned, with a warning.
+- You can **rotate 90° / 180° and mirror** the compared frame, the best one or both (e.g. after a meridian flip). It is
+  only for viewing: the files are not modified.
+
 ### 4. Organize
 
 **Analyzing a target places its frames automatically**: accepted ones in `light/<FILTER>/`, rejected ones in
@@ -612,6 +624,7 @@ code comments are in Spanish.
 | `library_ops.py` | Organize the selected folders (no Qt) |
 | `library_delete.py` · `recycle_bin.py` | Send files and folders to the Trash, never permanently (no Qt) |
 | `main.py` | Analyzer window, dark theme, frame table, per-filter summary, Blink viewer |
+| `compare_dialog.py` · `star_align.py` · `frame_score.py` | Compare with best: curtain window, star alignment and quality score |
 | `i18n.py` | Interface language: `tr(es, en)`, plurals, system language |
 | `fits_processor.py` | FITS reading, filter / OSC, debayer, STF |
 | `batch_analyzer.py` | Per-frame metrics with `sep` (also coma by zones and double stars) |

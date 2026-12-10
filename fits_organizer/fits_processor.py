@@ -488,9 +488,17 @@ def prepare_display_image(frame: FrameInfo, stretch: bool = True) -> np.ndarray:
 
     Devuelve ``uint8`` (H, W) o (H, W, 3) listo para pyqtgraph.
     """
+    return stretch_to_display(load_display_data(frame), stretch)
+
+
+def load_display_data(frame: FrameInfo) -> np.ndarray:
+    """Los datos, sin estirar, con la geometría con que se muestran (debayerizados y reducidos)."""
     data = load_image_data(frame.path)
     if data.ndim == 2 and frame.bayer_pattern:
         data = debayer_superpixel(data, frame.bayer_pattern)
-    data = _bin_for_display(data)
+    return _bin_for_display(data)
+
+
+def stretch_to_display(data: np.ndarray, stretch: bool = True) -> np.ndarray:
     out = auto_stretch(data) if stretch else linear_stretch(data)
     return (np.clip(out, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)

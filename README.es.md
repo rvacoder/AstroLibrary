@@ -97,6 +97,7 @@ motivos escritos en español, se convierten al abrirlos. Las notas de referencia
   integración, noches y calibración; desde ella se importa y se organiza.
 - **Visor Blink** con Play/Pause, velocidad de 0.1 a 2 s, zoom y estiramiento automático estilo PixInsight (STF).
   Debayer *superpixel* para OSC.
+- **Comparar con la mejor**: cortina entre la toma elegida y la mejor de su filtro, alineadas por sus estrellas.
 - **Análisis batch en paralelo** con [`sep`](https://github.com/kbarbary/sep): FWHM, excentricidad, desviación de
   redondez, SNR, número de estrellas, fondo, ruido del fondo, BG Rate y **estrellas dobles** por salto del guiado.
 - **Panel de rechazo** con 5 niveles (de *Muy permisivo* a *Muy estricto*), vista Avanzada con umbrales por filtro y
@@ -434,6 +435,16 @@ botones **Todas · Aceptadas · Rechazadas** filtran la lista por estado.
 
 El clic derecho en la lista ofrece además «Mostrar en el Explorador/Finder», «Copiar nombre» y «Copiar ruta completa».
 
+**Comparar con la mejor** (botón bajo la lista, o clic derecho) pone la toma elegida junto a **la mejor de su filtro**:
+la aceptada con mayor puntuación. La puntuación compara cada métrica con la mediana de las aceptadas del filtro (FWHM
+35 %, SNR 25 %, excentricidad 20 %, estrellas 10 %, fondo 10 %); 100 es una toma típica y no cambia ningún estado.
+
+- Es una **cortina**: la mejor a la izquierda, la elegida a la derecha. El zoom y el desplazamiento son comunes.
+- Las dos se **alinean por sus estrellas** (giro, escala, desplazamiento y volteo; hacen falta 12 coincidentes). Si no se
+  puede, se muestran sin alinear y con un aviso.
+- Puedes **girar 90° / 180° y voltear** la comparada, la mejor o las dos (p. ej. tras un cambio de meridiano). Es solo
+  para verlas: los archivos no se modifican.
+
 ### 4. Organizar
 
 **Al analizar un objeto, sus tomas se colocan solas**: aceptadas en `light/<FILTRO>/` y rechazadas en `rejected/`. Si
@@ -612,6 +623,7 @@ de la tabla están en la raíz. El núcleo no depende de Qt; la interfaz está e
 | `library_ops.py` | Organizar las carpetas elegidas (sin Qt) |
 | `library_delete.py` · `recycle_bin.py` | Enviar archivos y carpetas a la Papelera, nunca de forma permanente (sin Qt) |
 | `main.py` | Ventana del Analizador, tema oscuro, tabla de tomas, resumen por filtro, visor Blink |
+| `compare_dialog.py` · `star_align.py` · `frame_score.py` | Comparar con la mejor: ventana de cortina, alineación por estrellas y puntuación |
 | `i18n.py` | Idioma de la interfaz: `tr(es, en)`, plurales, idioma del sistema |
 | `fits_processor.py` | Lectura FITS, filtro / OSC, debayer, STF |
 | `batch_analyzer.py` | Métricas por toma con `sep` (también coma por zonas y estrellas dobles) |

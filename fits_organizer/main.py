@@ -39,6 +39,7 @@ from . import field_check as fc
 from . import file_organizer as fo
 from . import filter_dialog as fd
 from . import filter_match as fm
+from . import frame_score
 from . import importer
 from . import rejection_panel as rp
 from . import sessions
@@ -48,6 +49,7 @@ from . import stack_detect as sd
 from . import i18n
 from .i18n import join_and, plural, tr
 from .batch_analyzer import apply_metrics
+from .compare_dialog import CompareDialog
 from .fits_processor import MANUAL_FOLDER, MANUAL_USER, FrameInfo, prepare_display_image
 from .filter_dialog import FilterConfirmDialog
 from .filter_names import refresh_filter_names
@@ -292,6 +294,10 @@ METRIC_COLUMN = {"fwhm": COL_FWHM, "ecc": COL_ECC, "stars": COL_STARS, "snr": CO
                  "doubles": COL_DOUBLES}
 # Botones de estado sobre la lista (terminología oficial desde 2026-12-08: Aceptadas / Rechazadas).
 # El número entre paréntesis cuenta las tomas del filtro elegido en el combo (todas si «Todos los Filtros»).
+def compare_text() -> str:
+    return tr("Comparar con la mejor", "Compare with best")
+
+
 def status_button_labels() -> tuple[str, str, str]:
     return (tr("Todas", "All"), tr("Aceptadas", "Accepted"), tr("Rechazadas", "Rejected"))
 
@@ -1482,7 +1488,15 @@ class MainWindow(QMainWindow):
         self.btn_trash_rejected.setFocusPolicy(Qt.NoFocus)
         trash_lay.addWidget(self.btn_trash_rejected)
         self.trash_row.setVisible(False)
-        left_lay.addWidget(self.trash_row)
+        # Comparar la toma elegida con la mejor de su filtro (siempre visible, junto a la fila anterior)
+        self.btn_compare = QPushButton("⇔ " + compare_text())
+        self.btn_compare.setFocusPolicy(Qt.NoFocus)
+        self.btn_compare.setEnabled(False)
+        compare_row = QHBoxLayout()
+        compare_row.addWidget(self.btn_compare)
+        compare_row.addStretch(1)
+        compare_row.addWidget(self.trash_row)
+        left_lay.addLayout(compare_row)
 
         # Resumen del análisis por filtro (sustituye al antiguo "FILTRO: aceptadas/total" de la barra superior)
         sum_head = QHBoxLayout()
@@ -1645,6 +1659,7 @@ class MainWindow(QMainWindow):
         self.status_group.idClicked.connect(self.proxy.set_status)
         self.status_group.idClicked.connect(lambda i: self.trash_row.setVisible(i == 2))
         self.btn_trash_rejected.clicked.connect(self.trash_rejected)
+        self.btn_compare.clicked.connect(self.compare_current)
         self.filter_combo.currentIndexChanged.connect(
             lambda _i: self.proxy.set_filter_name(self.filter_combo.currentData()))
         self.filter_combo.currentIndexChanged.connect(lambda _i: self._update_status_counts())
@@ -1674,6 +1689,7 @@ class MainWindow(QMainWindow):
         self._summary_timer.stop()
         frames = self.model.frames
         self._update_status_counts()
+        self._update_compare_button()
         self.summary.set_rows(summarize_by_filter(frames), self._field_modes)
         if not frames:
             self.summary_status.setText(tr("Sin tomas cargadas", "No frames loaded"))
@@ -1767,6 +1783,7 @@ class MainWindow(QMainWindow):
         if hasattr(self, "act_review_filters"):
             self.act_review_filters.setEnabled(idle and has)
         self._update_trash_button()
+        self._update_compare_button()
 
     def _set_busy(self, busy: bool) -> None:
         self._busy = busy
@@ -2148,6 +2165,7 @@ class MainWindow(QMainWindow):
         src = self.proxy.mapToSource(current)
         self._current_uid = self.model.frames[src.row()].uid
         self._show_current()
+        self._update_compare_button()
 
     def _show_current(self) -> None:
         f = self._current_frame()
@@ -2258,6 +2276,45 @@ class MainWindow(QMainWindow):
         self._update_counters()
         self._schedule_cache_save()
 
+    # ---------------------------------------------------------- comparar #
+    def _compare_pair(self) -> tuple:
+        """(la mejor, la elegida, puntuaciones, por qué no se puede comparar o "")."""
+        f = self._current_frame()
+        if f is None:
+            return None, None, {}, tr("Elige una toma de la lista", "Pick a frame in the list")
+        table = frame_score.scores(self.model.frames, self.model.shown)
+        best = frame_score.best_frame(self.model.frames, f.filter_name, self.model.shown, table)
+        why = ""
+        if self._busy:
+            why = tr("Espera a que termine la tarea", "Wait for the task to finish")
+        elif best is None:
+            why = tr("No hay una toma aceptada y analizada en {f}", "There is no accepted, analyzed frame in {f}",
+                     f=f.filter_name)
+        elif best.uid == f.uid:
+            why = tr("Esta toma es la mejor de {f}", "This frame is the best of {f}", f=f.filter_name)
+        return best, f, table, why
+
+    def _update_compare_button(self) -> None:
+        if not hasattr(self, "btn_compare"):
+            return
+        best, _f, table, why = self._compare_pair()
+        self.btn_compare.setEnabled(not why)
+        self.btn_compare.setToolTip(why or tr("La mejor de {f}: {name} (puntuación {s})",
+                                              "Best of {f}: {name} (score {s})", f=best.filter_name,
+                                              name=best.name, s=f"{table[best.uid]:.0f}"))
+
+    def compare_current(self) -> None:
+        """Abre el comparador: la mejor de su filtro frente a la toma elegida (no cambia ningún archivo)."""
+        best, f, table, why = self._compare_pair()
+        if why:
+            self.statusBar().showMessage(why)
+            return
+        self.viewer.stop()
+        dialog = CompareDialog(self, best, f, table, self.viewer.stf.isChecked(),
+                               {"bg": BG, "accent": ACCENT}, self.model.shown)
+        dialog.exec()
+        dialog.deleteLater()
+
     def _table_context_menu(self, pos) -> None:
         idx = self.table.indexAt(pos)
         if idx.isValid():
@@ -2279,6 +2336,9 @@ class MainWindow(QMainWindow):
         a_clr.setEnabled(not self._busy and f.manual)
         a_clr.triggered.connect(self.clear_current_manual)
         menu.addSeparator()
+        a_cmp = menu.addAction("⇔ " + compare_text())
+        a_cmp.setEnabled(not self._compare_pair()[3])
+        a_cmp.triggered.connect(lambda _=False: self.compare_current())
         a_show = menu.addAction(fo.reveal_label())
         a_show.setToolTip(tr("Abre la carpeta de la toma con el archivo seleccionado",
                               "Opens the frame's folder with the file selected"))
