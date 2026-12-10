@@ -372,6 +372,14 @@ class LibraryWindow(QMainWindow):
         # Nunca ResizeToContents: recalcularía los anchos con cada celda que llega (minutos con miles de archivos)
         columns.setSectionResizeMode(QHeaderView.Interactive)
         center_lay.addWidget(self.files, 1)
+        hint_lay = QVBoxLayout(self.files.viewport())    # texto en el listado cuando no hay nada que listar
+        self.files_hint = QLabel(tr("Selecciona un objeto para ver sus archivos", "Select an object to see its files"))
+        self.files_hint.setObjectName("muted")
+        self.files_hint.setAlignment(Qt.AlignCenter)
+        self.files_hint.setWordWrap(True)
+        self.files_hint.setStyleSheet("background: transparent;")
+        self.files_hint.setAttribute(Qt.WA_TransparentForMouseEvents)
+        hint_lay.addWidget(self.files_hint)
         self.read_progress = QProgressBar()
         self.read_progress.setFormat(tr("Leyendo propiedades de las imágenes… %v de %m",
                                         "Reading image properties… %v of %m"))
@@ -650,8 +658,6 @@ class LibraryWindow(QMainWindow):
 
     def _count_text(self, shown: int) -> str:
         """Encima del listado, solo cuántos archivos se están viendo; el resto está en el resumen del objeto."""
-        if not self.tree.selectedItems():
-            return tr("Elige una carpeta del árbol", "Pick a folder in the tree")
         return plural(shown, "{n} archivo", "{n} archivos", "{n} file", "{n} files")
 
     def _set_stretch(self) -> None:
@@ -844,8 +850,17 @@ class LibraryWindow(QMainWindow):
         super().resizeEvent(event)
         QTimer.singleShot(0, self._fit_files)
 
+    @staticmethod
+    def _lists_files(item: QTreeWidgetItem) -> bool:
+        """¿Se listan sus archivos? Solo de un objeto para abajo (y de Flats o una carpeta final): una cámara, un año o
+        una sesión juntarían miles que no hacen falta."""
+        kind = item.data(COL_NAME, KIND_ROLE)
+        return bool(item.data(COL_NAME, OBJ_ROLE)) or kind == lib.NODE_FLATS \
+            or (kind in (lib.NODE_CALIB, lib.NODE_FOLDER) and not item.childCount())
+
     def _fill_files(self) -> None:
-        folders = [item.data(COL_NAME, PATH_ROLE) for item in self.tree.selectedItems()]
+        folders = [item.data(COL_NAME, PATH_ROLE) for item in self.tree.selectedItems() if self._lists_files(item)]
+        self.files_hint.setVisible(not folders)
         current = self.files.currentItem()
         keep = current.data(FILE_NAME, PATH_ROLE) if current else None
         ignored = dict(self.scan.ignored_kinds) if self.scan else {}

@@ -152,7 +152,14 @@ for lang in ("es", "en"):
     check(not win.btn_review.isEnabled() and not win.btn_toggle.isEnabled()
           and len(win.selected_paths()) == 2, f"[{lang}] dos objetos: organizar sí, revisar y preparar no")
     win.tree.clearSelection()
-    win.item_for(base / "_Calibration").setSelected(True)
+    calib = win.item_for(base / "_Calibration")
+    calib.setSelected(True)
+    check(win.files.topLevelItemCount() == 0, f"[{lang}] calibración agrupada: sin listado")
+    win.tree.clearSelection()
+    for i in range(calib.childCount()):                         # los lotes (carpetas finales) sí se listan
+        kind = calib.child(i)
+        for j in range(kind.childCount()):
+            kind.child(j).setSelected(True)
     check(win.files.topLevelItemCount() == 8 and not any(
         b.isEnabled() for b in (win.btn_review, win.btn_toggle)),
         f"[{lang}] calibración: se ve, nada que revisar ni organizar")

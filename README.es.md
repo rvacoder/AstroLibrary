@@ -319,11 +319,13 @@ MiLibreria/
     rejected al final.
     Encima del árbol están **Expandir todo** y **Contraer todo**, y una caja para **buscar objetos** (`Ctrl+F` / `⌘F`):
     deja en el árbol los objetos cuyo nombre contiene lo escrito, sin distinguir mayúsculas ni espacios (`M41` = `M 41`).
-  - **Archivos** (centro): todo lo que hay en la carpeta elegida y sus subcarpetas, con filtro, duración, tamaño,
-    resolución y fecha (el estado sale en el tooltip), y una línea de resumen (tomas, integración total, aceptadas /
-    rechazadas / sin analizar, noches). Cada columna ocupa lo que su contenido. El nombre de una toma rechazada se ve en
-    rojo. Los archivos salen en un orden fijo: processed, stacked, lights y rejected, por nombre dentro de cada grupo.
-    El encabezado **Archivo** no ordena; los demás ordenan dentro de cada grupo.
+  - **Archivos** (centro): lo que hay en la carpeta elegida y sus subcarpetas, con filtro, duración, tamaño,
+    resolución y fecha (el estado sale en el tooltip). Se llena al elegir un **objeto o algo dentro de él** (también
+    `Flats` o una carpeta final de calibración); en una cámara, un año o una sesión queda vacío, para no cargar miles de
+    archivos. Encima sale cuántos se están viendo. El nombre de una toma rechazada se ve en rojo. Los archivos salen en un
+    orden fijo: processed, stacked, lights y rejected, por nombre dentro de cada grupo. El encabezado **Archivo** no
+    ordena; los demás ordenan dentro de cada grupo.
+  - **Resumen del objeto** (centro, abajo): totales del objeto entero, con **Copiar** y **Exportar a TXT**.
   - **Vista previa** (derecha, plegable con **Vista previa**): el FITS elegido (con auto stretch), JPG o PNG. Se lleva el
     ancho que sobra.
 - **Flats, darks, bias y darkflats** se ven y se previsualizan, pero no se organizan ni se analizan.

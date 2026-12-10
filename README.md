@@ -317,11 +317,13 @@ MyLibrary/
     processed, stacked, the filters (alphabetically, with any other folders) and rejected last. **Expand all** and
     **Collapse all** are above the tree, with a box to **search objects** (`Ctrl+F` / `⌘F`): the tree keeps the targets
     whose name contains what you type, ignoring case and spaces (`M41` = `M 41`).
-  - **Files** (center): everything inside the selected folder and its subfolders, with filter, exposure, size, resolution
-    and date (the status is in the tooltip), and a summary line (frames, total integration, accepted / rejected / not
-    analyzed, nights). Columns are as wide as their content. The name of a rejected frame is shown in red.
-    Files are listed in a fixed order: processed, stacked, lights and rejected, by name inside each group. The **File**
-    header does not sort; the other headers sort inside each group.
+  - **Files** (center): what is inside the selected folder and its subfolders, with filter, exposure, size, resolution
+    and date (the status is in the tooltip). It fills when you select a **target or something inside it** (also `Flats` or
+    a last-level calibration folder); on a camera, a year or a session it stays empty, so that thousands of files are not
+    loaded. Above it you see how many are listed. The name of a rejected frame is shown in red. Files are listed in a
+    fixed order: processed, stacked, lights and rejected, by name inside each group. The **File** header does not sort;
+    the other headers sort inside each group.
+  - **Object summary** (center, below): totals of the whole target, with **Copy** and **Export to TXT**.
   - **Preview** (right, collapsible with **Preview**): the selected FITS (auto-stretched), JPG or PNG. It takes the
     spare width.
 - **Flats, darks, bias and dark flats** can be browsed and previewed, but they are never organized or analyzed.
