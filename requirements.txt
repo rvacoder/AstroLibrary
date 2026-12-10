@@ -6,3 +6,5 @@ numpy>=1.24
 astropy>=5.3
 sep>=1.2.1
 Send2Trash>=1.8
+# Solo Windows: con pywin32, Send2Trash usa la vía que nunca borra de forma permanente
+pywin32>=306; sys_platform == "win32"

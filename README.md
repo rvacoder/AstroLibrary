@@ -143,7 +143,7 @@ No Python needed: download **`FitsOrganizer-<version>-windows.zip`** from the
 > **macOS: tested on a real Mac** with the `run.command` launcher, which requires Python 3.10–3.13 to be installed.
 > Bug reports are welcome.
 - Dependencies (installed by `run.bat` or `pip`), in [`requirements.txt`](requirements.txt): PySide6, pyqtgraph, numpy,
-  astropy, sep and Send2Trash.
+  astropy, sep and Send2Trash (plus pywin32 on Windows).
 
 ## Installation
 
@@ -282,11 +282,21 @@ MyLibrary/
 - **📂 Select library** chooses the root folder of the library. The app remembers it and opens it on the next start.
 - The window has three panels:
   - **Folder tree** (left): camera → year → session → target → filter. Folders you create yourself are shown too; those
-    inside a filter folder count as frames of that filter. Each session has a **Flats** folder when it holds files.
-  - **Files** (center): everything inside the selected folder and its subfolders, with status, size and date, and a
-    summary line (frames, total integration, accepted / rejected / not analyzed, nights).
-  - **Preview** (right, collapsible with **Preview**): the selected FITS (auto-stretched), JPG or PNG.
-- **Flats, darks, bias and dark flats are read only**: you can browse and preview them, but they are never analyzed.
+    inside a filter folder count as frames of that filter. Each session has a **Flats** folder when it holds files; it is
+    listed before the targets, as is a processed folder (`processed` / `Procesados`) kept in the session. **Flats**
+    (light blue), **stacked** (violet blue) and **processed** (light purple) have their own colors. **Expand all** and
+    **Collapse all** are above the tree.
+  - **Files** (center): everything inside the selected folder and its subfolders, with filter, exposure, size, resolution
+    and date (the status is in the tooltip), and a summary line (frames, total integration, accepted / rejected / not
+    analyzed, nights). Columns are as wide as their content.
+  - **Preview** (right, collapsible with **Preview**): the selected FITS (auto-stretched), JPG or PNG. It takes the
+    spare width.
+- **Flats, darks, bias and dark flats** can be browsed and previewed, but they are never organized or analyzed.
+- **Delete like in a file explorer**: `Del` (`⌫` or `⌘⌫` on macOS) or right-click sends the selected files or folders to
+  the **system Trash**, never permanently, always after a confirmation. If the drive has no Trash (network or removable
+  drive, Recycle Bin turned off or too small), nothing is deleted. The session file of the target is updated; a file you
+  recover from the Trash comes back as not analyzed.
+- **Right-click → Open location** shows the file or folder in Explorer / Finder (on Linux it opens the folder).
 - **🔍 Review frames** (or a double-click on a target or filter) opens the **Analyzer** for **one** target: Blink viewer
   and analysis. It opens at 80 % of the main window, which stays locked until you close it. `F5` reads the library again.
 - **Organizing works from the selected folder down**: a camera or session covers all its targets (`Ctrl`/`⌘` or
@@ -527,6 +537,7 @@ code comments are in Spanish.
 | `library_preview.py` | Preview panel of the main screen |
 | `structure.py` · `catalog.py` · `sessions.py` | Library paths, `library.db` (equipment and sessions) and grouping of nights into sessions |
 | `library_ops.py` | Organize the selected folders (no Qt) |
+| `library_delete.py` · `recycle_bin.py` | Send files and folders to the Trash, never permanently (no Qt) |
 | `main.py` | Analyzer window, dark theme, frame table, per-filter summary, Blink viewer |
 | `i18n.py` | Interface language: `tr(es, en)`, plurals, system language |
 | `fits_processor.py` | FITS reading, filter / OSC, debayer, STF |

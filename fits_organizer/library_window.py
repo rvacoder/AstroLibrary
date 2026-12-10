@@ -4,40 +4,44 @@ library_window.py
 
 **Pantalla principal**: la Biblioteca, en tres paneles: árbol de directorios (cámara / año / sesión / objeto /
 filtro) · archivos de la carpeta elegida · vista previa de la imagen (plegable).
+* Como en un explorador: **Supr** o clic derecho envían archivos y carpetas a la **Papelera** (``library_delete.py``,
+  siempre con confirmación) y «Abrir ubicación» los muestra en el Explorador / Finder.
 
 * Aquí vive la **organización de archivos**: Importar, ORGANIZE FILES, PREPARE FOR APP / RESTORE FROM ALL y
   Deimportar (modo pruebas). Actúa sobre la carpeta elegida **hacia abajo**; siempre con resumen y confirmación
   antes de mover (``library_ops.py``, sin Qt); devolver de ``all/`` no la pide.
 * **Revisar tomas** abre el Analizador (``main.MainWindow``: visor Blink y análisis) con **un** objeto como Carpeta
   Raíz, modal y al 80 % del tamaño de esta ventana; al cerrarlo se actualizan las cifras de ese objeto.
-* Flats, darkflats y la calibración se ven (árbol, listado y vista previa) pero son de solo lectura.
+* Flats, darkflats y la calibración se ven (árbol, listado y vista previa) y no se organizan ni analizan.
 
 La librería elegida se recuerda en ``fits_organizer_settings.json`` (``library_base``).
 """
 
 from __future__ import annotations
 
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, QTimer, Signal
+from PySide6.QtGui import QAction, QBrush, QColor, QImageReader, QKeySequence, QPalette
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel,
-                               QMainWindow, QMessageBox, QProgressBar, QProgressDialog, QPushButton, QSplitter,
+                               QMainWindow, QMenu, QMessageBox, QProgressBar, QProgressDialog, QPushButton, QSplitter,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from . import file_organizer as fo
 from . import i18n
 from . import import_log as il
 from . import library as lib
+from . import library_delete as ld
 from . import library_ops as ops
 from . import main as M
 from .filter_names import canonical_filter_name
 from .i18n import plural, tr
 from .import_dialog import ImportDialog
-from .importer import human_size
-from .library_preview import PreviewPanel
+from .importer import human_size, is_fits_name
+from .library_preview import PICTURE_SUFFIXES, PreviewPanel
 from .workers import TaskWorker
 
 PATH_ROLE = Qt.UserRole                  # árbol y listado: ruta de la carpeta o del archivo
@@ -45,7 +49,17 @@ KIND_ROLE = Qt.UserRole + 1              # árbol: library.NODE_*
 OBJ_ROLE = Qt.UserRole + 2               # árbol: carpeta del objeto al que pertenece (None: agrupa o calibración)
 SORT_ROLE = Qt.UserRole + 3
 COL_NAME, COL_FRAMES = 0, 1
-FILE_NAME, FILE_FOLDER, FILE_STATE, FILE_SIZE, FILE_DATE = range(5)
+FILE_NAME, FILE_FILTER, FILE_EXP, FILE_SIZE, FILE_RES, FILE_DATE = range(6)
+HEADER_BATCH = 100                       # encabezados leídos entre dos refrescos del listado
+CENTER_MIN = 320                         # ancho mínimo del listado al ajustarlo a sus columnas
+PREVIEW_MIN = 300                        # lo que se reserva a la vista previa si las columnas no caben
+# Carpetas especiales del árbol: (color en tema oscuro, color en tema claro, negrita)
+FOLDER_STYLES = {
+    "flats": ("#7cc4ff", "#1668b8", True),          # azul claro
+    "stacked": ("#a0a8ff", "#4b52c4", True),        # entre morado claro y azul
+    "processed": ("#c9a6ff", "#8250c8", False),     # morado claro
+    "procesados": ("#c9a6ff", "#8250c8", False),    # i18n: ok
+}
 ORGANIZE, TOGGLE = "organize", "toggle"
 SUMMARY_MAX_OBJECTS = 8                  # más objetos: el detalle va en «Mostrar detalles»
 ANALYZER_SCALE = 0.8                     # tamaño del Analizador respecto a la pantalla principal
@@ -87,8 +101,45 @@ def _scan_objects(paths: list, progress=None, cancelled=lambda: False) -> list:
     return out
 
 
+class _HeaderSignals(QObject):
+    done = Signal(int, list, bool)            # petición, [(ruta, clave, FrameColumns)], era el último lote
+
+
+class _ReadHeaders(QRunnable):
+    """Lee en un hilo los encabezados de las filas del listado; deja de leer si ya se pidió otra carpeta."""
+
+    def __init__(self, ticket: int, rows: list, signals: _HeaderSignals, current):
+        super().__init__()
+        self._ticket, self._rows, self._signals, self._current = ticket, rows, signals, current
+
+    def run(self) -> None:
+        batch: list = []
+        for n, (path, key, settings) in enumerate(self._rows, 1):
+            if self._current() != self._ticket:
+                return
+            batch.append((path, key, _read_columns(Path(path), settings)))
+            if len(batch) >= HEADER_BATCH or n == len(self._rows):
+                try:
+                    self._signals.done.emit(self._ticket, batch, n == len(self._rows))
+                except RuntimeError:              # la ventana ya se cerró
+                    return
+                batch = []
+
+
+def _read_columns(path: Path, settings) -> "lib.FrameColumns":
+    try:
+        if is_fits_name(path.name):
+            return lib.frame_columns(path, settings)
+        if path.suffix.lower() in PICTURE_SUFFIXES:
+            size = QImageReader(str(path)).size()
+            return lib.FrameColumns(width=max(size.width(), 0), height=max(size.height(), 0))
+    except Exception:  # noqa: BLE001 - un archivo dañado solo se queda sin datos
+        pass
+    return lib.FrameColumns()
+
+
 class _FileItem(QTreeWidgetItem):
-    """Fila del listado: ordena tamaño y fecha por su valor, no por el texto."""
+    """Fila del listado: ordena duración, tamaño, resolución y fecha por su valor, no por el texto."""
 
     def __lt__(self, other) -> bool:
         col = self.treeWidget().sortColumn()
@@ -114,7 +165,16 @@ class LibraryWindow(QMainWindow):
         self._remembered: tuple = (set(), {})            # selección y carpetas abiertas al volver a escanear
         self.preview_open = bool(settings.get("library_preview", True))
         self._worker: Optional[TaskWorker] = None        # escaneo (en la barra inferior)
-        self._task: Optional[TaskWorker] = None          # mover / deimportar (diálogo modal)
+        self._task: Optional[TaskWorker] = None          # mover / borrar / deimportar (diálogo modal)
+        self._columns: dict = {}                         # (ruta, fecha, tamaño) → FrameColumns
+        self._rows: dict = {}                            # ruta → fila del listado
+        self._header_ticket = 0
+        self.reading_headers = False
+        self._header_signals = _HeaderSignals()
+        self._header_signals.done.connect(self._on_headers)
+        self._header_pool = QThreadPool(self)
+        self._header_pool.setMaxThreadCount(1)
+        self._splitter_moved = False                     # si lo mueve el usuario, no se reajusta
         self._build_ui()
         self._build_menu()
         self._update_buttons()
@@ -169,6 +229,18 @@ class LibraryWindow(QMainWindow):
         header.setSectionResizeMode(COL_NAME, QHeaderView.Stretch)
         header.setSectionResizeMode(COL_FRAMES, QHeaderView.ResizeToContents)
 
+        left = QWidget()
+        left_lay = QVBoxLayout(left)
+        left_lay.setContentsMargins(0, 0, 0, 0)
+        left_head = QHBoxLayout()
+        self.btn_expand = QPushButton(tr("Expandir todo", "Expand all"))
+        self.btn_collapse = QPushButton(tr("Contraer todo", "Collapse all"))
+        left_head.addWidget(self.btn_expand)
+        left_head.addWidget(self.btn_collapse)
+        left_head.addStretch(1)
+        left_lay.addLayout(left_head)
+        left_lay.addWidget(self.tree, 1)
+
         center = QWidget()
         center_lay = QVBoxLayout(center)
         center_lay.setContentsMargins(0, 0, 0, 0)
@@ -183,25 +255,27 @@ class LibraryWindow(QMainWindow):
         center_head.addWidget(self.btn_preview)
         center_lay.addLayout(center_head)
         self.files = QTreeWidget()
-        self.files.setColumnCount(5)
-        self.files.setHeaderLabels([tr("Archivo", "File"), tr("Subcarpeta", "Subfolder"), tr("Estado", "Status"),
-                                    tr("Tamaño", "Size"), tr("Fecha", "Date")])
+        self.files.setColumnCount(6)
+        self.files.setHeaderLabels([tr("Archivo", "File"), tr("Filtro", "Filter"), tr("Duración", "Exposure"),
+                                    tr("Tamaño", "Size"), tr("Resolución", "Resolution"), tr("Fecha", "Date")])
+        self.files.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.files.setRootIsDecorated(False)
         self.files.setUniformRowHeights(True)
         self.files.setAlternatingRowColors(True)
         self.files.setSortingEnabled(True)
         self.files.sortByColumn(FILE_NAME, Qt.AscendingOrder)
-        for col, width in ((FILE_NAME, 280), (FILE_FOLDER, 120), (FILE_STATE, 100), (FILE_SIZE, 80)):
-            self.files.setColumnWidth(col, width)
+        columns = self.files.header()
+        columns.setStretchLastSection(False)
+        columns.setSectionResizeMode(QHeaderView.ResizeToContents)
         center_lay.addWidget(self.files, 1)
 
         self.preview = PreviewPanel()
         self.preview.setVisible(self.preview_open)
         self.splitter = QSplitter(Qt.Horizontal)
-        for index, (widget, stretch) in enumerate(((self.tree, 2), (center, 5), (self.preview, 3))):
+        for widget in (left, center, self.preview):
             self.splitter.addWidget(widget)
-            self.splitter.setStretchFactor(index, stretch)
         self.splitter.setChildrenCollapsible(False)
+        self._set_stretch()
         self.splitter.setSizes([300, 600, 380])
         lay.addWidget(self.splitter, 1)
         self._update_preview_button()
@@ -254,6 +328,20 @@ class LibraryWindow(QMainWindow):
         self.tree.itemDoubleClicked.connect(self._on_tree_double_click)
         self.files.currentItemChanged.connect(lambda *_a: self._show_preview())
         self.btn_preview.toggled.connect(self._toggle_preview)
+        self.btn_expand.clicked.connect(self.tree.expandAll)
+        self.btn_collapse.clicked.connect(self.tree.collapseAll)
+        self.splitter.splitterMoved.connect(self._on_splitter_moved)
+        keys = [QKeySequence(Qt.Key_Delete)]
+        if sys.platform == "darwin":                     # en Mac, Retroceso y ⌘⌫ como en el Finder
+            keys += [QKeySequence(Qt.Key_Backspace), QKeySequence("Ctrl+Backspace")]
+        for view in (self.tree, self.files):
+            view.setContextMenuPolicy(Qt.CustomContextMenu)
+            view.customContextMenuRequested.connect(lambda pos, v=view: self._context_menu(v, pos))
+            act = QAction(view)
+            act.setShortcuts(keys)
+            act.setShortcutContext(Qt.WidgetShortcut)
+            act.triggered.connect(lambda _=False, v=view: self.delete_selected(v))
+            view.addAction(act)
         for w in (self.progress, self.progress_label, self.btn_cancel):
             w.setVisible(False)
 
@@ -392,24 +480,63 @@ class LibraryWindow(QMainWindow):
                       tr("noches {l}", "nights {l}", l=_nights_text(total.nights))]
         return "  ·  ".join(parts)
 
+    def _set_stretch(self) -> None:
+        """El espacio sobrante es de la vista previa; plegada, del listado."""
+        for index, stretch in enumerate((0, 0, 1) if self.preview_open else (0, 1, 0)):
+            self.splitter.setStretchFactor(index, stretch)
+
+    def _on_splitter_moved(self, *_args) -> None:
+        self._splitter_moved = True
+
+    def _fit_files(self) -> None:
+        """Da al listado el ancho de sus columnas y el resto a la vista previa."""
+        if self._splitter_moved or not self.preview_open or not self.files.topLevelItemCount():
+            return
+        sizes = self.splitter.sizes()
+        total = sum(sizes)
+        if total <= 0:
+            return
+        header = self.files.header()
+        need = sum(header.sectionSize(i) for i in range(header.count())) + 2 * self.files.frameWidth() \
+            + self.files.verticalScrollBar().sizeHint().width()
+        center = max(min(need, total - sizes[0] - PREVIEW_MIN), CENTER_MIN)
+        self.splitter.setSizes([sizes[0], center, max(total - sizes[0] - center, 0)])
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        QTimer.singleShot(0, self._fit_files)
+
     def _fill_files(self) -> None:
         folders = [item.data(COL_NAME, PATH_ROLE) for item in self.tree.selectedItems()]
         current = self.files.currentItem()
         keep = current.data(FILE_NAME, PATH_ROLE) if current else None
         rows = lib.list_files(folders, self.base, list(self._objects())) if folders and self.base else []
+        self._header_ticket += 1
         self.files.blockSignals(True)
         self.files.setSortingEnabled(False)
         self.files.clear()
+        self._rows = {}
         chosen = None
+        pending = []
         for row in rows:
-            item = _FileItem([row.path.name, row.folder, _state_text(row.state), human_size(row.size),
+            item = _FileItem([row.path.name, "", "", human_size(row.size), "",
                               datetime.fromtimestamp(row.mtime).strftime("%Y-%m-%d %H:%M")])
             item.setData(FILE_NAME, PATH_ROLE, str(row.path))
+            item.setData(FILE_EXP, SORT_ROLE, -1.0)
             item.setData(FILE_SIZE, SORT_ROLE, row.size)
+            item.setData(FILE_RES, SORT_ROLE, -1)
             item.setData(FILE_DATE, SORT_ROLE, row.mtime)
-            item.setToolTip(FILE_NAME, str(row.path))
-            item.setTextAlignment(FILE_SIZE, Qt.AlignRight | Qt.AlignVCenter)
+            tip = [str(row.path), _state_text(row.state)]
+            item.setToolTip(FILE_NAME, "\n".join(t for t in tip if t))
+            for col in (FILE_EXP, FILE_SIZE, FILE_RES):
+                item.setTextAlignment(col, Qt.AlignRight | Qt.AlignVCenter)
             self.files.addTopLevelItem(item)
+            self._rows[str(row.path)] = item
+            key = (str(row.path), row.mtime, row.size)
+            if key in self._columns:
+                self._set_columns(item, self._columns[key])
+            else:
+                pending.append((str(row.path), key, row.settings))
             if str(row.path) == keep:
                 chosen = item
         self.files.setSortingEnabled(True)
@@ -420,6 +547,42 @@ class LibraryWindow(QMainWindow):
         self.summary_label.setText(text)
         self.summary_label.setToolTip(text)
         self._show_preview()
+        self.reading_headers = bool(pending)
+        if pending:
+            self._header_pool.start(_ReadHeaders(self._header_ticket, pending, self._header_signals,
+                                                 lambda: self._header_ticket))
+        self._fit_files()
+
+    @staticmethod
+    def _set_columns(item: QTreeWidgetItem, data: "lib.FrameColumns") -> None:
+        item.setText(FILE_FILTER, data.filter)
+        if data.exptime is not None:
+            item.setText(FILE_EXP, f"{data.exptime:g} s")
+            item.setData(FILE_EXP, SORT_ROLE, data.exptime)
+        if data.width and data.height:
+            item.setText(FILE_RES, f"{data.width} × {data.height}")
+            item.setData(FILE_RES, SORT_ROLE, data.width * data.height)
+
+    def _on_headers(self, ticket: int, batch: list, last: bool) -> None:
+        if ticket != self._header_ticket:
+            return
+        self.files.setSortingEnabled(False)
+        for path, key, data in batch:
+            self._columns[key] = data
+            if path in self._rows:
+                self._set_columns(self._rows[path], data)
+        self.files.setSortingEnabled(True)
+        if last:
+            self.reading_headers = False
+        self._fit_files()
+
+    def _release_files(self) -> None:
+        """Que no quede ningún archivo abierto (antes de moverlo o borrarlo, y al cerrar)."""
+        self._header_ticket += 1
+        self.reading_headers = False
+        self._header_pool.clear()
+        self._header_pool.waitForDone(10000)
+        self.preview.release()
 
     def _show_preview(self) -> None:
         item = self.files.currentItem()
@@ -435,7 +598,9 @@ class LibraryWindow(QMainWindow):
         self.preview.setVisible(on)
         self._update_preview_button()
         M.save_settings(library_preview=on)
+        self._set_stretch()
         self._show_preview()
+        QTimer.singleShot(0, self._fit_files)
 
     # -------------------------------------------------------------- escaneo #
     def choose_base(self) -> None:
@@ -460,7 +625,7 @@ class LibraryWindow(QMainWindow):
         self.scan = None
         self.tree.clear()
         self._items = {}
-        self.preview.release()
+        self._release_files()
         self._fill_files()
         self.notes.setText("")
         if self.base is None:
@@ -562,7 +727,11 @@ class LibraryWindow(QMainWindow):
         item.setData(COL_NAME, OBJ_ROLE, str(node.obj) if node.obj else None)
         item.setTextAlignment(COL_FRAMES, Qt.AlignRight | Qt.AlignVCenter)
         item.setToolTip(COL_NAME, "\n".join(tip))
-        if node.kind == lib.NODE_OBJECT:
+        style = None if node.kind in OPEN_NODES else FOLDER_STYLES.get(node.path.name.lower())
+        if style:
+            dark = self.tree.palette().color(QPalette.Base).lightness() < 128
+            item.setForeground(COL_NAME, QBrush(QColor(style[0] if dark else style[1])))
+        if node.kind == lib.NODE_OBJECT or (style and style[2]):
             font = item.font(COL_NAME)
             font.setBold(True)
             item.setFont(COL_NAME, font)
@@ -642,7 +811,7 @@ class LibraryWindow(QMainWindow):
         """Ventana de revisión (Blink y análisis) con ``path`` como Carpeta Raíz; al cerrarla se refresca el objeto.
         Si quedaron tomas en ``all/``, antes vuelven a su filtro."""
         path = Path(path)
-        self.preview.release()
+        self._release_files()
         restored = None
         if fo.is_prepared(path):
             restored = ops.restore_objects([path])
@@ -715,7 +884,7 @@ class LibraryWindow(QMainWindow):
         dlg.setAutoReset(False)
         dlg.setMinimumWidth(460)
         result: list = []
-        self.preview.release()                       # que no quede ningún archivo abierto al moverlo
+        self._release_files()                        # que no quede ningún archivo abierto al moverlo
 
         def on_progress(done: int, total: int, msg: str) -> None:
             dlg.setLabelText(msg)
@@ -848,6 +1017,94 @@ class LibraryWindow(QMainWindow):
                                 + "\n\n" + "\n".join(rep.errors[:30]))
         self.refresh_objects(paths)
 
+    # ---------------------------------------------- Papelera y ubicación #
+    def _context_menu(self, view: QTreeWidget, pos) -> None:
+        item = view.itemAt(pos)
+        if item is None:
+            return
+        if not item.isSelected():
+            view.clearSelection()
+            view.setCurrentItem(item)
+        menu = self.context_menu_for(view, item)
+        menu.exec(view.viewport().mapToGlobal(pos))
+        menu.deleteLater()
+
+    def context_menu_for(self, view: QTreeWidget, item: QTreeWidgetItem) -> QMenu:
+        path = item.data(0, PATH_ROLE)
+        menu = QMenu(self)
+        open_act = menu.addAction(tr("Abrir ubicación", "Open location"))
+        open_act.triggered.connect(lambda _=False: self.open_location(path))
+        delete_act = menu.addAction(tr("Enviar a la Papelera…", "Move to Trash…"))
+        delete_act.setShortcut(QKeySequence(Qt.Key_Delete))        # solo para mostrar la tecla
+        delete_act.setEnabled(not self._busy())
+        delete_act.triggered.connect(lambda _=False: self.delete_selected(view))
+        return menu
+
+    def open_location(self, path) -> None:
+        """Explorador / Finder con el archivo o carpeta seleccionado (Linux: abre la carpeta)."""
+        error = fo.reveal_in_file_manager(path)
+        if error:
+            QMessageBox.warning(self, M.APP_NAME, error)
+
+    def delete_selected(self, view: QTreeWidget) -> None:
+        """Envía a la Papelera lo seleccionado en ``view``, siempre con confirmación."""
+        if self._busy() or self.base is None:
+            return
+        chosen = [item.data(0, PATH_ROLE) for item in view.selectedItems()]
+        if not chosen:
+            return
+        title = tr("Enviar a la Papelera", "Move to Trash")
+        plan = ld.plan_delete(chosen, self.base)
+        if not plan.targets:
+            QMessageBox.information(self, title, tr("La carpeta de la librería no se puede borrar desde la app.",
+                                                    "The library folder cannot be deleted from the app."))
+            return
+        if self._confirm_delete(title, plan):
+            verb = tr("Borrando", "Deleting")
+            self._run_task(TaskWorker(ld.delete, plan, parent=self), f"{verb}…", verb, self._on_deleted)
+
+    def delete_text(self, plan: "ld.DeletePlan") -> str:
+        names = [p.name + ("/" if p.is_dir() else "") for p in plan.targets]
+        if len(names) > SUMMARY_MAX_OBJECTS:
+            names = names[:SUMMARY_MAX_OBJECTS] + [tr("… y {n} más", "… and {n} more",
+                                                      n=len(names) - SUMMARY_MAX_OBJECTS)]
+        info = ["\n".join(f"· {n}" for n in names),
+                plural(plan.files, "{n} archivo", "{n} archivos", "{n} file", "{n} files")
+                + " · " + human_size(plan.bytes)]
+        if plan.objects:
+            info.append("⚠ " + tr("Incluye objetos con su análisis y sus marcas: {o}",
+                                   "Includes objects with their analysis and marks: {o}",
+                                   o=", ".join(plan.objects[:8])))
+        if plan.calibration:
+            info.append("⚠ " + tr("Incluye calibración (flats, darks o bias).",
+                                   "Includes calibration (flats, darks or bias)."))
+        info.append(tr("Va a la Papelera del sistema y se puede recuperar desde allí. Si la unidad no tiene Papelera, "
+                       "no se borra nada.", "It goes to the system Trash and can be recovered from there. If the drive "
+                       "has no Trash, nothing is deleted."))
+        return "\n\n".join(info)
+
+    def _confirm_delete(self, title: str, plan: "ld.DeletePlan") -> bool:
+        box = QMessageBox(QMessageBox.Warning, title, tr("¿Enviar a la Papelera?", "Move to Trash?"), parent=self)
+        box.setInformativeText(self.delete_text(plan))
+        ok = box.addButton(title, QMessageBox.DestructiveRole)
+        cancel = box.addButton(tr("Cancelar", "Cancel"), QMessageBox.RejectRole)
+        # Enter confirma solo para archivos sueltos (como en el Analizador); con carpetas hay que elegirlo
+        box.setDefaultButton(cancel if any(p.is_dir() for p in plan.targets) else ok)
+        box.setEscapeButton(cancel)
+        box.exec()
+        return box.clickedButton() is ok
+
+    def _on_deleted(self, rep: "ld.DeleteReport", cancelled: bool) -> None:
+        msg = tr("{n} elementos enviados a la Papelera", "{n} items moved to Trash", n=len(rep.deleted))
+        if cancelled:
+            msg += " · " + tr("cancelado", "cancelled")
+        self.statusBar().showMessage(msg)
+        if rep.errors:
+            QMessageBox.warning(self, M.APP_NAME, tr("Algunos archivos no se pudieron procesar:",
+                                                     "Some files could not be processed:")
+                                + "\n\n" + "\n".join(rep.errors[:30]))
+        self.rescan()
+
     # ------------------------------------------- deimportar (modo pruebas) #
     def undo_last_import(self) -> None:
         """Deshace la última importación de la carpeta base, con resumen y confirmación (Cancelar por defecto)."""
@@ -921,7 +1178,7 @@ class LibraryWindow(QMainWindow):
         if self._worker is not None:
             self._worker.cancel()
             self._finish_scan()
-        self.preview.release()
+        self._release_files()
         super().closeEvent(event)
 
 

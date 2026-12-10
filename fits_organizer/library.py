@@ -35,6 +35,7 @@ from . import importer as im
 from . import stack_detect as sd
 from . import structure as st
 from .filter_names import canonical_filter_name
+from .fits_processor import read_frame_info
 from .i18n import tr
 
 ACCEPTED, REJECTED, UNANALYZED = "accepted", "rejected", "unanalyzed"
@@ -254,7 +255,7 @@ def scan_sessions(base: Path) -> tuple[list[SessionRow], list[Path]]:
                         row.flats = len(fo.find_fits_files(child))
                     elif child.name == st.DARKFLATS_DIR:
                         row.darkflats = len(fo.find_fits_files(child))
-                    else:
+                    elif child.name.lower() not in st.SESSION_RESULT_DIRS:
                         folders.append(child)
                 rows.append(row)
     return rows, folders
@@ -377,6 +378,15 @@ def _folder_node(folder: Path, kind: str, obj: Optional[Path] = None, readonly: 
     return node
 
 
+# Carpetas de una sesión que van antes que los objetos, en este orden
+_SESSION_FIRST = (st.FLATS_DIR.lower(), st.DARKFLATS_DIR.lower(), st.PROCESSED_DIR, "procesados")   # i18n: ok
+
+
+def _session_rank(node: "Node") -> int:
+    name = node.path.name.lower()
+    return _SESSION_FIRST.index(name) if name in _SESSION_FIRST else len(_SESSION_FIRST)
+
+
 def _object_node(obj: "LibraryObject") -> Node:
     """Objeto → filtros (``light/<F>``) → carpetas extra del usuario; y sus demás carpetas."""
     path = obj.path
@@ -403,6 +413,7 @@ def _session_node(session: Path, objects: dict) -> Node:
         else:
             child = _folder_node(sub, NODE_FOLDER)
         node.children.append(child)
+    node.children.sort(key=_session_rank)          # estable: el resto conserva su orden
     node.files = sum(c.files for c in node.children)
     return node
 
@@ -456,9 +467,51 @@ class FileRow:
     size: int
     mtime: float
     state: str                        # ST_*
+    settings: Optional["eq.FilterSettings"] = None       # perfil de filtros de su objeto
 
 
-def _session_states(obj_path: Path) -> tuple[dict, dict]:
+@dataclass
+class FrameColumns:
+    """Lo que el listado muestra y sale del encabezado de la imagen (vacío si no es una imagen)."""
+    filter: str = ""
+    exptime: Optional[float] = None
+    width: int = 0
+    height: int = 0
+
+
+def _number(value) -> Optional[float]:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def frame_columns(path: Path, settings: Optional["eq.FilterSettings"] = None) -> FrameColumns:
+    """Filtro, exposición y resolución de un FITS leyendo solo sus encabezados."""
+    path = Path(path)
+    header = im.read_header(path)
+    if header is None or not header.get("NAXIS1"):             # imagen en una extensión o comprimida
+        info = read_frame_info(path)
+        if info.error:
+            return FrameColumns()
+        name = canonical_filter_name(info.filter_raw, settings) if info.filter_raw else ""
+        return FrameColumns(name or ("OSC" if info.bayer_pattern else ""), info.exptime, info.width, info.height)
+
+    def first(*keys):
+        return next((header[k] for k in keys if header.get(k) not in (None, "")), None)
+
+    raw = first("FILTER", "FILTNAME", "FILTER1")
+    if raw is not None:
+        name = canonical_filter_name(str(raw), settings)
+    elif path.parent.parent.name.lower() in _WRAPPER_DIRS:     # light/<FILTRO>/ sin FILTER en el encabezado
+        name = path.parent.name
+    else:
+        name = "OSC" if first("BAYERPAT", "COLORTYP", "CFAPAT") else ""
+    return FrameColumns(name, _number(first("EXPTIME", "EXPOSURE", "EXP_TIME")),
+                        int(_number(header.get("NAXIS1")) or 0), int(_number(header.get("NAXIS2")) or 0))
+
+
+def _session_states(obj_path: Path) -> tuple[dict, dict, "eq.FilterSettings"]:
     """``{ruta relativa: estado}`` y ``{(nombre, tamaño): estado}`` según el JSON de sesión del objeto."""
     cache = ac.AnalysisCache(obj_path)
     by_rel: dict = {}
@@ -472,7 +525,7 @@ def _session_states(obj_path: Path) -> tuple[dict, dict]:
                 value = ST_ACCEPTED if state.get("useful", True) else ST_REJECTED
             by_rel[e.get("rel_path")] = value
             by_name[(e.get("name"), e.get("size"))] = value
-    return by_rel, by_name
+    return by_rel, by_name, eq.FilterSettings.from_dict((cache.session or {}).get("filter_profile"))
 
 
 def _is_calibration_path(path: Path, base: Path) -> bool:
@@ -514,12 +567,13 @@ def list_files(folders: list, base: Path, objects: list, cancelled: CancelCb = _
                     if _is_calibration_path(path, base):
                         state = ST_CALIB
                     elif owner is not None:
-                        by_rel, by_name = states[owner]
+                        by_rel, by_name, _settings = states[owner]
                         state = by_rel.get(path.relative_to(owner).as_posix()) \
                             or by_name.get((name, info.st_size), ST_NEW)
                     else:
                         state = ST_NEW
-                rows[path] = FileRow(path, "" if rel_folder == "." else rel_folder, info.st_size, info.st_mtime, state)
+                rows[path] = FileRow(path, "" if rel_folder == "." else rel_folder, info.st_size, info.st_mtime, state,
+                                     states[owner][2] if owner is not None else None)
     return list(rows.values())
 
 

@@ -32,6 +32,7 @@ from typing import Callable, Iterable, Optional
 
 from send2trash import send2trash
 
+from . import recycle_bin as rb
 from . import stack_detect as sd
 from .i18n import plural, tr
 from .filter_names import canonical_filter_name
@@ -600,6 +601,11 @@ def _origins_in_all(frames: list, root: Path) -> dict:
     return targets
 
 
+def trim_all_journal(root: Path) -> None:
+    """Tras borrar archivos: quita del registro de ``all/`` lo que ya no está."""
+    _trim_journal(Path(root))
+
+
 def prepared_in(root: Path, folders: list) -> bool:
     """¿Hay algo en ``all/`` que haya salido de ``folders`` o esté dentro de ellas?"""
     root = Path(root)
@@ -755,6 +761,35 @@ def reorganize(frames, root, progress=_noop_progress, cancelled=_never) -> Opera
 # Papelera
 # --------------------------------------------------------------------------- #
 
+def _windows_trash_is_safe() -> bool:
+    """¿Está disponible la vía de ``send2trash`` que **nunca** borra de forma permanente? (necesita pywin32).
+    La vía antigua (SHFileOperation) borra sin preguntar lo que no cabe o no puede ir a la Papelera."""
+    try:
+        import send2trash.win.modern  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def send_to_trash(path) -> None:
+    """Envía un archivo o carpeta a la Papelera del sistema. Si no se puede (unidad sin Papelera, red…) lanza
+    ``OSError`` y **no borra nada**. En Windows se comprueba antes (``recycle_bin.blocker``)."""
+    if sys.platform.startswith("win") and not _windows_trash_is_safe():
+        raise OSError(tr("falta el componente pywin32 para usar la Papelera con seguridad (en Windows: run.bat "
+                         "--reinstall); no se ha borrado nada",
+                         "the pywin32 component needed to use the Recycle Bin safely is missing (on Windows: "
+                         "run.bat --reinstall); nothing was deleted"))
+    why = rb.blocker(path) if sys.platform.startswith("win") else None
+    if why:
+        raise OSError(tr("{why}; no se ha borrado", "{why}; it was not deleted", why=why))
+    try:
+        send2trash(str(path))
+    except OSError as exc:
+        raise OSError(tr("no se pudo enviar a la Papelera (¿la unidad no tiene Papelera?); no se ha borrado: {e}",
+                         "could not send it to the Trash (does the drive have one?); it was not deleted: {e}",
+                         e=exc)) from exc
+
+
 def trash_frames(frames: list[FrameInfo], progress: ProgressCb = _noop_progress,
                  cancelled: CancelCb = _never) -> OperationResult:
     """Envía las tomas a la Papelera del sistema (recuperables) con send2trash."""
@@ -771,7 +806,7 @@ def trash_frames(frames: list[FrameInfo], progress: ProgressCb = _noop_progress,
             continue
         try:
             if f.path.exists():
-                send2trash(str(f.path))
+                send_to_trash(f.path)
             res.moved += 1
             res.removed_uids.append(f.uid)
         except Exception as exc:  # noqa: BLE001
@@ -812,7 +847,7 @@ def reveal_command(path, platform: Optional[str] = None):
         return f'explorer /select,"{p}"'
     if plat == "darwin":
         return ["open", "-R", p]
-    return ["xdg-open", os.path.dirname(p)]
+    return ["xdg-open", p if os.path.isdir(p) else os.path.dirname(p)]
 
 
 def reveal_in_file_manager(path) -> Optional[str]:

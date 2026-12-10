@@ -142,7 +142,7 @@ No hace falta Python: descarga **`FitsOrganizer-<versión>-windows.zip`** desde 
 > **macOS: probado en un Mac real** con el lanzador `run.command`, que requiere Python 3.10–3.13 instalado.
 > Cualquier aviso de error es bienvenido.
 - Dependencias (las instala `run.bat` o `pip`), en [`requirements.txt`](requirements.txt): PySide6, pyqtgraph, numpy,
-  astropy, sep y Send2Trash.
+  astropy, sep y Send2Trash (más pywin32 en Windows).
 
 ## Instalación
 
@@ -284,11 +284,20 @@ MiLibreria/
 - La ventana tiene tres paneles:
   - **Árbol de carpetas** (izquierda): cámara → año → sesión → objeto → filtro. También se ven las carpetas que crees
     tú; las que estén dentro de un filtro cuentan como tomas de ese filtro. Cada sesión tiene su carpeta **Flats** si
-    hay archivos.
-  - **Archivos** (centro): todo lo que hay en la carpeta elegida y sus subcarpetas, con estado, tamaño y fecha, y una
-    línea de resumen (tomas, integración total, aceptadas / rechazadas / sin analizar, noches).
-  - **Vista previa** (derecha, plegable con **Vista previa**): el FITS elegido (con auto stretch), JPG o PNG.
-- **Flats, darks, bias y darkflats son de solo lectura**: se ven y se previsualizan, pero no se analizan.
+    hay archivos; va antes que los objetos, igual que una carpeta de procesados (`processed` / `Procesados`) guardada en
+    la sesión. **Flats** (azul claro), **stacked** (azul violáceo) y **processed** (morado claro) tienen color propio.
+    Encima del árbol están **Expandir todo** y **Contraer todo**.
+  - **Archivos** (centro): todo lo que hay en la carpeta elegida y sus subcarpetas, con filtro, duración, tamaño,
+    resolución y fecha (el estado sale en el tooltip), y una línea de resumen (tomas, integración total, aceptadas /
+    rechazadas / sin analizar, noches). Cada columna ocupa lo que su contenido.
+  - **Vista previa** (derecha, plegable con **Vista previa**): el FITS elegido (con auto stretch), JPG o PNG. Se lleva el
+    ancho que sobra.
+- **Flats, darks, bias y darkflats** se ven y se previsualizan, pero no se organizan ni se analizan.
+- **Borrar como en un explorador**: `Supr` (`⌫` o `⌘⌫` en macOS) o clic derecho envían los archivos o carpetas elegidos a
+  la **Papelera del sistema**, nunca de forma permanente y siempre con confirmación. Si la unidad no tiene Papelera (red,
+  unidad extraíble, Papelera desactivada o demasiado pequeña), no se borra nada. El JSON de sesión del objeto se
+  actualiza; un archivo que recuperes de la Papelera vuelve como sin analizar.
+- **Clic derecho → Abrir ubicación** muestra el archivo o carpeta en el Explorador / Finder (en Linux abre la carpeta).
 - **🔍 Revisar tomas** (o doble clic en un objeto o filtro) abre el **Analizador** de **un** objeto: visor Blink y
   análisis. Se abre al 80 % de la ventana principal, que queda bloqueada hasta cerrarlo. `F5` vuelve a leer la librería.
 - **Organizar actúa sobre la carpeta elegida hacia abajo**: una cámara o una sesión abarca todos sus objetos
@@ -526,6 +535,7 @@ de la tabla están en la raíz. El núcleo no depende de Qt; la interfaz está e
 | `library_preview.py` | Panel de vista previa de la pantalla principal |
 | `structure.py` · `catalog.py` · `sessions.py` | Rutas de la librería, `library.db` (equipos y sesiones) y reparto de noches en sesiones |
 | `library_ops.py` | Organizar las carpetas elegidas (sin Qt) |
+| `library_delete.py` · `recycle_bin.py` | Enviar archivos y carpetas a la Papelera, nunca de forma permanente (sin Qt) |
 | `main.py` | Ventana del Analizador, tema oscuro, tabla de tomas, resumen por filtro, visor Blink |
 | `i18n.py` | Idioma de la interfaz: `tr(es, en)`, plurales, idioma del sistema |
 | `fits_processor.py` | Lectura FITS, filtro / OSC, debayer, STF |

@@ -224,6 +224,8 @@ def _read_session(path: Path, camera: str, year: str, parsed: tuple) -> Session:
                 focal = header.get("FOCALLEN")
                 if isinstance(focal, (int, float)) and focal > 0:
                     focals.append(float(focal))
+        if child.name.lower() in st.SESSION_RESULT_DIRS:
+            continue
         if child.name not in st.SESSION_CALIB_DIRS:
             session.objects[child.name] = count
     session.first_night = min(nights, default=date)

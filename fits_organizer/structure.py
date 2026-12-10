@@ -26,6 +26,8 @@ FLATS_DIR, DARKFLATS_DIR = "Flats", "DarkFlats"
 SESSION_CALIB_DIRS = (FLATS_DIR, DARKFLATS_DIR)
 SESSION_PREFIX = "Session_"
 STACKED_DIR, PROCESSED_DIR = "stacked", "processed"
+# Carpetas de resultados que el usuario guarde en la sesión: no son objetos
+SESSION_RESULT_DIRS = (STACKED_DIR, PROCESSED_DIR, "procesados")   # i18n: ok
 OBJECT_SUBDIRS = ("light", "all", "rejected", STACKED_DIR, PROCESSED_DIR)
 
 _SESSION_RE = re.compile(r"^Session_(\d{4}-\d{2}-\d{2})_([^_]+)(?:_([^_]+))?$")
