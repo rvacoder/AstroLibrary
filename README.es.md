@@ -297,12 +297,15 @@ MiLibreria/
     carpeta no se muestra: sus archivos se ven al elegir el objeto). También se ven las carpetas que crees
     tú; las que estén dentro de un filtro cuentan como tomas de ese filtro. Cada sesión tiene su carpeta **Flats** si
     hay archivos; va antes que los objetos, igual que una carpeta de procesados (`processed` / `Procesados`) guardada en
-    la sesión. **Flats** (azul claro), **stacked** (azul violáceo) y **processed** (morado claro) tienen color propio.
+    la sesión. **Flats** (azul claro), **stacked** (azul violáceo), **processed** (morado claro) y **rejected** (rojo) tienen color
+    propio; las tres últimas van en negrita y cursiva, y los archivos de processed usan su color.
     Encima del árbol están **Expandir todo** y **Contraer todo**, y una caja para **buscar objetos** (`Ctrl+F` / `⌘F`):
     deja en el árbol los objetos cuyo nombre contiene lo escrito, sin distinguir mayúsculas ni espacios (`M41` = `M 41`).
   - **Archivos** (centro): todo lo que hay en la carpeta elegida y sus subcarpetas, con filtro, duración, tamaño,
     resolución y fecha (el estado sale en el tooltip), y una línea de resumen (tomas, integración total, aceptadas /
-    rechazadas / sin analizar, noches). Cada columna ocupa lo que su contenido.
+    rechazadas / sin analizar, noches). Cada columna ocupa lo que su contenido. El nombre de una toma rechazada se ve en
+    rojo. Los archivos salen en un orden fijo: processed, stacked, lights y rejected, por nombre dentro de cada grupo.
+    El encabezado **Archivo** no ordena; los demás ordenan dentro de cada grupo.
   - **Vista previa** (derecha, plegable con **Vista previa**): el FITS elegido (con auto stretch), JPG o PNG. Se lleva el
     ancho que sobra.
 - **Flats, darks, bias y darkflats** se ven y se previsualizan, pero no se organizan ni se analizan.
@@ -312,6 +315,11 @@ MiLibreria/
   actualiza; un archivo que recuperes de la Papelera vuelve como sin analizar.
 - **Clic derecho → Abrir ubicación**: una carpeta se abre mostrando su contenido; un archivo se muestra seleccionado en el
   Explorador / Finder (en Linux se abre su carpeta).
+- **Clic derecho sobre tomas → Aceptar manualmente / Rechazar manualmente / Quitar marca manual** (volver al criterio
+  automático), **Copiar nombre** y **Copiar ruta completa**, como en el Analizador. La toma se mueve al momento, como en el Analizador: rechazada a
+  `rejected/`, aceptada a `light/<FILTRO>/` (no se sobrescribe nada: un nombre repetido recibe un número). La marca se
+  guarda en el JSON de sesión del objeto.
+- Con el Analizador abierto, la Biblioteca actualiza el objeto que se analiza (por ejemplo, aparece `rejected/`).
 - **Clic derecho → Importar a esta sesión…**: sobre una sesión o cualquier carpeta dentro de ella (objeto, filtro,
   Flats…). Es el mismo Importar, pero todo va a esa sesión, sin preguntar telescopio ni sesión (los darks y bias siguen
   yendo a la calibración de la cámara). Las tomas de otra cámara se bloquean; otra focal o noches lejanas solo avisan.
@@ -332,7 +340,8 @@ MiLibreria/
 elegida.
 
 - **Sesión de destino**: antes de elegir los archivos puedes dejar **Detectar sesión automáticamente** (por defecto),
-  elegir una de las 3 sesiones más recientes o cualquier otra en **Otra sesión…** (cámara / fecha / objetos). Si algún
+  elegir una de las 3 sesiones más recientes o cualquier otra en **Otra sesión…**. Cada sesión se muestra primero por su
+  equipo (cámara · telescopio · reductor · focal) y después su fecha y sus objetos. Si algún
   archivo es de otra cámara que la sesión elegida, se muestra un error y no se puede continuar: elige otra sesión o pulsa
   **Usar importación sugerida** (detección automática, cada cámara a lo suyo).
 - La pantalla recuerda las reglas para importar bien: por tandas (una noche o sesión cada vez), sin mezclar cámaras y

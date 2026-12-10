@@ -28,7 +28,7 @@ from typing import Callable, Optional
 
 from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QAction, QBrush, QColor, QImageReader, QKeySequence, QPalette
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit,
                                QMainWindow, QMenu, QMessageBox, QProgressBar, QProgressDialog, QPushButton, QSplitter,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
@@ -56,19 +56,23 @@ KIND_ROLE = Qt.UserRole + 1              # árbol: library.NODE_*
 OBJ_ROLE = Qt.UserRole + 2               # árbol: carpeta del objeto al que pertenece (None: agrupa o calibración)
 SORT_ROLE = Qt.UserRole + 3
 IGNORED_ROLE = Qt.UserRole + 4           # listado: tipo de ignorado, en la columna Filtro
+ROW_ROLE = Qt.UserRole + 5               # listado: (objeto, estado, marca manual)
+LIVE_DELAY = 300                         # ms entre un cambio en el Analizador y refrescar su objeto
 COL_NAME, COL_FRAMES = 0, 1
 FILE_NAME, FILE_FILTER, FILE_EXP, FILE_SIZE, FILE_RES, FILE_DATE = range(6)
 HEADER_BATCH = 50                        # encabezados leídos entre dos refrescos del listado
 LEFT_WIDTH = 390                         # ancho inicial del árbol de carpetas
 CENTER_MIN = 320                         # ancho mínimo del listado al ajustarlo a sus columnas
 PREVIEW_MIN = 300                        # lo que se reserva a la vista previa si las columnas no caben
-# Carpetas especiales del árbol: (color en tema oscuro, color en tema claro, negrita)
+# Carpetas especiales del árbol: (color en tema oscuro, color en tema claro, negrita, cursiva)
 FOLDER_STYLES = {
-    "flats": ("#7cc4ff", "#1668b8", True),          # azul claro
-    "stacked": ("#a0a8ff", "#4b52c4", True),        # entre morado claro y azul
-    "processed": ("#c9a6ff", "#8250c8", False),     # morado claro
-    "procesados": ("#c9a6ff", "#8250c8", False),    # i18n: ok
+    "flats": ("#7cc4ff", "#1668b8", True, False),       # azul claro
+    "stacked": ("#a0a8ff", "#4b52c4", True, True),      # entre morado claro y azul
+    "processed": ("#c9a6ff", "#8250c8", True, True),    # morado claro
+    "procesados": ("#c9a6ff", "#8250c8", True, True),   # i18n: ok
+    "rejected": (M.BAD_TEXT, M.BAD_TEXT, True, True),   # el rojo de «Rechazada» del Analizador
 }
+PROCESSED_NAMES = ("processed", "procesados")           # i18n: ok
 ORGANIZE, TOGGLE = "organize", "toggle"
 SUMMARY_MAX_OBJECTS = 8                  # más objetos: el detalle va en «Mostrar detalles»
 ANALYZER_SCALE = 0.8                     # tamaño del Analizador respecto a la pantalla principal
@@ -150,15 +154,34 @@ def _read_columns(path: Path, settings) -> "lib.FrameColumns":
     return lib.FrameColumns()
 
 
+def _file_group(row: "lib.FileRow", base: Path) -> int:
+    """Grupo del listado según la carpeta: processed, stacked, lights (``light/``, ``all/``, sueltas) y rejected."""
+    parts = [p.lower() for p in row.path.relative_to(row.obj or base).parts[:-1]]
+    if any(p in PROCESSED_NAMES for p in parts):
+        return 0
+    if st.STACKED_DIR in parts:
+        return 1
+    return 3 if fo.REJECTED_DIR in parts else 2
+
+
 class _FileItem(QTreeWidgetItem):
-    """Fila del listado: ordena duración, tamaño, resolución y fecha por su valor, no por el texto."""
+    """Fila del listado. El orden de los grupos es fijo (``place`` = objeto, grupo, nombre) y el encabezado no lo
+    rompe: «Archivo» deja ese orden; las demás columnas ordenan **dentro** de cada grupo, por su valor."""
+
+    place: tuple = (0, 0, "")
 
     def __lt__(self, other) -> bool:
-        col = self.treeWidget().sortColumn()
-        a, b = self.data(col, SORT_ROLE), other.data(col, SORT_ROLE)
-        if a is not None and b is not None:
-            return a < b
-        return self.text(col).lower() < other.text(col).lower()
+        tree = self.treeWidget()
+        col = tree.sortColumn()
+        down = tree.header().sortIndicatorOrder() == Qt.DescendingOrder
+        if col != FILE_NAME and self.place[:2] == other.place[:2]:
+            a, b = self.data(col, SORT_ROLE), other.data(col, SORT_ROLE)
+            if a is None or b is None:
+                a, b = self.text(col).lower(), other.text(col).lower()
+            if a != b:
+                return a < b
+        # Qt invierte la comparación al ordenar en descendente: así los grupos no se mueven
+        return self.place > other.place if down else self.place < other.place
 
 
 class LibraryWindow(QMainWindow):
@@ -191,6 +214,12 @@ class LibraryWindow(QMainWindow):
         self._header_pool = QThreadPool(self)
         self._header_pool.setMaxThreadCount(1)
         self._splitter_moved = False                     # si lo mueve el usuario, no se reajusta
+        self._live_worker: Optional[TaskWorker] = None   # refresco del objeto abierto en el Analizador
+        self._live_timer = QTimer(self)
+        self._live_timer.setSingleShot(True)
+        self._live_timer.setInterval(LIVE_DELAY)
+        self._live_timer.timeout.connect(self._live_refresh)
+        self._live_path: Optional[Path] = None
         self._build_ui()
         self._build_menu()
         self._update_buttons()
@@ -285,6 +314,9 @@ class LibraryWindow(QMainWindow):
         self.files.setSortingEnabled(True)
         self.files.sortByColumn(FILE_NAME, Qt.AscendingOrder)
         columns = self.files.header()
+        # «Archivo» no ordena (orden fijo por grupos): sin flecha en esa columna
+        columns.setSortIndicatorShown(False)
+        columns.sortIndicatorChanged.connect(lambda col, _o: columns.setSortIndicatorShown(col != FILE_NAME))
         columns.setStretchLastSection(False)
         # Nunca ResizeToContents: recalcularía los anchos con cada celda que llega (minutos con miles de archivos)
         columns.setSectionResizeMode(QHeaderView.Interactive)
@@ -610,9 +642,12 @@ class LibraryWindow(QMainWindow):
         self._rows = {}
         chosen = None
         pending = []
+        blocks: dict = {}                            # cada objeto, junto y en el orden en que se recorre
         for row in rows:
             item = _FileItem([row.path.name, "", "", human_size(row.size), "",
                               datetime.fromtimestamp(row.mtime).strftime("%Y-%m-%d %H:%M")])
+            block = blocks.setdefault(row.obj or row.path.parent, len(blocks))
+            item.place = (block, _file_group(row, self.base), row.path.name.lower())
             item.setData(FILE_NAME, PATH_ROLE, str(row.path))
             item.setData(FILE_EXP, SORT_ROLE, -1.0)
             item.setData(FILE_SIZE, SORT_ROLE, row.size)
@@ -622,8 +657,14 @@ class LibraryWindow(QMainWindow):
             item.setToolTip(FILE_NAME, "\n".join(t for t in tip if t))
             for col in (FILE_EXP, FILE_SIZE, FILE_RES):
                 item.setTextAlignment(col, Qt.AlignRight | Qt.AlignVCenter)
+            item.setData(FILE_NAME, ROW_ROLE, (str(row.obj) if row.obj else None, row.state, row.manual))
+            processed = any(p.lower() in PROCESSED_NAMES for p in row.path.relative_to(self.base).parts[:-1])
             if row.state == lib.ST_IGNORED:
-                self._mark_ignored(item, row.kind)
+                self._mark_ignored(item, row.kind, "processed" if processed else "stacked")
+            if processed:
+                item.setForeground(FILE_NAME, self._folder_brush("processed"))
+            elif row.state == lib.REJECTED:
+                item.setForeground(FILE_NAME, QBrush(QColor(M.BAD_TEXT)))
             self.files.addTopLevelItem(item)
             self._rows[str(row.path)] = item
             key = (str(row.path), row.mtime, row.size)
@@ -656,13 +697,16 @@ class LibraryWindow(QMainWindow):
         for col in range(self.files.columnCount()):
             self.files.resizeColumnToContents(col)
 
-    def _mark_ignored(self, item: QTreeWidgetItem, kind: str) -> None:
+    def _folder_brush(self, name: str) -> QBrush:
+        dark = self.files.palette().color(QPalette.Base).lightness() < 128
+        return QBrush(QColor(FOLDER_STYLES[name][0 if dark else 1]))
+
+    def _mark_ignored(self, item: QTreeWidgetItem, kind: str, style: str = "stacked") -> None:
         """Apilados, masters y procesados: tipo en la columna Filtro y la fila en color y cursiva."""
         label = sd.kind_labels().get(kind, kind).split(" (")[0]
         item.setData(FILE_FILTER, IGNORED_ROLE, label)
         item.setText(FILE_FILTER, label)
-        dark = self.files.palette().color(QPalette.Base).lightness() < 128
-        brush = QBrush(QColor(FOLDER_STYLES["stacked"][0 if dark else 1]))
+        brush = self._folder_brush(style)
         for col in range(self.files.columnCount()):
             item.setForeground(col, brush)
             font = item.font(col)
@@ -836,6 +880,9 @@ class LibraryWindow(QMainWindow):
 
     def _on_refreshed(self, results: list) -> None:
         self._finish_scan()
+        self._apply_refresh(results)
+
+    def _apply_refresh(self, results: list) -> None:
         if self.scan is None:
             return
         updated = dict(results)
@@ -886,9 +933,10 @@ class LibraryWindow(QMainWindow):
         if style:
             dark = self.tree.palette().color(QPalette.Base).lightness() < 128
             item.setForeground(COL_NAME, QBrush(QColor(style[0] if dark else style[1])))
-        if node.kind == lib.NODE_OBJECT or (style and style[2]):
+        if node.kind == lib.NODE_OBJECT or style:
             font = item.font(COL_NAME)
-            font.setBold(True)
+            font.setBold(node.kind == lib.NODE_OBJECT or style[2])
+            font.setItalic(bool(style) and style[3])
             item.setFont(COL_NAME, font)
         self._items[str(node.path)] = item
         for child in node.children:
@@ -985,17 +1033,52 @@ class LibraryWindow(QMainWindow):
             restored = ops.restore_objects([path])
 
         def closed() -> None:
+            self._stop_live()
             self._review_gone()
             self.activateWindow()
             QTimer.singleShot(0, lambda: self.refresh_objects([path]))
 
         win = self._new_review(closed)
+        self._live_path = path
+        win.files_changed.connect(self._live_timer.start)
+        win.files_moving.connect(self._stop_live)
         win._load_root(path)
         if restored is not None:
             self.statusBar().showMessage(tr("{n} tomas devueltas de all/ a light/", "{n} frames moved back from all/ to light/",
                                             n=restored.moved))
             if restored.errors:
                 QMessageBox.warning(self, M.APP_NAME, "\n".join(restored.errors[:30]))
+
+    def _live_refresh(self) -> None:
+        """Con el Analizador abierto: vuelve a leer solo su objeto, cuando no esté moviendo ni analizando."""
+        if self.review is None or self.scan is None or self._live_path is None:
+            return
+        if self.review._busy or self._worker is not None or self._live_worker is not None:
+            self._live_timer.start()
+            return
+        worker = TaskWorker(_scan_objects, [self._live_path], parent=self)
+        self._live_worker = worker
+
+        def done(results: list, w=worker) -> None:
+            if self._live_worker is not w:                # se paró porque iban a moverse archivos
+                return
+            w.wait()
+            w.deleteLater()
+            self._live_worker = None
+            self._apply_refresh(results)
+
+        worker.result.connect(done)
+        worker.start()
+
+    def _stop_live(self) -> None:
+        """Para el refresco y suelta los archivos: el Analizador va a moverlos (o se está cerrando)."""
+        self._live_timer.stop()
+        worker, self._live_worker = self._live_worker, None
+        if worker is not None:
+            worker.cancel()
+            worker.wait()
+            worker.deleteLater()
+        self._release_files()
 
     # ------------------------------------------------------------ importar #
     def open_import(self, session: Optional[Path] = None) -> None:
@@ -1293,11 +1376,84 @@ class LibraryWindow(QMainWindow):
             alias_act.setShortcut(QKeySequence(Qt.Key_F2))        # solo para mostrar la tecla
             alias_act.setEnabled(not self._busy())
             alias_act.triggered.connect(lambda _=False, p=path: self.rename_object(p))
+        if view is self.files:
+            self._add_file_actions(menu)
         delete_act = menu.addAction(tr("Enviar a la Papelera…", "Move to Trash…"))
         delete_act.setShortcut(QKeySequence(Qt.Key_Delete))        # solo para mostrar la tecla
         delete_act.setEnabled(not self._busy())
         delete_act.triggered.connect(lambda _=False: self.delete_selected(view))
         return menu
+
+    # ------------------------------------ marcas y copiar (como en el Analizador) #
+    def _selected_frames(self) -> list:
+        """``[(objeto, ruta, marca manual)]`` de las tomas seleccionadas en el listado."""
+        out = []
+        for item in self.files.selectedItems():
+            obj, state, manual = item.data(FILE_NAME, ROW_ROLE) or (None, "", False)
+            if obj and state in (lib.ACCEPTED, lib.REJECTED, lib.UNANALYZED):
+                out.append((obj, item.data(FILE_NAME, PATH_ROLE), manual))
+        return out
+
+    def _add_file_actions(self, menu: QMenu) -> None:
+        """Las del menú del Analizador; «Mostrar en el Explorador» ya es «Abrir ubicación»."""
+        frames = self._selected_frames()
+        menu.addSeparator()
+        for text, useful in ((f"{M.MANUAL_ICON} " + tr("Aceptar manualmente", "Accept manually"), True),
+                             (f"{M.MANUAL_ICON} " + tr("Rechazar manualmente", "Reject manually"), False),
+                             (M.clear_manual_text(), None)):
+            act = menu.addAction(text)
+            act.setEnabled(not self._busy() and bool(frames)
+                           and (useful is not None or any(m for _o, _p, m in frames)))
+            act.triggered.connect(lambda _=False, u=useful: self.mark_selected(u))
+        menu.addSeparator()
+        items = self.files.selectedItems()
+        names = "\n".join(i.text(FILE_NAME) for i in items)
+        paths = "\n".join(fo.full_path_text(i.data(FILE_NAME, PATH_ROLE)) for i in items)
+        for text, value, what in ((tr("Copiar nombre", "Copy name"), names, tr("Nombre copiado", "Name copied")),
+                                  (tr("Copiar ruta completa", "Copy full path"), paths,
+                                   tr("Ruta copiada", "Path copied"))):
+            act = menu.addAction(text)
+            act.triggered.connect(lambda _=False, v=value, w=what: self._copy_text(v, w))
+        menu.addSeparator()
+
+    def _copy_text(self, text: str, what: str) -> None:
+        QApplication.clipboard().setText(text)
+        self.statusBar().showMessage(f"{what}: {text}", 5000)
+
+    def mark_selected(self, useful: Optional[bool]) -> None:
+        """Marca manual (o quitarla) en las tomas seleccionadas y las coloca al momento (``ops.mark_frames``)."""
+        if self._busy():
+            return
+        by_obj: dict = {}
+        for obj, path, _manual in self._selected_frames():
+            by_obj.setdefault(obj, []).append(path)
+        if not by_obj:
+            return
+        legacy = M.load_settings().get(M.LEGACY_SESSION)
+
+        def work(progress=None, cancelled=lambda: False) -> "ops.RunReport":
+            total = ops.RunReport()
+            for obj, paths in by_obj.items():
+                if cancelled():
+                    break
+                rep = ops.mark_frames(Path(obj), paths, useful, legacy, progress or ops._noop, cancelled)
+                total.marked += rep.marked
+                total.moved += rep.moved
+                total.errors += rep.errors
+            return total
+
+        def done(rep: "ops.RunReport", _cancelled: bool) -> None:
+            what = tr("sin marca manual", "without manual mark") if useful is None else \
+                tr("aceptadas manualmente", "manually accepted") if useful else \
+                tr("rechazadas manualmente", "manually rejected")
+            self.statusBar().showMessage(f"{M.MANUAL_ICON} {rep.marked} " + tr("tomas", "frames") + f" {what} · "
+                                         + tr("{n} movidas", "{n} moved", n=rep.moved))
+            if rep.errors:
+                QMessageBox.warning(self, M.APP_NAME, "\n".join(rep.errors[:30]))
+            self.refresh_objects(list(by_obj))
+
+        self._run_task(TaskWorker(work, parent=self), tr("Marcando y moviendo…", "Marking and moving…"),
+                       tr("Moviendo", "Moving"), done)
 
     # -------------------------------------------------------- alias de objeto #
     def rename_object(self, path) -> None:
@@ -1494,7 +1650,7 @@ class LibraryWindow(QMainWindow):
         if self._worker is not None:
             self._worker.cancel()
             self._finish_scan()
-        self._release_files()
+        self._stop_live()
         self._backup_catalog()
         super().closeEvent(event)
 

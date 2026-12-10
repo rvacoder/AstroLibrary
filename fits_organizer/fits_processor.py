@@ -151,6 +151,14 @@ class FrameInfo:
         self.manual = False
         self.manual_source = None
 
+    def back_to_automatic(self) -> None:
+        """Quitar la marca manual. Sin métricas no hay motivos de rechazo: Aceptada, salvo FITS ilegible o error
+        de análisis; con métricas, quien llama vuelve a aplicar el criterio (``rejection.apply_labels``)."""
+        self.clear_manual()
+        if not self.analyzed:
+            self.reject_reasons = [r for r in self.reject_reasons if r not in REASONS_IN_REJECTED]
+            self.useful = not self.error
+
     @property
     def pixel_includes_binning(self) -> bool:
         """XPIXSZ (N.I.N.A., StellaVita, SGP…) ya viene multiplicado por el binning."""

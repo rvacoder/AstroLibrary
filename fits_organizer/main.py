@@ -43,7 +43,6 @@ from . import i18n
 from .i18n import join_and, plural, tr
 from .batch_analyzer import apply_metrics
 from .fits_processor import MANUAL_FOLDER, MANUAL_USER, FrameInfo, prepare_display_image
-from .fits_processor import REASONS_IN_REJECTED as fp_REASONS_IN_REJECTED
 from .filter_dialog import FilterConfirmDialog
 from .filter_names import refresh_filter_names
 from .ignored_dialog import IgnoredFilesDialog
@@ -1287,6 +1286,8 @@ class MainWindow(QMainWindow):
     (flats, darks, bias, darkflats) no se carga aquí: es de solo lectura y no se analiza."""
 
     closed = Signal()                 # se cerró: volver a la Biblioteca
+    files_changed = Signal()          # se guardó la sesión (análisis, marcas, archivos movidos o borrados)
+    files_moving = Signal()           # van a moverse archivos: nadie más debe tenerlos abiertos
 
     def __init__(self, parent: Optional[QWidget] = None):
         super().__init__(parent)
@@ -2228,11 +2229,7 @@ class MainWindow(QMainWindow):
 
     def _clear_manual(self, frames: list[FrameInfo]) -> None:
         for f in frames:
-            f.clear_manual()
-            if not f.analyzed:
-                # Sin métricas no hay motivos de rechazo: Aceptada, salvo FITS ilegible / error de análisis
-                f.reject_reasons = [r for r in f.reject_reasons if r not in fp_REASONS_IN_REJECTED]
-                f.useful = not f.error
+            f.back_to_automatic()
         if any(f.analyzed for f in self.model.frames):
             self._apply_rejection()
         self._layout_dirty = True
@@ -2744,6 +2741,7 @@ class MainWindow(QMainWindow):
             return
         uid = self._current_uid
         previous = self.statusBar().currentMessage()
+        self.files_moving.emit()
         worker = TaskWorker(fo.apply_layout, frames, self.root, fo.MODE_ORGANIZED, parent=self)
 
         def done(res: fo.OperationResult) -> None:
@@ -2809,6 +2807,7 @@ class MainWindow(QMainWindow):
                 rest = [f for f in order[pos + 1:] if f.uid not in uids] or \
                        [f for f in reversed(order[:pos]) if f.uid not in uids]
                 next_uid = rest[0].uid if rest else None
+        self.files_moving.emit()
         worker = TaskWorker(fo.trash_frames, frames, parent=self)
 
         def done(res: fo.OperationResult) -> None:
@@ -2856,6 +2855,7 @@ class MainWindow(QMainWindow):
         self.acache.session = self._session_dict()
         if self.acache.save(self.model.frames + self._calibration):
             self._cache_warned = None
+            self.files_changed.emit()
             return
         err = self.acache.last_error or tr("error desconocido", "unknown error")
         if self._cache_warned != err:
@@ -2888,6 +2888,7 @@ class MainWindow(QMainWindow):
         if self._layout_dirty and not self._busy:
             frames = self._misplaced_frames()
             if frames:
+                self.files_moving.emit()
                 self._placed(fo.apply_layout(frames, self.root, fo.MODE_ORGANIZED))
         super().closeEvent(event)
         self.closed.emit()

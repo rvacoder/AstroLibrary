@@ -265,12 +265,13 @@ class ImportDialog(QDialog):
         self.rb_auto_session.setChecked(True)
         self.session_group.addButton(self.rb_auto_session)
         lay.addWidget(self.rb_auto_session)
+        self._load_equipment()
         if self.base is not None and self.base.is_dir():
             self._known = sorted(Catalog(self.base).indexed_sessions(),
                                  key=lambda s: (s.last_night, s.date, str(s.path).lower()), reverse=True)
         self.recent_radios: list = []                # [(radio, ruta)]
         for s in self._known[:3]:
-            radio = QRadioButton(self._session_label(s))
+            radio = QRadioButton(self._session_label(s, "\n"))
             radio.setToolTip(s.name)
             self.session_group.addButton(radio)
             self.recent_radios.append((radio, s.path))
@@ -283,6 +284,7 @@ class ImportDialog(QDialog):
         self.session_combo_all.setMinimumContentsLength(30)
         for s in self._known:
             self.session_combo_all.addItem(self._session_label(s), str(s.path))
+        self._widen_popup(self.session_combo_all)
         row.addWidget(self.rb_other_session)
         row.addWidget(self.session_combo_all, 1)
         lay.addLayout(row)
@@ -300,13 +302,46 @@ class ImportDialog(QDialog):
         self.session_combo_all.currentIndexChanged.connect(lambda _i: self._on_session_picked())
         return box
 
-    @staticmethod
-    def _session_label(s) -> str:
-        """``cámara / fecha / objetos``"""
+    def _load_equipment(self) -> None:
+        """Nombres y focales de los tubos y reductores del catálogo, para rotular las sesiones."""
+        catalog = Catalog(self.base) if self.base is not None and self.base.is_dir() else None
+        self._telescopes = {t.slug: t for t in catalog.telescopes()} if catalog else {}
+        self._reducers = {r.slug: r for r in catalog.reducers()} if catalog else {}
+
+    def _equipment_text(self, camera: str, telescope: str, reducer: Optional[str],
+                        focal: Optional[float] = None) -> str:
+        """``cámara · telescopio · reductor · focal``; lo que no esté en el catálogo, como en la carpeta."""
+        tel, red = self._telescopes.get(telescope), self._reducers.get(reducer)
+        if not focal and tel is not None and tel.focal_mm and (not reducer or red is not None):
+            focal = tel.focal_mm * (red.factor if red else 1.0)
+        parts = [camera, tel.name if tel else telescope, red.name if red else reducer,
+                 f"{focal:.0f} mm" if focal else ""]
+        return " · ".join(p for p in parts if p)
+
+    def _session_label(self, s, sep: str = "  —  ") -> str:
+        """Primero el equipo (así se reconoce una sesión) y después, más corto, la fecha y los objetos."""
         night = s.date if s.last_night in ("", s.date) else f"{s.date} … {s.last_night}"
         names = sorted(s.objects, key=str.lower)
         objects = ", ".join(names[:3]) + (f", +{len(names) - 3}" if len(names) > 3 else "")
-        return f"{s.camera} / {night} / {objects or '—'}"
+        return (self._equipment_text(s.camera, s.telescope, s.reducer, s.focal) + sep
+                + " · ".join(p for p in (night, objects) if p))
+
+    def _folder_label(self, path: Path) -> str:
+        """Lo mismo a partir de la ruta de una sesión (que puede no existir todavía)."""
+        parsed = im.st.parse_session_name(path.name)
+        if not parsed:
+            return " / ".join(path.parts[-3:])
+        known = next((s for s in self._known if s.path == path), None)
+        if known is not None:
+            return self._session_label(known)
+        date, telescope, reducer = parsed
+        return self._equipment_text(path.parent.parent.name, telescope, reducer) + "  —  " + date
+
+    @staticmethod
+    def _widen_popup(combo: QComboBox) -> None:
+        """La lista desplegada, tan ancha como su texto más largo: el equipo no se corta."""
+        if combo.count():
+            combo.view().setMinimumWidth(combo.view().sizeHintForColumn(0) + 30)
 
     def _chosen_session(self) -> Optional[Path]:
         if self.rb_other_session.isChecked():
@@ -856,6 +891,7 @@ class ImportDialog(QDialog):
             return
         catalog = Catalog(plan.base)
         telescopes, reducers = catalog.telescopes(), catalog.reducers()
+        self._load_equipment()                       # puede haber tubos recién añadidos
         title = QLabel(tr("Confirma el equipo y la sesión", "Confirm the equipment and the session")
                        if plan.trains else tr("Confirma la sesión", "Confirm the session"))
         title.setStyleSheet("font-weight: 600;")
@@ -893,13 +929,17 @@ class ImportDialog(QDialog):
             same = [x for x in plan.sessions
                     if (x.camera, x.telescope, x.reducer) == (seg.camera, seg.telescope, seg.reducer)]
             for x in same:
-                combo.addItem(tr("Existente: {s}", "Existing: {s}", s=x.name), str(x.path))
+                combo.addItem(tr("Existente: {s}", "Existing: {s}", s=self._session_label(x)), str(x.path))
+                combo.setItemData(combo.count() - 1, x.name, Qt.ToolTipRole)
             fresh = seg.path is None
             name = plan.session_dir(seg).name if fresh else \
                 im.st.session_name(nights[0], seg.telescope, seg.reducer)
             if not any(x.name == name for x in same):
-                combo.addItem(tr("Nueva: {s}", "New: {s}", s=name), ss.NEW)
+                combo.addItem(tr("Nueva: {s}", "New: {s}", s=self._equipment_text(
+                    seg.camera, seg.telescope, seg.reducer) + "  —  " + nights[0]), ss.NEW)
+                combo.setItemData(combo.count() - 1, name, Qt.ToolTipRole)
             combo.setCurrentIndex(max(combo.findData(ss.NEW if fresh else str(seg.path)), 0))
+            self._widen_popup(combo)
             combo.activated.connect(lambda _i, sid=seg.sid: self._on_session(sid))
             grid.addWidget(combo, row, 1, 1, 2)
             self.session_combos[seg.sid] = combo
@@ -910,10 +950,12 @@ class ImportDialog(QDialog):
             combo = QComboBox()
             combo.addItem(tr("Elige la sesión…", "Choose the session…"), None)
             for path in g.options:
-                label = " / ".join(path.parts[-3:])
+                label = self._folder_label(path)
                 combo.addItem(label if path.is_dir() else tr("Nueva: {s}", "New: {s}", s=label), str(path))
+                combo.setItemData(combo.count() - 1, " / ".join(path.parts[-3:]), Qt.ToolTipRole)
             if g.choice is not None:
                 combo.setCurrentIndex(max(combo.findData(str(g.choice)), 0))
+            self._widen_popup(combo)
             combo.activated.connect(lambda _i, obj=g.obj: self._on_result_session(obj))
             grid.addWidget(combo, row, 1, 1, 2)
             self.result_combos[g.obj] = combo

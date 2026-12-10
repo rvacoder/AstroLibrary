@@ -5,7 +5,8 @@ library_ops.py
 Organización de archivos desde la **Biblioteca**, sobre uno o varios objetos a la vez. Sin Qt.
 
 El escaneo (``library.py``) sigue siendo de solo lectura; **todo lo que escribe o mueve** pasa por aquí y solo
-después de que el usuario confirme el resumen. Cada objeto es una Carpeta Raíz con su propio
+después de que el usuario confirme el resumen
+(salvo las marcas manuales, ``mark_frames``, que colocan la toma al momento). Cada objeto es una Carpeta Raíz con su propio
 ``fits_organizer_session.json`` (nivel de rechazo, perfil del filtro, óptica, disposición, estados y marcas).
 
 Qué mueve cada acción (``file_organizer.apply_layout``):
@@ -174,6 +175,52 @@ def load_objects(roots: list, legacy: Optional[dict] = None, scopes: Optional[di
     return states
 
 
+def mark_frames(root: Path, paths: list, useful: Optional[bool], legacy: Optional[dict] = None,
+                progress: ProgressCb = _noop, cancelled: CancelCb = _never) -> RunReport:
+    """Aceptar (``True``) o rechazar (``False``) a mano las tomas ``paths`` de un objeto, o quitarles la marca
+    (``None``), igual que en el Analizador, y **colocarlas al momento**: rechazadas → ``rejected/``; aceptadas →
+    ``light/<FILTRO>/`` (o ``all/`` si el objeto está preparado para APP). Solo mueve las tomas marcadas y las que
+    cambien de estado al quitar la marca; el resto del objeto se queda donde esté. Nunca sobrescribe."""
+    report = RunReport()
+    state = load_object(root, legacy, progress, cancelled)
+    if state.error:
+        report.errors.append(f"{state.name}: {state.error}")
+        return report
+    if cancelled() or state.cache is None:
+        report.cancelled = True
+        return report
+    wanted = {os.path.normcase(os.path.abspath(p)) for p in paths}
+    frames = [f for f in state.subs if os.path.normcase(os.path.abspath(f.path)) in wanted]
+    if not frames:
+        return report
+    before = {f.uid: f.useful for f in state.frames}
+    for f in frames:
+        if useful is None:
+            f.back_to_automatic()
+        else:
+            f.set_manual(useful)
+    if useful is None and any(f.analyzed for f in state.frames):
+        config = rj.RejectionConfig.from_dict(state.session.get("rejection"))
+        rj.apply_labels(state.frames, rj.run(state.frames, config, modes_out={}, notes={}))
+    _save(state, report)                                      # la marca queda aunque falle el movimiento
+    report.objects, report.marked = 1, len(frames)
+    if report.errors:                                         # sin JSON no se mueve nada
+        return report
+    marked = {f.uid for f in frames}
+    movers = [f for f in state.subs if f.uid in marked or f.useful != before[f.uid]]
+    mode = fo.MODE_ALL if fo.is_prepared(state.root) else fo.MODE_ORGANIZED
+    try:
+        res = fo.apply_layout(movers, state.root, mode, progress, cancelled)
+    except OSError as exc:
+        report.errors.append(f"{state.name}: {exc}")
+        return report
+    state.mode = mode
+    _save(state, report)                                      # rutas nuevas
+    report.moved, report.cancelled = res.moved, res.cancelled
+    report.errors.extend(f"{state.name}: {e}" for e in res.errors)
+    return report
+
+
 # --------------------------------------------------------------------------- #
 # Resumen previo
 # --------------------------------------------------------------------------- #
@@ -231,6 +278,7 @@ def plan_object(state: ObjectState, mode: str, previews: bool = False) -> Object
 class RunReport:
     objects: int = 0
     moved: int = 0
+    marked: int = 0                   # tomas marcadas a mano (``mark_frames``)
     previews: int = 0
     errors: list = field(default_factory=list)
     cancelled: bool = False

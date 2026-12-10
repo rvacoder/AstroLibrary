@@ -567,6 +567,8 @@ class FileRow:
     state: str                        # ST_*
     settings: Optional["eq.FilterSettings"] = None       # perfil de filtros de su objeto
     kind: str = ""                    # stack_detect.KIND_* si state == ST_IGNORED
+    obj: Optional[Path] = None        # carpeta del objeto al que pertenece
+    manual: bool = False              # estado fijado a mano
 
 
 @dataclass
@@ -619,11 +621,13 @@ def frame_columns(path: Path, settings: Optional["eq.FilterSettings"] = None) ->
                     first("BAYERPAT", "COLORTYP", "CFAPAT"), settings)
 
 
-def _session_states(obj_path: Path) -> tuple[dict, dict, "eq.FilterSettings"]:
-    """``{ruta relativa: estado}`` y ``{(nombre, tamaño): estado}`` según el JSON de sesión del objeto."""
+def _session_states(obj_path: Path) -> tuple[dict, dict, "eq.FilterSettings", set]:
+    """``{ruta relativa: estado}``, ``{(nombre, tamaño): estado}``, el perfil de filtros y las claves de ambos con
+    marca manual, según el JSON de sesión del objeto."""
     cache = ac.AnalysisCache(obj_path)
     by_rel: dict = {}
     by_name: dict = {}
+    marked: set = set()
     if cache.read(migrate=False):
         for e in cache.entries:
             state = e.get("state") or {}
@@ -633,7 +637,9 @@ def _session_states(obj_path: Path) -> tuple[dict, dict, "eq.FilterSettings"]:
                 value = ST_ACCEPTED if state.get("useful", True) else ST_REJECTED
             by_rel[e.get("rel_path")] = value
             by_name[(e.get("name"), e.get("size"))] = value
-    return by_rel, by_name, eq.FilterSettings.from_dict((cache.session or {}).get("filter_profile"))
+            if state.get("manual"):
+                marked |= {e.get("rel_path"), (e.get("name"), e.get("size"))}
+    return by_rel, by_name, eq.FilterSettings.from_dict((cache.session or {}).get("filter_profile")), marked
 
 
 def _is_calibration_path(path: Path, base: Path) -> bool:
@@ -680,7 +686,7 @@ def list_files(folders: list, base: Path, objects: list, cancelled: CancelCb = _
                     info = path.stat()
                 except OSError:
                     continue
-                state, kind = ST_OTHER, ""
+                state, kind, manual = ST_OTHER, "", False
                 if im.is_fits_name(name):
                     if _is_calibration_path(path, base):
                         state = ST_CALIB
@@ -689,13 +695,14 @@ def list_files(folders: list, base: Path, objects: list, cancelled: CancelCb = _
                     elif owner is not None and (done := _result_dir_kind(path, owner)):
                         state, kind = ST_IGNORED, done
                     elif owner is not None:
-                        by_rel, by_name, _settings = states[owner]
-                        state = by_rel.get(path.relative_to(owner).as_posix()) \
-                            or by_name.get((name, info.st_size), ST_NEW)
+                        by_rel, by_name, _settings, marked = states[owner]
+                        rel = path.relative_to(owner).as_posix()
+                        state = by_rel.get(rel) or by_name.get((name, info.st_size), ST_NEW)
+                        manual = (rel if rel in by_rel else (name, info.st_size)) in marked
                     else:
                         state = ST_NEW
                 rows[path] = FileRow(path, "" if rel_folder == "." else rel_folder, info.st_size, info.st_mtime, state,
-                                     states[owner][2] if owner is not None else None, kind)
+                                     states[owner][2] if owner is not None else None, kind, owner, manual)
     return list(rows.values())
 
 

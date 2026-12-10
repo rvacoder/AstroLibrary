@@ -212,8 +212,8 @@ for lang in ("es", "en"):
         return item.foreground(0).color().name(), item.font(0).bold()
 
     check(style(session / "Flats") == ("#7cc4ff", True), f"[{lang}] Flats {style(session / 'Flats')}")
-    check(style(session / "Procesados") == ("#c9a6ff", False), f"[{lang}] Procesados")
-    check(style(m41 / "processed") == ("#c9a6ff", False), f"[{lang}] processed")
+    check(style(session / "Procesados") == ("#c9a6ff", True), f"[{lang}] Procesados")
+    check(style(m41 / "processed") == ("#c9a6ff", True), f"[{lang}] processed")
     check(style(m41 / "stacked") == ("#a0a8ff", True), f"[{lang}] stacked")
 
     win.btn_collapse.click()
@@ -248,8 +248,11 @@ for lang in ("es", "en"):
 
     menu = win.context_menu_for(win.files, first)
     texts = [a.text() for a in menu.actions()]
-    check(texts == (["Abrir ubicación", "Importar a esta sesión…", "Enviar a la Papelera…"] if lang == "es"
-                    else ["Open location", "Import into this session…", "Move to Trash…"]), f"[{lang}] menú {texts}")
+    texts = [t for t in texts if t]                            # sin separadores
+    check([texts[0], texts[1], texts[-1]] == (["Abrir ubicación", "Importar a esta sesión…", "Enviar a la Papelera…"]
+                                              if lang == "es" else
+                                              ["Open location", "Import into this session…", "Move to Trash…"])
+          and len(texts) == 8, f"[{lang}] menú {texts}")
     opened = []
     real = fo.reveal_in_file_manager
     fo.reveal_in_file_manager = lambda p: opened.append(p)

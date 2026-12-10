@@ -296,12 +296,15 @@ MyLibrary/
     folder is not shown: select the target to see its files). Folders you create yourself are shown too; those
     inside a filter folder count as frames of that filter. Each session has a **Flats** folder when it holds files; it is
     listed before the targets, as is a processed folder (`processed` / `Procesados`) kept in the session. **Flats**
-    (light blue), **stacked** (violet blue) and **processed** (light purple) have their own colors. **Expand all** and
+    (light blue), **stacked** (violet blue), **processed** (light purple) and **rejected** (red) have their own colors;
+    the last three are shown in bold italics, and the files inside processed use its color. **Expand all** and
     **Collapse all** are above the tree, with a box to **search objects** (`Ctrl+F` / `⌘F`): the tree keeps the targets
     whose name contains what you type, ignoring case and spaces (`M41` = `M 41`).
   - **Files** (center): everything inside the selected folder and its subfolders, with filter, exposure, size, resolution
     and date (the status is in the tooltip), and a summary line (frames, total integration, accepted / rejected / not
-    analyzed, nights). Columns are as wide as their content.
+    analyzed, nights). Columns are as wide as their content. The name of a rejected frame is shown in red.
+    Files are listed in a fixed order: processed, stacked, lights and rejected, by name inside each group. The **File**
+    header does not sort; the other headers sort inside each group.
   - **Preview** (right, collapsible with **Preview**): the selected FITS (auto-stretched), JPG or PNG. It takes the
     spare width.
 - **Flats, darks, bias and dark flats** can be browsed and previewed, but they are never organized or analyzed.
@@ -311,6 +314,11 @@ MyLibrary/
   recover from the Trash comes back as not analyzed.
 - **Right-click → Open location**: a folder opens showing its contents; a file is shown selected in Explorer / Finder
   (on Linux its folder opens).
+- **Right-click on frames → Accept manually / Reject manually / Remove manual mark** (back to the automatic criterion),
+  **Copy name** and **Copy full path**, as in the Analyzer. The frame is moved at once, as in the Analyzer: rejected to
+  `rejected/`, accepted to `light/<FILTER>/` (nothing is overwritten: a repeated name gets a number). The mark is saved
+  in the session file of the target.
+- While the Analyzer is open, the Library updates the target being analyzed (for example, `rejected/` appears).
 - **Right-click → Import into this session…**: on a session or any folder inside it (target, filter, Flats…). It is the
   same Import, but everything goes to that session, without asking for telescope or session (darks and bias still go to
   the camera calibration). Frames from another camera are blocked; a different focal length or distant nights only warn.
@@ -330,7 +338,8 @@ MyLibrary/
 library.
 
 - **Destination session**: before choosing files you can keep **Detect the session automatically** (default), pick one
-  of the 3 most recent sessions, or any other one under **Another session…** (camera / date / targets). If some file comes
+  of the 3 most recent sessions, or any other one under **Another session…**. Each session is listed by its
+  equipment first (camera · telescope · reducer · focal length) and then its date and targets. If some file comes
   from a camera other than the chosen session's, an error is shown and you cannot continue: choose another session or press
   **Use the suggested import** (automatic detection, each camera to its own sessions).
 - The screen reminds you how to import cleanly: in batches (one night or session at a time), without mixing cameras, and
