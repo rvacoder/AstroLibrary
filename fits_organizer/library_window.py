@@ -42,6 +42,7 @@ from . import library as lib
 from . import library_delete as ld
 from . import library_ops as ops
 from . import main as M
+from . import repair
 from . import stack_detect as sd
 from . import structure as st
 from . import themes
@@ -75,6 +76,10 @@ FOLDER_STYLES = {
     "rejected": (M.BAD_TEXT, M.BAD_TEXT, True, True),   # el rojo de «Rechazada» del Analizador
 }
 PROCESSED_NAMES = ("processed", "procesados")           # i18n: ok
+
+
+def repair_text() -> str:
+    return tr("Reescanear y organizar", "Rescan and organize")
 
 
 def prepare_text() -> str:
@@ -1408,6 +1413,101 @@ class LibraryWindow(QMainWindow):
         self._backup_pending = True
         self.refresh_objects(paths)
 
+    # ------------------------------------------------ reescanear y organizar #
+    def repair_object(self, path: str) -> None:
+        """Relee todo el objeto, enseña lo que está fuera de lugar y, si se confirma, lo mueve (``repair``)."""
+        if self._busy() or path not in self._objects():
+            return
+        legacy = M.load_settings().get(M.LEGACY_SESSION)
+        self._run_task(TaskWorker(repair.plan_repair, Path(path), self.base, legacy, parent=self),
+                       tr("Leyendo el objeto…", "Reading the object…"), tr("Leyendo", "Reading"),
+                       lambda plan, cancelled: None if cancelled else self._confirm_repair(plan))
+
+    def _confirm_repair(self, plan: "repair.RepairPlan") -> None:
+        title = f"{M.APP_NAME} · {repair_text()}"
+        name = plan.state.name
+        if plan.error:
+            QMessageBox.warning(self, title, f"{name}: {plan.error}")
+            return
+        if plan.foreign:
+            self._warn_foreign(title, plan)
+        left = ""
+        if plan.calibration_left:
+            left = tr("{n} archivos de calibración no se mueven.", "{n} calibration files are left where they are.",
+                      n=plan.calibration_left)
+        if not plan.moves:
+            QMessageBox.information(self, title, tr("{o}: todo está en su sitio.", "{o}: everything is in place.",
+                                                    o=name) + (f"\n\n{left}" if left else ""))
+            self.refresh_objects([str(plan.root)])      # lo que se ve queda al día
+            return
+        counts = plan.counts()
+        labels = ((repair.GROUP_LIGHT, tr("aceptadas → su carpeta de filtro", "accepted → their filter folder")),
+                  (repair.GROUP_REJECTED, tr("rechazadas → rejected/", "rejected → rejected/")),
+                  (repair.GROUP_STACK, tr("apilados → stacked/", "stacks → stacked/")),
+                  (repair.GROUP_PROCESSED, tr("procesadas → processed/", "processed images → processed/")),
+                  (repair.GROUP_CALIB, tr("calibración → su carpeta", "calibration → its folder")),
+                  (repair.GROUP_PREVIEW, tr("vistas previas → previews/", "previews → previews/")))
+        if plan.mode == fo.MODE_ALL:
+            labels = ((repair.GROUP_LIGHT, tr("aceptadas → all/", "accepted → all/")), *labels[1:])
+        lines = [f"{counts[key]} {text}" for key, text in labels if counts[key]]
+        footer = tr("Nunca se sobrescribe ni se borra: si un nombre ya existe, se le añade un número.",
+                    "Nothing is overwritten or deleted: if a name already exists, a number is added.")
+        box = QMessageBox(QMessageBox.Question, title,
+                          tr("{o}: {n} archivos fuera de lugar. ¿Moverlos?",
+                             "{o}: {n} files out of place. Move them?", o=name, n=len(plan.moves)), parent=self)
+        box.setInformativeText("\n".join(lines) + (f"\n\n{left}" if left else "") + f"\n\n{footer}")
+        box.setDetailedText("\n".join(f"{self._relative(m.source)}  →  {self._relative(m.folder)}/"
+                                       for m in plan.moves))
+        ok = box.addButton(tr("Mover", "Move"), QMessageBox.AcceptRole)
+        cancel = box.addButton(tr("Cancelar", "Cancel"), QMessageBox.RejectRole)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec()
+        if box.clickedButton() is not ok:
+            return
+        verb = tr("Moviendo", "Moving")
+        self._run_task(TaskWorker(repair.run_repair, plan, parent=self), f"{verb}…", verb,
+                       lambda rep, _c: self._on_repair_done(rep, plan))
+
+    def _relative(self, path: Path) -> str:
+        try:
+            return Path(path).relative_to(self.base).as_posix()
+        except ValueError:
+            return str(path)
+
+    def _warn_foreign(self, title: str, plan: "repair.RepairPlan") -> None:
+        """Tomas que según su encabezado son de otro objeto: no se mueven; se ofrece abrir su carpeta."""
+        n = len(plan.foreign)
+        box = QMessageBox(QMessageBox.Warning, title,
+                          tr("{n} tomas parecen ser de otro objeto y no se van a mover.",
+                             "{n} frames seem to belong to another object and will not be moved.", n=n), parent=self)
+        lines = [f"{self._relative(path)}  (OBJECT: {obj})" for path, obj in plan.foreign]
+        shown = lines[:SUMMARY_MAX_OBJECTS]
+        if n > len(shown):
+            shown.append(tr("… y {n} más (ver detalles)", "… and {n} more (see details)", n=n - len(shown)))
+            box.setDetailedText("\n".join(lines))
+        box.setInformativeText("\n".join(shown))
+        show = box.addButton(tr("Abrir carpeta", "Open folder"), QMessageBox.ActionRole)
+        keep = box.addButton(tr("Continuar", "Continue"), QMessageBox.AcceptRole)
+        box.setDefaultButton(keep)
+        box.setEscapeButton(keep)
+        box.exec()
+        if box.clickedButton() is show:
+            self.open_location(plan.foreign[0][0])
+
+    def _on_repair_done(self, rep: ops.RunReport, plan: "repair.RepairPlan") -> None:
+        msg = tr("{n} archivos movidos", "{n} files moved", n=rep.moved)
+        if rep.cancelled:
+            msg += " · " + tr("cancelado", "cancelled")
+        self.statusBar().showMessage(msg)
+        if rep.errors:
+            QMessageBox.warning(self, M.APP_NAME, tr("Algunos archivos no se pudieron procesar:",
+                                                     "Some files could not be processed:")
+                                + "\n\n" + "\n".join(rep.errors[:30]))
+        self._backup_pending = True
+        # solo este objeto (y la calibración, si algo salió de él hacia allí)
+        self.update_imported([str(p) for p in rep.paths] + [str(plan.root)])
+
     # ------------------------------------------------- respaldos del catálogo #
     def _backup_catalog(self) -> None:
         """Copia ``library.db`` si cambió y pasó una hora desde la última (ver ``catalog_backup``)."""
@@ -1505,6 +1605,13 @@ class LibraryWindow(QMainWindow):
             alias_act.setShortcut(QKeySequence(Qt.Key_F2))        # solo para mostrar la tecla
             alias_act.setEnabled(not self._busy())
             alias_act.triggered.connect(lambda _=False, p=path: self.rename_object(p))
+        owner = item.data(COL_NAME, OBJ_ROLE)
+        if view is self.tree and owner in self._objects():
+            repair_act = menu.addAction(repair_text() + "…")
+            repair_act.setToolTip(tr("Vuelve a leer todo el objeto y lleva a su sitio los archivos movidos a mano",
+                                     "Reads the whole object again and puts back the files moved by hand"))
+            repair_act.setEnabled(not self._busy())
+            repair_act.triggered.connect(lambda _=False, p=owner: self.repair_object(p))
         if view is self.files:
             self._add_file_actions(menu)
         delete_act = menu.addAction(tr("Enviar a la Papelera…", "Move to Trash…"))

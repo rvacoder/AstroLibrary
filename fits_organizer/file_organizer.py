@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 
+from astropy.io import fits
 from send2trash import send2trash
 
 from . import recycle_bin as rb
@@ -118,9 +119,9 @@ def location_of(path: Path, root: Path) -> str:
     return LOC_RAW
 
 
-def _walk_dirs(root: Path, dirpath: str, dirnames: list) -> list:
+def _walk_dirs(root: Path, dirpath: str, dirnames: list, include_results: bool = False) -> list:
     """Subcarpetas a recorrer: sin ocultas y, en el primer nivel, sin ``stacked/`` ni ``processed/``."""
-    top = Path(dirpath) == root
+    top = Path(dirpath) == root and not include_results
     return sorted(d for d in dirnames if not d.startswith(".") and not (top and d.lower() in RESULT_DIRS))
 
 
@@ -141,12 +142,12 @@ def _skip_all_duplicates(paths: list, root: Path) -> list:
     return [p for p in paths if p not in skip or key(p) not in outside]
 
 
-def find_fits_files(root: Path) -> list[Path]:
+def find_fits_files(root: Path, include_results: bool = False) -> list[Path]:
     """Busca recursivamente .fits/.fit/.fts (sin seguir enlaces, ignora ocultos)."""
     root = Path(root)
     found: list[Path] = []
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = _walk_dirs(root, dirpath, dirnames)
+        dirnames[:] = _walk_dirs(root, dirpath, dirnames, include_results)
         for name in sorted(filenames):
             p = Path(dirpath) / name
             if is_fits_file(p):
@@ -160,6 +161,24 @@ def rel_path(path: Path, root: Path) -> str:
         return Path(path).resolve().relative_to(Path(root).resolve()).as_posix()
     except ValueError:
         return Path(path).name
+
+
+def in_results(path: Path, root: Path) -> bool:
+    """¿Está en la ``stacked/`` o ``processed/`` del objeto?"""
+    return is_within(Path(path).parent, [Path(root) / name for name in RESULT_DIRS])
+
+
+def is_surely_light(frame: FrameInfo) -> bool:
+    """Una toma sin lugar a dudas (``IMAGETYP`` Light y ninguna señal de apilado o procesado, sin contar el nombre
+    de la carpeta). Lo que hay en ``stacked/`` / ``processed/`` solo se trata como toma si lo es así: el resto son
+    resultados del usuario."""
+    if frame.error or frame.detection is None or "light" not in str(frame.detection.imagetyp).lower():
+        return False
+    try:
+        headers = [fits.getheader(frame.path, ext=0, ignore_missing_end=True)]
+    except (OSError, ValueError):
+        return False
+    return sd.score_headers(headers, Path(frame.path.name)).score == 0
 
 
 def find_non_fits_files(root: Path) -> list[Path]:
@@ -196,7 +215,7 @@ def find_override(overrides: Optional[dict], rel: str, name: str, size: Optional
 
 def load_project(root: Path, progress: ProgressCb = _noop_progress,
                  cancelled: CancelCb = _never, overrides: Optional[dict] = None,
-                 ignored_out: Optional[list] = None) -> list[FrameInfo]:
+                 ignored_out: Optional[list] = None, include_results: bool = False) -> list[FrameInfo]:
     """Lee los headers de todas las tomas de la raíz.
 
     **La subcarpeta no decide el estado**: una toma en ``rejected/``, ``organized/`` o ``all/`` se carga
@@ -211,7 +230,7 @@ def load_project(root: Path, progress: ProgressCb = _noop_progress,
     (decisiones del usuario, guardadas en el caché).
     """
     root = Path(root)
-    paths = _skip_all_duplicates(find_fits_files(root), root)
+    paths = _skip_all_duplicates(find_fits_files(root, include_results), root)
     infos: list[FrameInfo] = []
     total = len(paths)
     for i, p in enumerate(paths):

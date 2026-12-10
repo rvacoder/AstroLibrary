@@ -611,7 +611,7 @@ def reusable(f: FrameInfo, e_per_adu: Optional[float]) -> Optional[str]:
 
 
 def load_project_cached(root: Path, progress: ProgressCb = _noop_progress,
-                        cancelled: CancelCb = _never):
+                        cancelled: CancelCb = _never, include_results: bool = False):
     """``file_organizer.load_project`` + restaurar del caché. Para ``TaskWorker``.
 
     Devuelve ``(frames, cache, report)``.
@@ -621,7 +621,9 @@ def load_project_cached(root: Path, progress: ProgressCb = _noop_progress,
     cache.read()                                   # antes de leer: trae las decisiones de «ignorar»
     ignored: list = []
     frames = fo.load_project(root, progress=progress, cancelled=cancelled,
-                             overrides=cache.overrides, ignored_out=ignored)
+                             overrides=cache.overrides, ignored_out=ignored, include_results=include_results)
+    if include_results:                            # de stacked/ y processed/ solo cuentan las tomas seguras
+        frames = [f for f in frames if not fo.in_results(f.path, root) or fo.is_surely_light(f)]
     frame_paths = {f.path for f in frames}
     cache.ignored_rels = {it.rel_path for it in ignored if it.path not in frame_paths}
     progress(0, 0, tr("Recuperando análisis guardado…", "Restoring saved analysis…"))

@@ -462,6 +462,12 @@ Para qué sirve `all/`: *Astro Pixel Processor*, *DeepSkyStacker* y *Siril* no b
 su interfaz; con los Lights en una sola carpeta se importan y apilan sin ir filtro por filtro. *PixInsight*
 (WeightedBatchPreprocessing) sí escanea subcarpetas y no lo necesita. La confirmación lo explica.
 
+**Reescanear y organizar** (clic derecho sobre un objeto o cualquiera de sus carpetas) es para cuando has movido
+archivos a mano y la app ya no los cuenta bien. Relee **todo el objeto**, también `stacked/` y `processed/`, enseña
+cuántos archivos están fuera de lugar y, si confirmas, los devuelve: tomas a `light/<FILTRO>/` o `rejected/` según su
+estado, apilados a `stacked/`, y flats, darks y bias sueltos a la carpeta de calibración de la sesión o de la cámara.
+Nunca sobrescribe ni borra. Una toma cuyo `OBJECT` es de otro objeto no se mueve: te avisa y puedes abrir su carpeta.
+
 Las tomas de una carpeta creada por ti (por ejemplo `light/Ha/mejores/`) se quedan ahí al organizar.
 
 **Enviar rechazadas a la Papelera** está en el Analizador: elige la vista **Rechazadas** y pulsa
@@ -621,6 +627,7 @@ de la tabla están en la raíz. El núcleo no depende de Qt; la interfaz está e
 | `structure.py` · `catalog.py` · `sessions.py` | Rutas de la librería, `library.db` (equipos y sesiones) y reparto de noches en sesiones |
 | `catalog_backup.py` | Ubicación, respaldos y recuperación de `library.db` (sin Qt) |
 | `library_ops.py` | Organizar las carpetas elegidas (sin Qt) |
+| `repair.py` | Reescanear y organizar un objeto con archivos movidos a mano (sin Qt) |
 | `library_delete.py` · `recycle_bin.py` | Enviar archivos y carpetas a la Papelera, nunca de forma permanente (sin Qt) |
 | `main.py` | Ventana del Analizador, tema oscuro, tabla de tomas, resumen por filtro, visor Blink |
 | `compare_dialog.py` · `star_align.py` · `frame_score.py` | Comparar con la mejor: ventana de cortina, alineación por estrellas y puntuación |

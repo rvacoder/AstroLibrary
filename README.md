@@ -462,6 +462,13 @@ Why `all/`: *Astro Pixel Processor*, *DeepSkyStacker* and *Siril* do not scan su
 interface, so having the Lights in one folder lets you import and stack them without going filter by filter. *PixInsight*
 (WeightedBatchPreprocessing) does scan subfolders and does not need it. The same explanation appears in the confirmation.
 
+**Rescan and organize** (right-click a target or any of its folders) is for when you have moved files by hand and the
+app no longer counts them properly. It reads the **whole target** again, including `stacked/` and `processed/`, shows how
+many files are out of place and, once confirmed, puts them back: frames to `light/<FILTER>/` or `rejected/` by their
+status, stacks to `stacked/`, and loose flats, darks and bias frames to the calibration folder of the session or camera.
+Nothing is overwritten or deleted. A frame whose `OBJECT` belongs to another target is not moved: you get a warning and
+can open its folder.
+
 Frames in a folder of your own (for example `light/Ha/best/`) stay there when organizing.
 
 **Rejected frames to the Trash** is in the Analyzer: choose the **Rejected** view and press
@@ -622,6 +629,7 @@ code comments are in Spanish.
 | `structure.py` · `catalog.py` · `sessions.py` | Library paths, `library.db` (equipment and sessions) and grouping of nights into sessions |
 | `catalog_backup.py` | Location, backups and recovery of `library.db` (no Qt) |
 | `library_ops.py` | Organize the selected folders (no Qt) |
+| `repair.py` | Rescan and organize a target with files moved by hand (no Qt) |
 | `library_delete.py` · `recycle_bin.py` | Send files and folders to the Trash, never permanently (no Qt) |
 | `main.py` | Analyzer window, dark theme, frame table, per-filter summary, Blink viewer |
 | `compare_dialog.py` · `star_align.py` · `frame_score.py` | Compare with best: curtain window, star alignment and quality score |

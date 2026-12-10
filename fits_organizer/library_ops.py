@@ -119,7 +119,7 @@ def _nested_objects(root: Path) -> list[str]:
 
 
 def load_object(root: Path, legacy: Optional[dict] = None, progress: ProgressCb = _noop,
-                cancelled: CancelCb = _never) -> ObjectState:
+                cancelled: CancelCb = _never, include_results: bool = False) -> ObjectState:
     """Lee un objeto y etiqueta sus tomas con **su** configuración. No mueve nada.
 
     Usa la configuración global de filtros y óptica (como la ventana de revisión): no cargar dos a la vez.
@@ -131,7 +131,7 @@ def load_object(root: Path, legacy: Optional[dict] = None, progress: ProgressCb 
         state.error = tr("contiene otros objetos ({n}); elige cada uno por separado",
                          "contains other objects ({n}); select each one separately", n=", ".join(nested[:3]))
         return state
-    frames, cache, report = ac.load_project_cached(root, progress, cancelled)
+    frames, cache, report = ac.load_project_cached(root, progress, cancelled, include_results)
     if cancelled():
         return state
     if report.corrupt:
