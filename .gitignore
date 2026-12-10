@@ -6,6 +6,7 @@ __pycache__/
 *.py[cod]
 
 # Preferencias locales de la app (guardan la última carpeta abierta)
+astro_library_settings.json
 fits_organizer_settings.json
 *.tmp
 

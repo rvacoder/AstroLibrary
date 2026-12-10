@@ -296,7 +296,7 @@ def get_db() -> EquipmentDB:
 
 @dataclass
 class FilterSettings:
-    """Se guarda en ``fits_organizer_settings.json`` → ``"filter_profile"``.
+    """Se guarda en ``astro_library_settings.json`` → ``"filter_profile"``.
 
     * ``use_filter``: si los límites usan el perfil del filtro (λ, ancho de banda,
       tipo → fondo esperado). **Desactivado por defecto**: valores genéricos.

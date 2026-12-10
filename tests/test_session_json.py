@@ -2,7 +2,7 @@
 
 Comprueba que:
 1. el nivel de rechazo, el perfil del filtro, la óptica, la disposición (organized/all), los estados y las marcas ✋
-   se guardan en ``<raíz>/fits_organizer_session.json`` y NO en ``fits_organizer_settings.json`` de la app
+   se guardan en ``<raíz>/fits_organizer_session.json`` y NO en ``astro_library_settings.json`` de la app
    (que solo guarda ``last_root``);
 2. dos carpetas tienen configuraciones independientes;
 3. al borrar el JSON la app no sabe nada: todas las tomas nuevas, sin analizar, sin marcas, nivel por defecto,
@@ -12,7 +12,7 @@ Comprueba que:
 5. las preferencias antiguas de la app (rejection / filter_profile / optics) se apartan a ``legacy_session``.
 
 Uso: QT_QPA_PLATFORM=offscreen python tests/test_session_json.py <carpeta_app> <carpeta_vacía>
-(la app usa un fits_organizer_settings.json temporal: no toca el de la carpeta de la app).
+(la app usa un astro_library_settings.json temporal: no toca el de la carpeta de la app).
 """
 import json, os, shutil, sys, time
 from pathlib import Path

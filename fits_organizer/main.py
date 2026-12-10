@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QC
                                QMenu, QPushButton, QSizePolicy, QSlider, QSplitter, QStyle, QStyledItemDelegate, QTableView, QTableWidget,
                                QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
-from . import RESOURCE_DIR, USER_DIR
+from . import RESOURCE_DIR, SETTINGS_FILE, USER_DIR, adopt_old_settings
 from . import analysis_cache as ac
 from . import catalog_backup
 from . import equipment as eq
@@ -81,7 +81,7 @@ def reanalyze_text() -> str:
 # Preferencias generales de la app, portables: en la carpeta de la app (no en el registro de Windows). Aquí NO va nada
 # de los objetos analizados: el nivel de rechazo, el perfil del filtro, la óptica, los estados y las marcas
 # viven en el JSON de sesión de cada Carpeta Raíz (analysis_cache.SESSION_FILENAME).
-SETTINGS_PATH = USER_DIR / "fits_organizer_settings.json"
+SETTINGS_PATH = USER_DIR / SETTINGS_FILE
 APP_SETTINGS_KEYS = ("last_root", "language", "import_base", "import_action", "import_remember", "import_source", "library_base", "library_last_viewed")   # language: "es" / "en" (sin clave = idioma del sistema)
 # Claves de sesión que versiones anteriores guardaban aquí. migrate_app_settings las aparta en
 # "legacy_session": solo se usan para dar configuración a un fits_analysis.json antiguo (que se analizó con
@@ -2985,13 +2985,13 @@ class MainWindow(QMainWindow):
 
 
 ASSETS_DIR = RESOURCE_DIR / "assets"
-APP_USER_MODEL_ID = "Vandrac.FitsOrganizer"     # agrupa la ventana en la barra de tareas de Windows
+APP_USER_MODEL_ID = "AstroVandrac.AstroLibrary"     # agrupa la ventana en la barra de tareas de Windows
 
 
 def app_icon() -> QIcon:
     """Icono de la app: .ico multitamaño en Windows, PNG 512 px en el resto. Vacío si falta."""
-    names = ("fits_organizer.ico", "fits_organizer.png") if sys.platform == "win32" \
-        else ("fits_organizer.png", "fits_organizer.ico")
+    names = ("astro_library.ico", "astro_library.png") if sys.platform == "win32" \
+        else ("astro_library.png", "astro_library.ico")
     for name in names:
         path = ASSETS_DIR / name
         if path.is_file():
@@ -3044,6 +3044,7 @@ def main() -> int:
     app.setApplicationName(APP_NAME)
     app.setWindowIcon(app_icon())             # ventana principal, diálogos y barra de tareas / Dock
     error_log.install(USER_DIR)
+    adopt_old_settings(SETTINGS_PATH)         # los guardados cuando la app se llamaba de otra forma
     settings = load_settings()
     apply_preferences(settings)
     apply_theme(app, themes.colors(settings))

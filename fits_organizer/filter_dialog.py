@@ -12,7 +12,7 @@ Diálogos de filtros (Qt):
   con λ central y ancho en nm, nota). ``filters.json`` no se toca.
 
 No guarda los ajustes: devuelve las asignaciones con ``assignments()`` y quien lo
-abre las guarda en ``fits_organizer_settings.json``.
+abre las guarda en ``astro_library_settings.json``.
 """
 
 from __future__ import annotations

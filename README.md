@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/fits_organizer.png" alt="Astro Library icon" width="128">
+  <img src="assets/astro_library.png" alt="Astro Library icon" width="128">
 </p>
 
 <h1 align="center">Astro Library</h1>
@@ -58,7 +58,7 @@ rejected frames can go to the system Trash, where they can be recovered.
 The app is available in **English** and **Spanish**. Pick the language in **File → Settings → Appearance**
 (*English* / *Español*). It switches immediately, without restarting, with the same library. On first launch the app follows the
 system language (Spanish if the system is in Spanish, English otherwise) and then remembers your choice in
-`fits_organizer_settings.json`.
+`astro_library_settings.json`.
 
 Rejection reasons are stored in `fits_organizer_session.json` as language-neutral **codes** (e.g.
 `@ecc|v=0.73|lim=0.65`) and are translated when shown, so a folder analyzed in one language reads correctly in the
@@ -131,10 +131,12 @@ No Python needed: download **`AstroLibrary-<version>-windows.zip`** from the
 
 - **Windows SmartScreen** may show "Windows protected your PC", because the program is not code-signed. Click
   **More info → Run anyway**. You only need to do it once.
-- It is portable: your preferences (`fits_organizer_settings.json`) and your own filters (`data/user_filters.json`) are
+- It is portable: your preferences (`astro_library_settings.json`) and your own filters (`data/user_filters.json`) are
   saved next to the `.exe`. If that folder is read-only (for example `Program Files`), they go to
-  `%APPDATA%\Fits Organizer` instead. To update, unzip the new version over the old folder, or copy those files across (the app was
-  formerly called Fits Organizer: coming from that name, copy them into the new `Astro Library` folder).
+  `%APPDATA%\Astro Library` instead. To update, unzip the new version over the old folder, or copy those files across. The app
+  was formerly called Fits Organizer: settings saved under that name (`fits_organizer_settings.json`, or the
+  `%APPDATA%\Fits Organizer` folder) are copied to the new one the first time it starts, and the old ones are not deleted.
+  The files inside your target folders keep their names (`fits_organizer_session.json`).
 - The `.exe` is **for Windows only**. On **macOS** use `run.command`, with Python 3.10–3.13 installed (see
   [Installation](#installation)).
 
@@ -159,7 +161,7 @@ No Python needed: download **`AstroLibrary-<version>-windows.zip`** from the
 
 1. Download the repository (**Code → Download ZIP**) and unzip it wherever you like, or clone it:
    ```bash
-   git clone <repository-url> fits_organizer
+   git clone <repository-url> AstroLibrary
    ```
 2. Install Python 3.10+ if you don't have it (see [Requirements](#requirements)).
 3. **Double-click `run.bat`**.
@@ -187,7 +189,7 @@ without `.venv` and `.cache` (they weigh hundreds of MB) and it will reinstall i
 ### macOS: with `run.command` (recommended)
 
 1. Download the repository (**Code → Download ZIP**) and unzip it wherever you like (for example, in Documents), or
-   clone it with `git clone <repository-url> fits_organizer`.
+   clone it with `git clone <repository-url> AstroLibrary`.
 2. Install Python 3.10–3.13 if you don't have it (see [Requirements](#requirements)). `run.command` looks for
    `python3.12`, `python3.13`, `python3.11` and `python3.10` in the PATH, in `/Library/Frameworks/Python.framework`
    (python.org) and in Homebrew (`/opt/homebrew`, `/usr/local`). It does not use Apple's `python3` (it is 3.9).
@@ -224,7 +226,7 @@ without `.venv` and `.cache` (they weigh hundreds of MB) and it will reinstall i
 ./run.command --reinstall           # deletes .venv and reinstalls everything
 ```
 
-When the app is opened without `--console`, its log goes to `.cache/fits_organizer.log`. On the Mac, the `Ctrl` of the
+When the app is opened without `--console`, its log goes to `.cache/astro_library.log`. On the Mac, the `Ctrl` of the
 shortcuts is `⌘`, and **Quit** is in the app menu (`⌘Q`).
 
 ### Manual (Windows, macOS or Linux)
@@ -244,7 +246,7 @@ pip install -r requirements.txt -r requirements-build.txt
 packaging\build_windows.bat 1.0.0    :: dist\Astro Library\ and AstroLibrary-1.0.0-windows.zip
 ```
 
-It uses [`packaging/fits_organizer.spec`](packaging/fits_organizer.spec) (PyInstaller, one folder). Set `FO_CONSOLE=1`
+It uses [`packaging/astro_library.spec`](packaging/astro_library.spec) (PyInstaller, one folder). Set `FO_CONSOLE=1`
 before building to get a console with the errors. The GitHub Actions workflow
 [`release.yml`](.github/workflows/release.yml) does the same when a Release is published and attaches the `.zip` to it
 (you can also run it by hand from the **Actions** tab: it then only leaves the `.zip` as a downloadable artifact).
@@ -597,7 +599,7 @@ Format (summarized):
 **Migration**: versions before 2026-12-08 used `fits_analysis.json`. When you open a folder with that file, it is
 renamed to `fits_organizer_session.json` and its metrics and statuses are recovered; nothing is deleted.
 
-In its own folder the app only stores `fits_organizer_settings.json`, with the library folder, the last folder reviewed and
+In its own folder the app only stores `astro_library_settings.json`, with the library folder, the last folder reviewed and
 the interface language. Nothing about targets.
 
 ## Files the app ignores

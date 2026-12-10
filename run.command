@@ -16,7 +16,7 @@ cd "$APP_DIR" || exit 1
 VENV="$APP_DIR/.venv"
 VPY="$VENV/bin/python"
 STAMP="$VENV/requirements.installed.txt"
-LOG="$APP_DIR/.cache/fits_organizer.log"
+LOG="$APP_DIR/.cache/astro_library.log"
 # Todo queda dentro de la carpeta de la app: caché de pip incluida.
 export PIP_CACHE_DIR="$APP_DIR/.cache/pip"
 export PIP_DISABLE_PIP_VERSION_CHECK=1
@@ -138,5 +138,5 @@ nohup "$VPY" -m fits_organizer ${ARGS[@]+"${ARGS[@]}"} >"$LOG" 2>&1 </dev/null &
 disown 2>/dev/null || true
 echo
 echo "Astro Library se está abriendo. Ya puedes cerrar esta ventana."
-echo "(Si no aparece, ábrelo con:  ./run.command --console  para ver el error; registro en .cache/fits_organizer.log)"
+echo "(Si no aparece, ábrelo con:  ./run.command --console  para ver el error; registro en .cache/astro_library.log)"
 exit 0

@@ -68,7 +68,7 @@ def status_short(status: str) -> str:
 
 
 # --------------------------------------------------------------------------- #
-# Tren óptico y ajustes (fits_organizer_settings.json → "optics")
+# Tren óptico y ajustes (astro_library_settings.json → "optics")
 # --------------------------------------------------------------------------- #
 
 def _norm(text) -> str:

@@ -542,7 +542,7 @@ def apply_labels(frames: list, result: dict[int, list[str]]) -> int:
 
 
 # --------------------------------------------------------------------------- #
-# Configuración persistente (fits_organizer_settings.json → "rejection")
+# Configuración persistente (astro_library_settings.json → "rejection")
 # --------------------------------------------------------------------------- #
 
 MANUAL_KEYS = ("focal_mm", "pixel_um", "aperture_mm", "seeing_arcsec", "guide_rms_arcsec")

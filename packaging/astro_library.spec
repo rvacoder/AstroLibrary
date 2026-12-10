@@ -1,6 +1,6 @@
 # -*- mode: python ; coding: utf-8 -*-
 # Spec de PyInstaller (modo onedir, sin consola). Se ejecuta desde la raíz del repo:
-#     pyinstaller packaging/fits_organizer.spec --noconfirm --clean
+#     pyinstaller packaging/astro_library.spec --noconfirm --clean
 # Resultado: dist/Astro Library/  (Astro Library.exe + _internal/ + data/ y assets/ dentro de _internal).
 import os
 from pathlib import Path
@@ -12,8 +12,8 @@ ROOT = Path(SPECPATH).parent
 datas = [(str(ROOT / "data" / "filters.json"), "data"),
          (str(ROOT / "data" / "cameras.json"), "data"),
          (str(ROOT / "data" / "telescopes.json"), "data"),
-         (str(ROOT / "assets" / "fits_organizer.ico"), "assets"),
-         (str(ROOT / "assets" / "fits_organizer.png"), "assets"),
+         (str(ROOT / "assets" / "astro_library.ico"), "assets"),
+         (str(ROOT / "assets" / "astro_library.png"), "assets"),
          (str(ROOT / "assets" / "astrovandrac_logo.png"), "assets"),
          (str(ROOT / "LICENSE"), "."),
          (str(ROOT / "third_party_licenses"), "third_party_licenses")]
@@ -48,5 +48,5 @@ a = Analysis([str(ROOT / "packaging" / "entry.py")],
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Astro Library",
           console=bool(os.environ.get("FO_CONSOLE")),   # FO_CONSOLE=1: con consola para depurar
-           icon=str(ROOT / "assets" / "fits_organizer.ico"), upx=False)
+           icon=str(ROOT / "assets" / "astro_library.ico"), upx=False)
 coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="Astro Library")

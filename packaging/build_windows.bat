@@ -9,7 +9,7 @@ setlocal
 cd /d "%~dp0\.."
 set "TAG=%~1"
 if "%TAG%"=="" set "TAG=dev"
-python -m PyInstaller packaging\fits_organizer.spec --noconfirm --clean || exit /b 1
+python -m PyInstaller packaging\astro_library.spec --noconfirm --clean || exit /b 1
 rem La licencia y las de terceros, tambien a la vista junto al .exe
 copy /y LICENSE "dist\Astro Library\LICENSE.txt" >nul || exit /b 1
 xcopy /e /i /y /q third_party_licenses "dist\Astro Library\third_party_licenses" >nul || exit /b 1

@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabe
 from . import RESOURCE_DIR, __version__
 from .i18n import tr
 
-APP_LOGO = RESOURCE_DIR / "assets" / "fits_organizer.png"
+APP_LOGO = RESOURCE_DIR / "assets" / "astro_library.png"
 AUTHOR_LOGO = RESOURCE_DIR / "assets" / "astrovandrac_logo.png"
 LICENSE_PATH = RESOURCE_DIR / "LICENSE"
 THIRD_PARTY_DIR = RESOURCE_DIR / "third_party_licenses"      # LGPL y demás avisos de las bibliotecas

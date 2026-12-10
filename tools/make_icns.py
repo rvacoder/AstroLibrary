@@ -1,4 +1,4 @@
-"""Genera ``assets/fits_organizer.icns`` (icono de macOS) a partir de ``assets/fits_organizer.png``.
+"""Genera ``assets/astro_library.icns`` (icono de macOS) a partir de ``assets/astro_library.png``.
 
 No necesita ``iconutil`` (solo existe en macOS) ni Pillow: reescala con Qt (PySide6, ya en
 ``requirements.txt``) y escribe el contenedor ICNS a mano con entradas PNG (formato admitido desde
@@ -19,8 +19,8 @@ from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
 from PySide6.QtGui import QGuiApplication, QImage
 
 HERE = Path(__file__).resolve().parents[1] / "assets"
-SRC = HERE / "fits_organizer.png"
-DST = HERE / "fits_organizer.icns"
+SRC = HERE / "astro_library.png"
+DST = HERE / "astro_library.icns"
 
 # Tipo ICNS → lado en píxeles (las @2x son el doble del tamaño en puntos). Sin 1024: el PNG es de 512.
 ENTRIES = (

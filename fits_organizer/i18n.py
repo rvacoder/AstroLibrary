@@ -14,7 +14,7 @@ Así no hay catálogos aparte que se desincronicen y no se puede olvidar la trad
 la exige). ``tests/test_i18n.py`` busca literales en español que no pasen por ``tr``.
 
 Reglas:
-- El idioma se fija al arrancar (``main.main``: ajuste ``language`` de ``fits_organizer_settings.json``
+- El idioma se fija al arrancar (``main.main``: ajuste ``language`` de ``astro_library_settings.json``
   o, la primera vez, el idioma del sistema; si no es es/en, inglés) y al cambiarlo en el selector.
 - Nada traducido a nivel de módulo (se evaluaría una sola vez al importar): funciones o ``tr`` al usar.
 - Lo que se guarda en disco (motivos de rechazo, errores) se guarda en forma estable y se traduce

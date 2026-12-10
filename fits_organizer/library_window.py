@@ -14,7 +14,7 @@ filtro) · archivos de la carpeta elegida · vista previa de la imagen (plegable
   Raíz, modal y al 80 % del tamaño de esta ventana; al cerrarlo se actualizan las cifras de ese objeto.
 * Flats, darkflats y la calibración se ven (árbol, listado y vista previa) y no se organizan ni analizan.
 
-La librería elegida se recuerda en ``fits_organizer_settings.json`` (``library_base``).
+La librería elegida se recuerda en ``astro_library_settings.json`` (``library_base``).
 """
 
 from __future__ import annotations

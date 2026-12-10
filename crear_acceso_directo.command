@@ -1,7 +1,7 @@
 #!/bin/bash
 # ============================================================
 #  Astro Library - crea «Astro Library.app» en el Escritorio (macOS)
-#  Es una app mínima con el icono (assets/fits_organizer.icns) que abre la app de esta
+#  Es una app mínima con el icono (assets/astro_library.icns) que abre la app de esta
 #  carpeta sin ventana de Terminal. Si falta instalar o actualizar las dependencias,
 #  abre run.command en la Terminal para que se vea el progreso.
 #  Se puede arrastrar al Dock o a Aplicaciones. Vuelve a ejecutar esto si mueves la carpeta.
@@ -10,7 +10,7 @@ set -u
 
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 DEST="$HOME/Desktop/Astro Library.app"
-ICNS="$APP_DIR/assets/fits_organizer.icns"
+ICNS="$APP_DIR/assets/astro_library.icns"
 
 fail() {
     echo "[ERROR] $*"
@@ -24,7 +24,7 @@ chmod +x "$APP_DIR/run.command" 2>/dev/null || true
 
 rm -rf "$DEST"
 mkdir -p "$DEST/Contents/MacOS" "$DEST/Contents/Resources" || fail "No se pudo crear $DEST"
-[ -f "$ICNS" ] && cp "$ICNS" "$DEST/Contents/Resources/fits_organizer.icns"
+[ -f "$ICNS" ] && cp "$ICNS" "$DEST/Contents/Resources/astro_library.icns"
 
 cat > "$DEST/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -33,9 +33,9 @@ cat > "$DEST/Contents/Info.plist" <<'PLIST'
 <dict>
     <key>CFBundleName</key>            <string>Astro Library</string>
     <key>CFBundleDisplayName</key>     <string>Astro Library</string>
-    <key>CFBundleIdentifier</key>      <string>local.fitsorganizer.launcher</string>
+    <key>CFBundleIdentifier</key>      <string>local.astrolibrary.launcher</string>
     <key>CFBundleExecutable</key>      <string>AstroLibrary</string>
-    <key>CFBundleIconFile</key>        <string>fits_organizer</string>
+    <key>CFBundleIconFile</key>        <string>astro_library</string>
     <key>CFBundlePackageType</key>     <string>APPL</string>
     <key>CFBundleVersion</key>         <string>1.0</string>
     <key>CFBundleShortVersionString</key> <string>1.0</string>
@@ -61,7 +61,7 @@ if [ -x "$VPY" ] && cmp -s "$APP_DIR/requirements.txt" "$APP_DIR/.venv/requireme
    && "$VPY" -c "import PySide6, pyqtgraph, numpy, astropy, sep, send2trash" >/dev/null 2>&1; then
     export PYTHONNOUSERSITE=1
     mkdir -p "$APP_DIR/.cache"
-    exec "$VPY" -m fits_organizer "$@" >"$APP_DIR/.cache/fits_organizer.log" 2>&1
+    exec "$VPY" -m fits_organizer "$@" >"$APP_DIR/.cache/astro_library.log" 2>&1
 fi
 # Primera vez o requirements.txt cambió: instala viendo el progreso en la Terminal.
 exec /usr/bin/open -a Terminal "$APP_DIR/run.command"

@@ -2,7 +2,7 @@
 error_log.py
 ============
 
-Registro de errores inesperados (``fits_organizer.log``, junto a los ajustes). Sin Qt. No se versiona ni se envía a
+Registro de errores inesperados (``astro_library.log``, junto a los ajustes). Sin Qt. No se versiona ni se envía a
 ningún sitio.
 """
 
@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-FILE_NAME = "fits_organizer.log"
+FILE_NAME = "astro_library.log"
 MAX_BYTES = 1_000_000                    # al pasarse, el anterior queda en ``.1`` y se empieza otro
 path: Optional[Path] = None              # lo fija la app al arrancar; sin él no se registra nada
 
