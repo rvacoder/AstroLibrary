@@ -184,7 +184,7 @@ def test_library_db_reconstruible(tmp_path, root):
     light(usb, "M_31", "2026-12-20", focal=683)
     run(usb, root)
     before = {(t.slug, t.focal_mm) for t in cat.Catalog(root).telescopes()}
-    (root / cat.DB_NAME).unlink()
+    cat.Catalog(root).path.unlink()
     scan = lib.scan_library(root)
     c = cat.Catalog(root)
     assert c.exists and not scan.errors

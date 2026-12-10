@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComb
 
 from . import importer as im
 from . import sessions as ss
-from .catalog import Catalog, find_sessions
+from .catalog import Catalog, find_sessions, read_session
 from .equipment import telescope_catalog
 from .i18n import plural, tr
 from .import_log import ImportJournal
@@ -197,9 +197,12 @@ class EquipmentDialog(QDialog):
 
 class ImportDialog(QDialog):
     def __init__(self, parent, settings: dict, save_settings: Callable, start_dir: str = "",
-                 drives_provider: Optional[Callable] = None):
+                 drives_provider: Optional[Callable] = None, session: Optional[Path] = None):
         super().__init__(parent)
-        self.setWindowTitle(tr("Importar tomas", "Import frames"))
+        self.session = Path(session) if session else None      # «Importar a esta sesión»
+        self._target = None                                    # catalog.Session leída del disco
+        self.setWindowTitle(tr("Importar tomas", "Import frames") if self.session is None else
+                            tr("Importar a la sesión {s}", "Import into session {s}", s=self.session.name))
         self.resize(1020, 760)
         self.setSizeGripEnabled(True)
         self._save = save_settings
@@ -227,12 +230,22 @@ class ImportDialog(QDialog):
     # ---------------------------------------------------------------- UI #
     def _build(self) -> None:
         outer = QVBoxLayout(self)
+        if self.session is not None:
+            where = QLabel("📌 " + tr("Todo se guardará en: {s}", "Everything will be saved in: {s}",
+                                      s=self._session_text()))
+            where.setWordWrap(True)
+            where.setStyleSheet("font-weight: 600;")
+            outer.addWidget(where)
         self.pages = QStackedWidget()
         outer.addWidget(self.pages)
         self.pages.addWidget(self._build_select())
         self.pages.addWidget(self._build_summary())
         self.pages.addWidget(self._build_progress())
         self.pages.addWidget(self._build_report())
+
+    def _session_text(self) -> str:
+        """``Cámara / año / Session_…``"""
+        return " / ".join(self.session.parts[-3:])
 
     def _build_select(self) -> QWidget:
         page = QWidget()
@@ -618,8 +631,12 @@ class ImportDialog(QDialog):
         items, scan, src, base = self._items, self._scan, self._source, self.base
         move = self.action() == im.ACTION_MOVE
         trains, choices, known = dict(self._trains), dict(self._choices), self._sessions
+        session, target = self.session, self._target
 
         def work(progress, cancelled):
+            if session is not None:
+                return im.build_plan(items, base, move, scan=scan, source=src,
+                                     target=target or read_session(session))
             sessions = known if known is not None else find_sessions(base, {i.camera for i in items})
             return im.build_plan(items, base, move, scan=scan, source=src, trains=trains, choices=choices,
                                  sessions=sessions)
@@ -630,6 +647,8 @@ class ImportDialog(QDialog):
     def _plan_ready(self, plan: im.ImportPlan) -> None:
         self._plan = plan
         self._sessions = plan.sessions
+        if self.session is not None and plan.sessions:
+            self._target = plan.sessions[0]
         self._describe_scan(self._scan)
         self._update_next()
         self._fill_confirm(plan)
@@ -770,6 +789,9 @@ class ImportDialog(QDialog):
             tr("MOVER: tras verificar cada archivo en destino se borra del origen.", "MOVE: after verifying each file at the destination it is deleted from the source.")
             if plan.move else tr("copiar (el origen no se toca).", "copy (the source is left untouched).")) + "</p>")
         h.append("<p><b>" + e(tr("Librería:", "Library:")) + "</b> " + e(str(plan.base)) + "</p>")
+        if self.session is not None:
+            h.append("<p><b>" + e(tr("Sesión de destino:", "Destination session:")) + "</b> "
+                     + e(self._session_text()) + "</p>")
         h.append("<table cellpadding='4' cellspacing='0' width='100%'><tr style='background:#2a3045'>"
                  f"<th align='left'>{e(tr('Destino en la librería', 'Destination in the library'))}</th>"
                  f"<th align='left'>{e(tr('Tipo', 'Type'))}</th>"

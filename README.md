@@ -247,7 +247,9 @@ The app opens in the **Library**, the main screen. It works with a **library**: 
 
 ```
 MyLibrary/
-├── library.db                              ← catalog (SQLite); rebuilt by rescanning
+├── _catalogo/
+│   ├── library.db                          ← catalog (SQLite)
+│   └── backups/                            ← automatic copies of the catalog
 └── ASI2600MC/                              ← one folder per camera
     ├── 00_CALIBRACION_MAESTRA/
     │   └── 2026-12/
@@ -270,8 +272,15 @@ MyLibrary/
 - A **session** is an unchanged optical train (same camera, telescope and reducer). Nights up to 7 days apart with the
   same train stay in the same session; the name uses the first night. The camera rotation angle is not taken into account.
 - The **night** is the date of (local time − 12 h).
-- `library.db` is only an index: delete it and it is rebuilt when the library is read. The status of each frame lives in
-  the `fits_organizer_session.json` of its target.
+- `library.db` holds the library index and your equipment. The index is rebuilt by rescanning; equipment names are not,
+  so it is backed up (see below). The status of each frame lives in the `fits_organizer_session.json` of its target. If
+  you come from an earlier version, the `library.db` in the root is moved to `_catalogo/` automatically.
+- **Catalog backups**: after importing, organizing or deleting, and when the app closes, if the catalog changed and at
+  least an hour passed since the last copy. They go to `_catalogo/backups/` and to `backups/<library name>/` next to the
+  app: the 10 most recent plus the last one of each of the last 7 days. If the library drive is not connected, nothing
+  happens.
+- **Recovery**: if `library.db` is missing or does not open, the app warns you and restores the most recent copy that
+  does; if there is none, it is rebuilt by rescanning. **File → Restore from backup…** lets you pick a copy by hand.
 - Folders organized with earlier versions (`<target>/organized/`, `_Calibracion/`) are still shown; they are not
   migrated automatically.
 
@@ -281,7 +290,8 @@ MyLibrary/
 
 - **📂 Select library** chooses the root folder of the library. The app remembers it and opens it on the next start.
 - The window has three panels:
-  - **Folder tree** (left): camera → year → session → target → filter. Folders you create yourself are shown too; those
+  - **Folder tree** (left): camera → year → session → target → filter (when a target has a single filter its
+    folder is not shown: select the target to see its files). Folders you create yourself are shown too; those
     inside a filter folder count as frames of that filter. Each session has a **Flats** folder when it holds files; it is
     listed before the targets, as is a processed folder (`processed` / `Procesados`) kept in the session. **Flats**
     (light blue), **stacked** (violet blue) and **processed** (light purple) have their own colors. **Expand all** and
@@ -299,6 +309,9 @@ MyLibrary/
   recover from the Trash comes back as not analyzed.
 - **Right-click → Open location**: a folder opens showing its contents; a file is shown selected in Explorer / Finder
   (on Linux its folder opens).
+- **Right-click → Import into this session…**: on a session or any folder inside it (target, filter, Flats…). It is the
+  same Import, but everything goes to that session, without asking for telescope or session (darks and bias still go to
+  the camera calibration). Frames from another camera are blocked; a different focal length or distant nights only warn.
 - **🔍 Analyze Lights** (or a double-click on a target or filter) opens the **Analyzer** for **one** target: Blink viewer
   and analysis. It opens at 80 % of the main window, which stays locked until you close it. `F5` reads the library again.
 - **Organizing works from the selected folder down**: a camera or session covers all its targets (`Ctrl`/`⌘` or
@@ -545,6 +558,7 @@ code comments are in Spanish.
 | `library.py` / `library_window.py` | Library (main screen): scan of the library, folder tree, file list and buttons |
 | `library_preview.py` | Preview panel of the main screen |
 | `structure.py` · `catalog.py` · `sessions.py` | Library paths, `library.db` (equipment and sessions) and grouping of nights into sessions |
+| `catalog_backup.py` | Location, backups and recovery of `library.db` (no Qt) |
 | `library_ops.py` | Organize the selected folders (no Qt) |
 | `library_delete.py` · `recycle_bin.py` | Send files and folders to the Trash, never permanently (no Qt) |
 | `main.py` | Analyzer window, dark theme, frame table, per-filter summary, Blink viewer |
@@ -572,6 +586,8 @@ code comments are in Spanish.
 
 ```bash
 python -m pytest tests/test_libreria.py   # library, sessions, library.db, all/ and undo import (needs pytest)
+python -m pytest tests/test_catalog_backup.py   # catalog backups, rotation, migration and recovery
+python tests/test_session_import.py .     # "Import into this session", single-filter tree and restore (offscreen)
 python tests/test_rejection_json.py .     # rejection engine with real metrics, no Qt or FITS
 python tests/test_i18n.py .               # no untranslated Spanish text; reasons in both languages
 python tests/test_nina.py .               # N.I.N.A. file names, folder templates and headers

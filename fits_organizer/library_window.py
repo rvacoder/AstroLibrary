@@ -19,6 +19,7 @@ La librería elegida se recuerda en ``fits_organizer_settings.json`` (``library_
 
 from __future__ import annotations
 
+import sqlite3
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -26,10 +27,12 @@ from typing import Callable, Optional
 
 from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QAction, QBrush, QColor, QImageReader, QKeySequence, QPalette
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit,
                                QMainWindow, QMenu, QMessageBox, QProgressBar, QProgressDialog, QPushButton, QSplitter,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
+from . import catalog as cat
+from . import catalog_backup as bk
 from . import file_organizer as fo
 from . import i18n
 from . import import_log as il
@@ -162,6 +165,7 @@ class LibraryWindow(QMainWindow):
         self.scan: Optional[lib.LibraryScan] = None
         self.review: Optional["M.MainWindow"] = None     # ventana de revisión abierta
         self.offer_restore = True                        # preguntar una vez si hay tomas en all/
+        self._backup_pending = False                     # tras importar, organizar o borrar
         self._items: dict = {}                           # carpeta → fila del árbol
         self._before_search: Optional[dict] = None       # carpetas abiertas antes de empezar a buscar
         self._remembered: tuple = (set(), {})            # selección y carpetas abiertas al volver a escanear
@@ -371,6 +375,8 @@ class LibraryWindow(QMainWindow):
     def _build_menu(self) -> None:
         menu = self.menuBar().addMenu(tr("&Archivo", "&File"))
         for text, key, fn in ((tr("Seleccionar librería…", "Select library…"), QKeySequence.Open, self.choose_base),
+                              (tr("Restaurar desde respaldo…", "Restore from backup…"), QKeySequence(),
+                               self.restore_backup),
                               (tr("Importar tomas…", "Import frames…"), QKeySequence("Ctrl+I"), self.open_import),
                               (tr("Actualizar", "Refresh"), QKeySequence(Qt.Key_F5), self.rescan)):
             act = QAction(text, self)
@@ -771,6 +777,7 @@ class LibraryWindow(QMainWindow):
         self._remember_columns(scan.objects)
         self._finish_scan()
         self._fill(scan)
+        self._after_scan()
         if self.offer_restore and not scan.cancelled:
             self.offer_restore = False
             QTimer.singleShot(0, self._offer_restore)
@@ -783,6 +790,7 @@ class LibraryWindow(QMainWindow):
         self._remember_columns(list(updated.values()))
         self.scan.objects = [obj for obj in (updated.get(o.path, o) for o in self.scan.objects) if obj is not None]
         self._fill(self.scan)
+        self._after_scan()
 
     # ----------------------------------------------------------------- árbol #
     def _tree_state(self) -> tuple:
@@ -923,8 +931,9 @@ class LibraryWindow(QMainWindow):
                 QMessageBox.warning(self, M.APP_NAME, "\n".join(restored.errors[:30]))
 
     # ------------------------------------------------------------ importar #
-    def open_import(self) -> None:
-        """Importar a la librería elegida (si no hay ninguna, primero se elige)."""
+    def open_import(self, session: Optional[Path] = None) -> None:
+        """Importar a la librería elegida (si no hay ninguna, primero se elige). Con ``session``, todo va a esa
+        carpeta de sesión."""
         if self._busy():
             return
         if self.base is None:
@@ -935,8 +944,9 @@ class LibraryWindow(QMainWindow):
                 self._cancel_scan()
                 self._finish_scan()
         settings = dict(M.load_settings(), library_base=str(self.base))
-        dlg = ImportDialog(self, settings, M.save_settings, str(self.base))
+        dlg = ImportDialog(self, settings, M.save_settings, str(self.base), session=session)
         dlg.exec()
+        self._backup_pending = True
         self.rescan()
 
     # ---------------------------------------------------------------- all/ #
@@ -1108,7 +1118,77 @@ class LibraryWindow(QMainWindow):
             QMessageBox.warning(self, M.APP_NAME, tr("Algunos archivos no se pudieron procesar:",
                                                      "Some files could not be processed:")
                                 + "\n\n" + "\n".join(rep.errors[:30]))
+        self._backup_pending = True
         self.refresh_objects(paths)
+
+    # ------------------------------------------------- respaldos del catálogo #
+    def _backup_catalog(self) -> None:
+        """Copia ``library.db`` si cambió y pasó una hora desde la última (ver ``catalog_backup``)."""
+        self._backup_pending = False
+        if self.base is not None:
+            bk.backup(self.base)
+
+    def _after_scan(self) -> None:
+        """Avisa si hubo que recuperar el catálogo y hace la copia pendiente."""
+        found, bk.notices[:] = list(bk.notices), []
+        for code, name in found:
+            text = tr("El catálogo (library.db) faltaba o estaba dañado: se restauró la copia {n}.",
+                      "The catalog (library.db) was missing or damaged: the copy {n} was restored.", n=name) \
+                if code == bk.RESTORED else \
+                tr("El catálogo (library.db) faltaba o estaba dañado y no hay copias válidas: se reconstruyó "
+                   "reescaneando la librería. Revisa los nombres de telescopios y reductores.",
+                   "The catalog (library.db) was missing or damaged and there are no valid copies: it was rebuilt "
+                   "by rescanning the library. Check the telescope and reducer names.")
+            QTimer.singleShot(0, lambda t=text: QMessageBox.warning(self, M.APP_NAME, t))
+        if self._backup_pending:
+            self._backup_catalog()
+
+    @staticmethod
+    def backup_label(item: "bk.Backup") -> str:
+        place = tr("junto a la app", "next to the app") if item.mirror else tr("en la librería", "in the library")
+        return f"{item.when:%Y-%m-%d  %H:%M}  —  {place}"
+
+    def restore_backup(self) -> None:
+        """Elegir una copia del catálogo y ponerla, con confirmación (Cancelar por defecto)."""
+        if self._busy() or self.base is None:
+            return
+        title = tr("Restaurar desde respaldo", "Restore from backup")
+        found = bk.list_backups(self.base)
+        if not found:
+            QMessageBox.information(self, title, tr("Todavía no hay copias del catálogo de esta librería.",
+                                                    "There are no copies of this library's catalog yet."))
+            return
+        item = self._choose_backup(title, found)
+        if item is None or not self._confirm_restore(title, item):
+            return
+        try:
+            bk.restore(self.base, item.path)
+        except (OSError, sqlite3.Error) as exc:
+            QMessageBox.warning(self, title, tr("No se pudo restaurar: {e}", "Could not restore: {e}", e=exc))
+            return
+        self.statusBar().showMessage(tr("Catálogo restaurado", "Catalog restored"))
+        self.rescan()
+
+    def _choose_backup(self, title: str, found: list) -> Optional["bk.Backup"]:
+        labels = [self.backup_label(b) for b in found]
+        choice, ok = QInputDialog.getItem(self, title, tr("Copia que se restaurará:", "Copy to restore:"),
+                                          labels, 0, False)
+        return found[labels.index(choice)] if ok else None
+
+    def _confirm_restore(self, title: str, item: "bk.Backup") -> bool:
+        box = QMessageBox(QMessageBox.Warning, title,
+                          tr("¿Restaurar el catálogo?", "Restore the catalog?"), parent=self)
+        box.setInformativeText(self.backup_label(item) + "\n\n" + tr(
+            "Vuelven los equipos (telescopios y reductores) de esa copia. Las tomas y los análisis no se tocan. "
+            "El catálogo actual se guarda aparte en _catalogo/.",
+            "The equipment (telescopes and reducers) of that copy comes back. Frames and analyses are not touched. "
+            "The current catalog is kept aside in _catalogo/."))
+        ok = box.addButton(tr("Restaurar", "Restore"), QMessageBox.AcceptRole)
+        cancel = box.addButton(tr("Cancelar", "Cancel"), QMessageBox.RejectRole)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec()
+        return box.clickedButton() is ok
 
     # ---------------------------------------------- Papelera y ubicación #
     def _context_menu(self, view: QTreeWidget, pos) -> None:
@@ -1127,6 +1207,12 @@ class LibraryWindow(QMainWindow):
         menu = QMenu(self)
         open_act = menu.addAction(tr("Abrir ubicación", "Open location"))
         open_act.triggered.connect(lambda _=False: self.open_location(path))
+        session = cat.session_folder(self.base, path) if self.base is not None else None
+        if session is not None:
+            import_act = menu.addAction(tr("Importar a esta sesión…", "Import into this session…"))
+            import_act.setToolTip(session.name)
+            import_act.setEnabled(not self._busy())
+            import_act.triggered.connect(lambda _=False, s=session: self.open_import(s))
         delete_act = menu.addAction(tr("Enviar a la Papelera…", "Move to Trash…"))
         delete_act.setShortcut(QKeySequence(Qt.Key_Delete))        # solo para mostrar la tecla
         delete_act.setEnabled(not self._busy())
@@ -1196,6 +1282,7 @@ class LibraryWindow(QMainWindow):
             QMessageBox.warning(self, M.APP_NAME, tr("Algunos archivos no se pudieron procesar:",
                                                      "Some files could not be processed:")
                                 + "\n\n" + "\n".join(rep.errors[:30]))
+        self._backup_pending = True
         self.rescan()
 
     # ------------------------------------------- deimportar (modo pruebas) #
@@ -1272,6 +1359,7 @@ class LibraryWindow(QMainWindow):
             self._worker.cancel()
             self._finish_scan()
         self._release_files()
+        self._backup_catalog()
         super().closeEvent(event)
 
 

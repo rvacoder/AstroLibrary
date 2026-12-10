@@ -13,6 +13,8 @@ fits_organizer_settings.json
 fits_organizer_session.json
 fits_organizer_all.json
 library.db
+_catalogo/
+/backups/
 fits_organizer_session.*.json
 fits_analysis.json
 fits_analysis.json.migrated

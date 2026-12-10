@@ -5,7 +5,7 @@ structure.py
 Nombres y rutas de la **librería**. Sin Qt ni disco (salvo comprobar si una carpeta es de cámara).
 
     <librería>/
-        library.db                                     catálogo (ver ``catalog.py``)
+        _catalogo/library.db, backups/                 catálogo (``catalog.py``) y respaldos
         <CÁMARA>/
             00_CALIBRACION_MAESTRA/<AAAA-MM>/{Bias,Darks}/
             <AAAA>/Session_<AAAA-MM-DD>_<TUBO>[_<REDUCTOR>]/

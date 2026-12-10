@@ -247,7 +247,9 @@ La app abre en la **Biblioteca**, la pantalla principal. Trabaja con una **libre
 
 ```
 MiLibreria/
-├── library.db                              ← catálogo (SQLite); se rehace reescaneando
+├── _catalogo/
+│   ├── library.db                          ← catálogo (SQLite)
+│   └── backups/                            ← copias automáticas del catálogo
 └── ASI2600MC/                              ← una carpeta por cámara
     ├── 00_CALIBRACION_MAESTRA/
     │   └── 2026-12/
@@ -271,8 +273,15 @@ MiLibreria/
   separación y el mismo tren siguen en la misma sesión; el nombre usa la primera noche. El ángulo de rotación de la
   cámara no se tiene en cuenta.
 - La **noche** es la fecha de (hora local − 12 h).
-- `library.db` es solo un índice: si lo borras, se rehace al leer la librería. El estado de cada toma vive en el
-  `fits_organizer_session.json` de su objeto.
+- `library.db` guarda el índice de la librería y tus equipos. El índice se rehace reescaneando; los nombres de los
+  equipos no, por eso se respalda (ver abajo). El estado de cada toma vive en el `fits_organizer_session.json` de su
+  objeto. Si venías de una versión anterior, el `library.db` de la raíz se mueve solo a `_catalogo/`.
+- **Respaldos del catálogo**: tras importar, organizar o borrar, y al cerrar la app, si el catálogo cambió y pasó al
+  menos una hora desde la última copia. Se guardan en `_catalogo/backups/` y en `backups/<nombre de la librería>/` junto
+  a la app: las 10 más recientes y, además, la última de cada uno de los últimos 7 días. Si el disco de la librería no
+  está conectado, no se hace nada.
+- **Recuperación**: si `library.db` falta o no abre, la app avisa y restaura la copia más reciente que sí abra; si no
+  hay ninguna, lo reconstruye reescaneando. **Archivo → Restaurar desde respaldo…** permite elegir una copia a mano.
 - Las carpetas organizadas con versiones anteriores (`<objeto>/organized/`, `_Calibracion/`) se siguen viendo; no se
   migran solas.
 
@@ -282,7 +291,8 @@ MiLibreria/
 
 - **📂 Seleccionar librería** elige la carpeta raíz de la librería. La app la recuerda y al arrancar abre esa.
 - La ventana tiene tres paneles:
-  - **Árbol de carpetas** (izquierda): cámara → año → sesión → objeto → filtro. También se ven las carpetas que crees
+  - **Árbol de carpetas** (izquierda): cámara → año → sesión → objeto → filtro (si el objeto tiene un solo filtro, su
+    carpeta no se muestra: sus archivos se ven al elegir el objeto). También se ven las carpetas que crees
     tú; las que estén dentro de un filtro cuentan como tomas de ese filtro. Cada sesión tiene su carpeta **Flats** si
     hay archivos; va antes que los objetos, igual que una carpeta de procesados (`processed` / `Procesados`) guardada en
     la sesión. **Flats** (azul claro), **stacked** (azul violáceo) y **processed** (morado claro) tienen color propio.
@@ -300,6 +310,9 @@ MiLibreria/
   actualiza; un archivo que recuperes de la Papelera vuelve como sin analizar.
 - **Clic derecho → Abrir ubicación**: una carpeta se abre mostrando su contenido; un archivo se muestra seleccionado en el
   Explorador / Finder (en Linux se abre su carpeta).
+- **Clic derecho → Importar a esta sesión…**: sobre una sesión o cualquier carpeta dentro de ella (objeto, filtro,
+  Flats…). Es el mismo Importar, pero todo va a esa sesión, sin preguntar telescopio ni sesión (los darks y bias siguen
+  yendo a la calibración de la cámara). Las tomas de otra cámara se bloquean; otra focal o noches lejanas solo avisan.
 - **🔍 Analizar Lights** (o doble clic en un objeto o filtro) abre el **Analizador** de **un** objeto: visor Blink y
   análisis. Se abre al 80 % de la ventana principal, que queda bloqueada hasta cerrarlo. `F5` vuelve a leer la librería.
 - **Organizar actúa sobre la carpeta elegida hacia abajo**: una cámara o una sesión abarca todos sus objetos
@@ -542,6 +555,7 @@ de la tabla están en la raíz. El núcleo no depende de Qt; la interfaz está e
 | `library.py` / `library_window.py` | Biblioteca (pantalla principal): escaneo de la librería, árbol de carpetas, listado y botones |
 | `library_preview.py` | Panel de vista previa de la pantalla principal |
 | `structure.py` · `catalog.py` · `sessions.py` | Rutas de la librería, `library.db` (equipos y sesiones) y reparto de noches en sesiones |
+| `catalog_backup.py` | Ubicación, respaldos y recuperación de `library.db` (sin Qt) |
 | `library_ops.py` | Organizar las carpetas elegidas (sin Qt) |
 | `library_delete.py` · `recycle_bin.py` | Enviar archivos y carpetas a la Papelera, nunca de forma permanente (sin Qt) |
 | `main.py` | Ventana del Analizador, tema oscuro, tabla de tomas, resumen por filtro, visor Blink |
@@ -569,6 +583,8 @@ de la tabla están en la raíz. El núcleo no depende de Qt; la interfaz está e
 
 ```bash
 python -m pytest tests/test_libreria.py   # librería, sesiones, library.db, all/ y Deimportar (requiere pytest)
+python -m pytest tests/test_catalog_backup.py   # respaldos, rotación, migración y recuperación del catálogo
+python tests/test_session_import.py .     # «Importar a esta sesión», árbol con un solo filtro y restaurar (offscreen)
 python tests/test_rejection_json.py .     # motor de rechazo con métricas reales, sin Qt ni FITS
 python tests/test_i18n.py .               # ningún texto en español sin traducir; motivos en los dos idiomas
 python tests/test_nina.py .               # nombres, plantillas de carpetas y encabezados de N.I.N.A.

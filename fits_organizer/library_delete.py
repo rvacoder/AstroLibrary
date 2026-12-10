@@ -60,12 +60,13 @@ def _is_inside(path: Path, folder: Path) -> bool:
 
 def plan_delete(paths: list, base: Path) -> DeletePlan:
     """Qué se borraría. Solo acepta lo que está **dentro** de la librería (nunca su carpeta raíz ni
-    ``library.db``) y quita lo que ya va dentro de otra carpeta elegida."""
+    ``_catalogo/``) y quita lo que ya va dentro de otra carpeta elegida."""
     base = Path(os.path.abspath(base))
     plan = DeletePlan(base)
     chosen = sorted({Path(os.path.abspath(p)) for p in paths}, key=lambda p: (len(p.parts), str(p).lower()))
     for path in chosen:
-        if not _is_inside(path, base) or path == base / cat.DB_NAME or not os.path.lexists(path):
+        protected = (base / cat.DB_NAME, base / cat.bk.CATALOG_DIR)
+        if not _is_inside(path, base) or not os.path.lexists(path) or fo.is_within(path, protected):
             continue
         if any(_is_inside(path, other) for other in plan.targets):
             continue

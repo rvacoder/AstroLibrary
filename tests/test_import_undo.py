@@ -42,7 +42,7 @@ def check(c, m):
         fails.append(m)
 
 
-def state(root: Path, skip=(il.LOG_DIR, cat.DB_NAME)) -> dict:
+def state(root: Path, skip=(il.LOG_DIR, cat.bk.CATALOG_DIR)) -> dict:
     """{ruta relativa: (sha1, mtime_ns)} de archivos y {ruta/: None} de carpetas."""
     out = {}
     for p in sorted(root.rglob("*")):

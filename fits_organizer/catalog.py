@@ -2,11 +2,12 @@
 catalog.py
 ==========
 
-``<librería>/library.db``: catálogo SQLite de cámaras, telescopios, reductores, sesiones y objetos. Sin Qt.
+``<librería>/_catalogo/library.db``: catálogo SQLite de cámaras, telescopios, reductores, sesiones y objetos. Sin Qt.
 
 Es **solo un índice**: la verdad de cada toma sigue en el JSON de sesión de su objeto y la estructura sale de las
 carpetas. ``refresh`` lo reconstruye reescaneando la librería; si se borra solo se pierden los nombres largos de los
 equipos y las respuestas recordadas (los telescopios y reductores se recuperan de los nombres de las sesiones).
+Por eso se respalda y se recupera (``catalog_backup.py``).
 """
 
 from __future__ import annotations
@@ -15,15 +16,15 @@ import contextlib
 import os
 import sqlite3
 import statistics
-import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
+from . import catalog_backup as bk
 from . import structure as st
 from .importer import is_fits_name, night_of, read_header
 
-DB_NAME = "library.db"
+DB_NAME = bk.DB_NAME
 FOCAL_TOLERANCE = 0.03          # FOCALLEN frente a focal del tubo × factor del reductor
 REMEMBER_TOLERANCE = 0.02       # dos FOCALLEN que son «el mismo tren»
 
@@ -77,7 +78,7 @@ class Session:
 class Catalog:
     def __init__(self, root: Path):
         self.root = Path(root)
-        self.path = self.root / DB_NAME
+        self.path = bk.migrate(self.root)
 
     @property
     def exists(self) -> bool:
@@ -86,14 +87,12 @@ class Catalog:
     @contextlib.contextmanager
     def _db(self):
         """Conexión que crea el esquema, confirma y **cierra** (en Windows un archivo abierto no se puede mover)."""
-        try:
-            con = sqlite3.connect(self.path, timeout=10)
-            con.executescript(_SCHEMA)
-        except sqlite3.DatabaseError:
-            con.close()
-            os.replace(self.path, self.path.with_name(f"{DB_NAME}.corrupt-{int(time.time())}"))
-            con = sqlite3.connect(self.path, timeout=10)
-            con.executescript(_SCHEMA)
+        state = bk.check(self.path)
+        if state == bk.CORRUPT or (state == bk.MISSING and bk.list_backups(self.root)):
+            bk.recover(self.root)                  # se aparta la dañada y se restaura la última copia buena
+        self.path.parent.mkdir(exist_ok=True)
+        con = sqlite3.connect(self.path, timeout=10)
+        con.executescript(_SCHEMA)
         try:
             with con:
                 yield con
@@ -170,6 +169,11 @@ class Catalog:
         self._recover_equipment(sessions)
         return sessions
 
+    def recover(self) -> Optional[str]:
+        """Al abrir la librería: si la base falta o está dañada, restaurar (ver ``catalog_backup.recover``)."""
+        has_content = bool(camera_dirs(self.root))
+        return bk.recover(self.root, has_content)
+
     def _recover_equipment(self, sessions: list) -> None:
         """Tubos y reductores que aparecen en nombres de sesión pero no en el catálogo (p. ej. se borró)."""
         known = {t.slug: t for t in self.telescopes()}
@@ -196,6 +200,25 @@ def _subdirs(folder: Path) -> list[Path]:
 
 def camera_dirs(root: Path) -> list[Path]:
     return [p for p in _subdirs(root) if not p.name.startswith("_") and st.is_camera_dir(p)]
+
+
+def session_folder(root: Path, path) -> Optional[Path]:
+    """La carpeta ``Session_…`` de la librería que contiene ``path`` (o es ``path``), a cualquier profundidad."""
+    root = Path(os.path.abspath(root))
+    try:
+        parts = Path(os.path.abspath(path)).relative_to(root).parts
+    except ValueError:
+        return None
+    if len(parts) < 3 or parts[0].startswith("_") or not st.is_year(parts[1]) or not st.parse_session_name(parts[2]):
+        return None
+    folder = root.joinpath(*parts[:3])
+    return folder if folder.is_dir() else None
+
+
+def read_session(folder: Path) -> Session:
+    """La sesión de ``folder`` tal como está en disco (lee los encabezados de sus tomas)."""
+    folder = Path(folder)
+    return _read_session(folder, folder.parent.parent.name, folder.parent.name, st.parse_session_name(folder.name))
 
 
 def _read_session(path: Path, camera: str, year: str, parsed: tuple) -> Session:

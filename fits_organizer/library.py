@@ -144,7 +144,7 @@ def is_object_folder(base: Path) -> bool:
     """¿La carpeta elegida como base es en realidad un solo objeto? (tiene su sesión o su estructura de carpetas)"""
     try:
         names = {p.name.lower() for p in _subdirs(base)}
-        if names & {im.CALIB_DIR.lower(), "_importaciones"} or (base / cat.DB_NAME).is_file()             or cat.camera_dirs(base):
+        if names & {im.CALIB_DIR.lower(), "_importaciones"} or (base / cat.DB_NAME).is_file() or (base / cat.bk.CATALOG_DIR).is_dir()             or cat.camera_dirs(base):
             return False
         return (base / ac.SESSION_FILENAME).is_file() or (base / ac.LEGACY_FILENAME).is_file()             or bool(names & {*fo.MANAGED_DIRS, "light"})
     except OSError:
@@ -321,6 +321,8 @@ def scan_library(base: Path, progress: ProgressCb = _noop, cancelled: CancelCb =
         try:
             scan.calibration = scan_calibration(base, cancelled)
             catalog = cat.Catalog(base)
+            if not single:
+                catalog.recover()
             if not single and (scan.sessions or catalog.exists):
                 catalog.refresh()
         except (OSError, sqlite3.Error) as exc:
@@ -395,7 +397,10 @@ def _session_rank(node: "Node") -> int:
 
 
 def _object_node(obj: "LibraryObject") -> Node:
-    """Objeto → filtros (``light/<F>``) → carpetas extra del usuario; y sus demás carpetas."""
+    """Objeto → filtros (``light/<F>``) → carpetas extra del usuario; y sus demás carpetas.
+
+    Si el objeto tiene un solo filtro su carpeta no se muestra (sus archivos se ven al elegir el objeto); las carpetas que el
+    usuario tenga dentro de ella cuelgan directamente del objeto."""
     path = obj.path
     node = Node(obj.name, path, NODE_OBJECT, obj.total.frames, path)
     others: list = []
@@ -404,6 +409,8 @@ def _object_node(obj: "LibraryObject") -> Node:
             node.children.extend(_folder_node(f, NODE_FILTER, path) for f in _safe_subdirs(sub))
         elif sub.name.lower() not in _STANDARD_DIRS or _has_files(sub):
             others.append(_folder_node(sub, NODE_FOLDER, path))
+    if len(node.children) == 1 and len(obj.filters) <= 1:
+        node.children = node.children[0].children
     node.children.extend(others)
     return node
 
@@ -569,7 +576,8 @@ def list_files(folders: list, base: Path, objects: list, cancelled: CancelCb = _
         for dirpath, dirnames, names in os.walk(top):
             if cancelled():
                 break
-            dirnames[:] = sorted((d for d in dirnames if not d.startswith((".", "$"))), key=str.lower)
+            dirnames[:] = sorted((d for d in dirnames
+                                  if not d.startswith((".", "$")) and d != cat.bk.CATALOG_DIR), key=str.lower)
             here = Path(dirpath)
             owner = next((o for o in objects if here == o or o in here.parents), None)
             if owner is not None and owner not in states:

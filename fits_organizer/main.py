@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QC
 
 from . import RESOURCE_DIR, USER_DIR
 from . import analysis_cache as ac
+from . import catalog_backup
 from . import equipment as eq
 from . import field_check as fc
 from . import file_organizer as fo
@@ -2937,6 +2938,7 @@ def main() -> int:
     apply_dark_theme(app)
     i18n.set_language(initial_language(load_settings(), QLocale.system().name()))
     from .library_window import show_library  # aquí: library_window importa este módulo
+    catalog_backup.MIRROR_ROOT = USER_DIR / catalog_backup.BACKUPS_DIR      # 2.ª copia del catálogo
     arg = Path(sys.argv[1]) if len(sys.argv) > 1 else None
     show_library(arg if arg is not None and arg.is_dir() else None)
     return app.exec()

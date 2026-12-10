@@ -89,7 +89,8 @@ cols = lib.frame_columns(names[0])
 check((cols.filter, cols.exptime, cols.width, cols.height) == ("Ha", 300.0, 120, 80), f"encabezado {cols}")
 check(lib.frame_columns(tmp / "no_hay.fits").width == 0, "archivo ilegible → vacío")
 
-check(not ld.plan_delete([base, base / "library.db", tmp, base.parent], base).targets,
+check(not ld.plan_delete([base, base / "library.db", base / "_catalogo", base / "_catalogo" / "library.db",
+                          tmp, base.parent], base).targets,
       "ni la raíz, ni library.db, ni nada fuera de la librería")
 plan = ld.plan_delete([names[0], m41 / "light", m41 / "light" / "Ha"], base)
 check(plan.targets == [m41 / "light"] and plan.files == 4 and not plan.objects, f"anidadas {plan.targets} {plan.files}")
@@ -247,8 +248,8 @@ for lang in ("es", "en"):
 
     menu = win.context_menu_for(win.files, first)
     texts = [a.text() for a in menu.actions()]
-    check(texts == (["Abrir ubicación", "Enviar a la Papelera…"] if lang == "es"
-                    else ["Open location", "Move to Trash…"]), f"[{lang}] menú {texts}")
+    check(texts == (["Abrir ubicación", "Importar a esta sesión…", "Enviar a la Papelera…"] if lang == "es"
+                    else ["Open location", "Import into this session…", "Move to Trash…"]), f"[{lang}] menú {texts}")
     opened = []
     real = fo.reveal_in_file_manager
     fo.reveal_in_file_manager = lambda p: opened.append(p)
@@ -313,7 +314,7 @@ check(win.item_for(m47) is None and children(win.item_for(session))[-1] == "M41"
 
 import sqlite3                                            # noqa: E402
 
-con = sqlite3.connect(base / "library.db")
+con = sqlite3.connect(base / "_catalogo" / "library.db")
 objects = sorted(r[0] for r in con.execute("SELECT name FROM objects"))
 con.close()
 check("M47" not in objects and "M41" in objects, f"library.db al día {objects}")

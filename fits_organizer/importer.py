@@ -806,6 +806,14 @@ class PlanWarning:
                           "{n} archivos sin encabezado FITS legible: se omiten.",
                           "{n} file without a readable FITS header: skipped.",
                           "{n} files without a readable FITS header: skipped.")
+        if self.code == "session_focal":
+            return tr("La focal de las tomas ({focal} mm) no coincide con la de la sesión ({session} mm).",
+                      "The focal length of the frames ({focal} mm) does not match the session ({session} mm).",
+                      focal=p["focal"], session=p["session"])
+        if self.code == "session_nights":
+            return tr("Hay noches a más de {days} días de la sesión: {nights}.",
+                      "Some nights are more than {days} days away from the session: {nights}.",
+                      nights=p["nights"], days=p["days"])
         if self.code == "unclassified":
             return plural(p["n"], "{n} archivo sin tipo (ni carpeta, ni nombre, ni IMAGETYP): se omite.",
                           "{n} archivos sin tipo (ni carpeta, ni nombre, ni IMAGETYP): se omiten.",
@@ -841,6 +849,7 @@ class ImportPlan:
     no_object: int = 0
     trains: list = field(default_factory=list)        # TrainGroup: tubo y reductor a confirmar
     segments: list = field(default_factory=list)      # sessions.Segment que reciben algo
+    target: Optional[Path] = None                     # «Importar a esta sesión»: destino fijo
     sessions: list = field(default_factory=list)      # catalog.Session que ya existían (de esas cámaras)
 
     @property
@@ -978,11 +987,14 @@ def _master_months(items: list, gap: int = ss.GAP_DAYS) -> dict:
 
 def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Optional[ScanResult] = None,
                source: Optional[SourceInfo] = None, trains: Optional[dict] = None,
-               choices: Optional[dict] = None, sessions: Optional[list] = None) -> ImportPlan:
+               choices: Optional[dict] = None, sessions: Optional[list] = None, target=None) -> ImportPlan:
     """Plan de importación de ``items`` (ya filtrados por el usuario) a la librería ``base``. No escribe nada.
 
     ``trains`` = ``{TrainGroup.key: (tubo, reductor | None)}`` confirmados; lo que no venga se resuelve con lo
-    recordado o con la única combinación que case por focal. ``choices`` = ``{sid: sessions.NEW | ruta}``."""
+    recordado o con la única combinación que case por focal. ``choices`` = ``{sid: sessions.NEW | ruta}``.
+
+    ``target`` (``catalog.Session``): todo va a esa sesión; no se pregunta equipo ni sesión. Los darks y bias siguen
+    yendo a la calibración maestra de la cámara."""
     from .catalog import Catalog, find_sessions
     base = Path(base)
     plan = ImportPlan(base=base, move=move)
@@ -1006,7 +1018,9 @@ def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Opt
             usable.append(it)
 
     catalog = Catalog(base)
-    plan.trains, group_of = _train_groups(usable)
+    if target is not None:
+        usable = _for_session(plan, usable, target)
+    plan.trains, group_of = ([], {}) if target is not None else _train_groups(usable)
     telescopes = {t.slug for t in catalog.telescopes()}
     reducers = {r.slug for r in catalog.reducers()}
     for g in plan.trains:
@@ -1024,7 +1038,10 @@ def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Opt
         plan.blockers.append(tr("Elige el telescopio de: {l}.", "Choose the telescope for: {l}.", l=", ".join(
             f"{g.camera} " + (f"{g.focal} mm" if g.focal else tr("sin FOCALLEN", "no FOCALLEN")) for g in pending)))
 
-    plan.sessions = sessions if sessions is not None else find_sessions(base, {i.camera for i in usable})
+    if target is not None:
+        plan.target, plan.sessions = target.path, [target]
+    else:
+        plan.sessions = sessions if sessions is not None else find_sessions(base, {i.camera for i in usable})
     lights, calib, keys = [], [], {}
     for it in usable:
         group = group_of.get(id(it))
@@ -1032,7 +1049,7 @@ def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Opt
             continue
         keys[id(it)] = key = (it.camera, group.choice[0], group.choice[1], it.night)
         (lights if it.kind == KIND_LIGHT else calib).append(key)
-    where, plan.segments = ss.assign(lights, calib, plan.sessions, choices)
+    where, plan.segments = ss.assign(lights, calib, plan.sessions, choices) if target is None else ({}, [])
     months = _master_months(usable)
 
     indexes: dict = {}                            # cámara → nombres que ya hay
@@ -1040,13 +1057,15 @@ def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Opt
     labels: dict = {}
     for it in usable:
         camera = it.camera
+        if target is not None and not it.instrume:
+            camera = target.camera                # sin INSTRUME no se puede saber: la de la sesión
         if it.kind in (KIND_DARK, KIND_BIAS):
             dest_dir = base / camera / st.MASTER_DIR / months[id(it)] \
                 / (st.DARKS_DIR if it.kind == KIND_DARK else st.BIAS_DIR)
         else:
-            if id(it) not in keys:
+            if target is None and id(it) not in keys:
                 continue                          # falta elegir el telescopio
-            session = plan.session_dir(where[keys[id(it)]])
+            session = target.path if target is not None else plan.session_dir(where[keys[id(it)]])
             if it.kind == KIND_LIGHT:
                 objdir = resolve_object_dir(session, it.obj)
                 dest_dir = objdir / LIGHT_DIR / filter_folder(it.filter)
@@ -1085,6 +1104,30 @@ def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Opt
                 plan.warnings.append(PlanWarning("creator", {"creator": bad, "source": source.name}))
     plan.warnings += calibration_warnings(plan)
     return plan
+
+
+def _for_session(plan: ImportPlan, items: list, target) -> list:
+    """Comprueba que las tomas encajan en la sesión elegida: otra cámara bloquea; otra focal o noches lejanas
+    solo avisan."""
+    tied = [i for i in items if i.kind in (KIND_LIGHT, KIND_FLAT, KIND_DARKFLAT)]
+    other = sorted({i.camera for i in tied if i.instrume and i.camera.lower() != target.camera.lower()})
+    if other:
+        plan.blockers.append(tr("Hay tomas de otra cámara ({other}) y la sesión es de {camera}: desmárcalas.",
+                                "Some frames come from another camera ({other}) and the session belongs to {camera}: "
+                                "uncheck them.", other=", ".join(other), camera=target.camera))
+        items = [i for i in items if i not in tied or not i.instrume or i.camera.lower() == target.camera.lower()]
+    if target.focal:
+        odd = sorted({round(i.focal) for i in tied if i.focal and abs(i.focal - target.focal) / target.focal > 0.03})
+        if odd:
+            plan.warnings.append(PlanWarning("session_focal", {
+                "focal": ", ".join(map(str, odd)), "session": round(target.focal)}))
+    far = sorted({i.night for i in tied
+                  if ss._days(i.night, target.first_night) > ss.GAP_DAYS
+                  or ss._days(target.last_night, i.night) > ss.GAP_DAYS})
+    if far:
+        plan.warnings.append(PlanWarning("session_nights", {
+            "nights": ", ".join(far[:6]) + ("…" if len(far) > 6 else ""), "days": ss.GAP_DAYS}))
+    return items
 
 
 def _same_file(item: ImportItem, other: Path) -> bool:
