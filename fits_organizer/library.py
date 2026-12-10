@@ -11,9 +11,9 @@ No abre las imágenes: usa los encabezados FITS y el JSON de sesión de cada obj
 Estructura (``structure.py``)::
 
     <librería>/<CÁMARA>/<AAAA>/Session_…/<OBJETO>/          una Carpeta Raíz por objeto y sesión
-    <librería>/<CÁMARA>/00_CALIBRACION_MAESTRA/<AAAA-MM>/{Bias,Darks}/
+    <librería>/<CÁMARA>/00_MASTER_CALIBRATION/<AAAA-MM>/{Bias,Darks}/
 
-Las carpetas de la disposición anterior (``<librería>/<Objeto>/`` y ``_Calibracion``) se siguen listando aparte.
+Las carpetas de la disposición anterior (``<librería>/<Objeto>/`` y ``_Calibration``) se siguen listando aparte.
 
 Las cifras de cada objeto son las que vería el visor al abrirlo: mismas tomas (``file_organizer.load_project``,
 sin apilados ni masters) y mismos estados (``AnalysisCache.match_and_restore``).
@@ -29,6 +29,7 @@ from typing import Callable, Optional
 
 from . import analysis_cache as ac
 from . import catalog as cat
+from . import disk_names as dn
 from . import equipment as eq
 from . import file_organizer as fo
 from . import importer as im
@@ -138,7 +139,7 @@ def _subdirs(folder: Path) -> list[Path]:
 
 
 def object_dirs(base: Path) -> list[Path]:
-    """Carpetas candidatas a objeto: las de primer nivel, salvo las internas (``_Calibracion``, ``_Importaciones``…)."""
+    """Carpetas candidatas a objeto: las de primer nivel, salvo las internas (``_Calibration``, ``_imports``…)."""
     return [p for p in _subdirs(base) if not p.name.startswith("_") and p.name.lower() != "system volume information"]
 
 
@@ -146,7 +147,7 @@ def is_object_folder(base: Path) -> bool:
     """¿La carpeta elegida como base es en realidad un solo objeto? (tiene su sesión o su estructura de carpetas)"""
     try:
         names = {p.name.lower() for p in _subdirs(base)}
-        if names & {im.CALIB_DIR.lower(), "_importaciones"} or (base / cat.DB_NAME).is_file() or (base / cat.bk.CATALOG_DIR).is_dir()             or cat.camera_dirs(base):
+        if names & {n.lower() for n in (dn.CALIB, dn.LEGACY_CALIB, dn.IMPORTS, dn.LEGACY_IMPORTS)} or (base / cat.DB_NAME).is_file() or (base / cat.bk.CATALOG_DIR).is_dir()             or cat.camera_dirs(base):
             return False
         return (base / ac.SESSION_FILENAME).is_file() or (base / ac.LEGACY_FILENAME).is_file()             or bool(names & {*fo.MANAGED_DIRS, "light"})
     except OSError:
@@ -225,7 +226,7 @@ def scan_calibration(base: Path, cancelled: CancelCb = _never) -> list[CalibBatc
     Cuenta archivos y tamaño; no lee los FITS."""
     out: list[CalibBatch] = []
     for camera in cat.camera_dirs(base):
-        master = camera / st.MASTER_DIR
+        master = st.master_dir(camera)
         if not master.is_dir():
             continue
         for month in _subdirs(master):
@@ -527,7 +528,7 @@ def _session_node(session: Path, objects: dict) -> Node:
 def _camera_node(camera: Path, objects: dict) -> Node:
     node = Node(camera.name, camera, NODE_CAMERA)
     for sub in _safe_subdirs(camera):
-        if sub.name == st.MASTER_DIR:
+        if sub.name in st.MASTER_DIRS:
             child = _folder_node(sub, NODE_CALIB, readonly=True)
         elif st.is_year(sub.name):
             child = Node(sub.name, sub, NODE_YEAR)
@@ -557,7 +558,7 @@ def build_tree(scan: "LibraryScan") -> list[Node]:
     for folder in _safe_subdirs(scan.base):
         if folder in cameras:
             nodes.append(_camera_node(folder, objects))
-        elif folder.name == im.CALIB_DIR:
+        elif folder.name in (im.CALIB_DIR, dn.LEGACY_CALIB):
             nodes.append(_folder_node(folder, NODE_CALIB, readonly=True))
         elif folder in objects:
             nodes.append(_object_node(objects[folder]))
@@ -569,7 +570,7 @@ def build_tree(scan: "LibraryScan") -> list[Node]:
 ST_ACCEPTED, ST_REJECTED, ST_NEW, ST_CALIB, ST_OTHER = ACCEPTED, REJECTED, UNANALYZED, "calibration", "other"
 ST_IGNORED = "ignored"                # apilado, master, procesado…: no es una toma (ver stack_detect)
 _CALIB_PREFIX = ("dark", "flat", "bias", "darkflat")
-_CALIB_FOLDERS = (st.FLATS_DIR, st.DARKFLATS_DIR, st.MASTER_DIR, im.CALIB_DIR)
+_CALIB_FOLDERS = (st.FLATS_DIR, st.DARKFLATS_DIR, *st.MASTER_DIRS, im.CALIB_DIR, dn.LEGACY_CALIB)
 
 
 @dataclass
@@ -686,7 +687,7 @@ def list_files(folders: list, base: Path, objects: list, cancelled: CancelCb = _
             if cancelled():
                 break
             dirnames[:] = sorted((d for d in dirnames
-                                  if not d.startswith((".", "$")) and d != cat.bk.CATALOG_DIR), key=str.lower)
+                                  if not d.startswith((".", "$")) and d not in (cat.bk.CATALOG_DIR, dn.LEGACY_CATALOG)), key=str.lower)
             here = Path(dirpath)
             owner = next((o for o in objects if here == o or o in here.parents), None)
             if owner is not None and owner not in states:

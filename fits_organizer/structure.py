@@ -5,9 +5,9 @@ structure.py
 Nombres y rutas de la **librería**. Sin Qt ni disco (salvo comprobar si una carpeta es de cámara).
 
     <librería>/
-        _catalogo/library.db, backups/                 catálogo (``catalog.py``) y respaldos
+        _catalog/library.db, backups/                 catálogo (``catalog.py``) y respaldos
         <CÁMARA>/
-            00_CALIBRACION_MAESTRA/<AAAA-MM>/{Bias,Darks}/
+            00_MASTER_CALIBRATION/<AAAA-MM>/{Bias,Darks}/
             <AAAA>/Session_<AAAA-MM-DD>_<TUBO>[_<REDUCTOR>]/
                 Flats/  DarkFlats/
                 <OBJETO>/{light/<FILTRO>,all,rejected,stacked,processed}/
@@ -20,7 +20,9 @@ import unicodedata
 from pathlib import Path
 from typing import Optional
 
-MASTER_DIR = "00_CALIBRACION_MAESTRA"
+MASTER_DIR = "00_MASTER_CALIBRATION"
+LEGACY_MASTER_DIR = "00_CALIBRACION_MAESTRA"      # nombre anterior: disk_names lo renombra  # i18n: ok
+MASTER_DIRS = (MASTER_DIR, LEGACY_MASTER_DIR)
 BIAS_DIR, DARKS_DIR = "Bias", "Darks"
 FLATS_DIR, DARKFLATS_DIR = "Flats", "DarkFlats"
 SESSION_CALIB_DIRS = (FLATS_DIR, DARKFLATS_DIR)
@@ -40,6 +42,12 @@ def slug(text: str) -> str:
     plain = unicodedata.normalize("NFKD", str(text or "")).encode("ascii", "ignore").decode()
     plain = plain.replace("/", "-")                     # «II / III» → «II-III»
     return re.sub(r"[^A-Za-z0-9.\-]+", "", plain).strip(".-")[:48]
+
+
+def master_dir(camera: Path) -> Path:
+    """Calibración maestra de la cámara (la de nombre antiguo solo si no se pudo renombrar)."""
+    old = Path(camera) / LEGACY_MASTER_DIR
+    return old if old.is_dir() and not (Path(camera) / MASTER_DIR).exists() else Path(camera) / MASTER_DIR
 
 
 def camera_slug(instrume: str, bayer: str = "") -> str:
@@ -75,7 +83,7 @@ def is_camera_dir(path: Path) -> bool:
         for child in path.iterdir():
             if not child.is_dir():
                 continue
-            if child.name == MASTER_DIR:
+            if child.name in MASTER_DIRS:
                 return True
             if is_year(child.name) and any(s.is_dir() and parse_session_name(s.name) for s in child.iterdir()):
                 return True

@@ -4,8 +4,8 @@ catalog_backup.py
 
 Dónde vive ``library.db``, sus respaldos y su recuperación. Sin Qt.
 
-    <librería>/_catalogo/library.db
-    <librería>/_catalogo/backups/library_AAAA-MM-DD_HHMM.db
+    <librería>/_catalog/library.db
+    <librería>/_catalog/backups/library_AAAA-MM-DD_HHMM.db
     <MIRROR_ROOT>/<nombre de la librería>/library_AAAA-MM-DD_HHMM.db     segunda copia, junto a la app
 
 Las copias se hacen con la API de respaldo de SQLite (copia consistente). Solo se copia si el contenido cambió
@@ -27,7 +27,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
-CATALOG_DIR = "_catalogo"
+from . import disk_names as dn
+
+CATALOG_DIR = dn.CATALOG
 BACKUPS_DIR = "backups"
 DB_NAME = "library.db"
 KEEP_RECENT = 10
@@ -58,7 +60,9 @@ class Backup:
 # --------------------------------------------------------------------------- #
 
 def catalog_dir(root: Path) -> Path:
-    return Path(root) / CATALOG_DIR
+    """``_catalog/``; la de nombre antiguo solo mientras no se haya podido renombrar."""
+    new, old = Path(root) / CATALOG_DIR, Path(root) / dn.LEGACY_CATALOG
+    return old if old.is_dir() and not new.exists() else new
 
 
 def backups_dir(root: Path) -> Path:
@@ -70,7 +74,7 @@ def mirror_dir(root: Path) -> Optional[Path]:
         return None
     root = Path(os.path.abspath(root))
     # Un disco entero (D:\) no tiene nombre de carpeta
-    name = root.name or "disco_" + re.sub(r"[^A-Za-z0-9]+", "", root.anchor)
+    name = root.name or "drive_" + re.sub(r"[^A-Za-z0-9]+", "", root.anchor)
     return Path(MIRROR_ROOT) / name
 
 
@@ -80,12 +84,37 @@ def _remove_sidecars(path: Path) -> None:
             os.remove(str(path) + suffix)
 
 
-def migrate(root: Path) -> Path:
-    """Lleva ``<librería>/library.db`` (versiones anteriores) a ``_catalogo/``. Devuelve la ruta a usar.
+def _migrate_folder(root: Path, report: "dn.Report") -> None:
+    """``_catalogo/`` → ``_catalog/``. Si ya están las dos, se juntan: los equipos de la antigua se añaden al
+    ``library.db`` nuevo, ese archivo antiguo se guarda aparte y los respaldos se reúnen."""
+    old, new = root / dn.LEGACY_CATALOG, root / CATALOG_DIR
+    if not old.is_dir():
+        return
+    old_db, new_db = old / DB_NAME, new / DB_NAME
+    try:
+        if old_db.is_file() and check(old_db) == BUSY:
+            return                                                  # la usa alguien: otra vez será
+        if old_db.is_file() and new_db.is_file():
+            if check(old_db) == OK and check(new_db) == OK:
+                _merge_equipment(old_db, new_db)
+            os.replace(old_db, new / f"library_root_{time.time_ns()}.db")
+    except (OSError, sqlite3.Error) as exc:
+        report.failed.append((str(old), str(exc)))
+        return
+    dn.move_dir(old, new, report, root)
 
-    Si ya hay uno en ``_catalogo/`` y además aparece otro en la raíz (lo recreó una versión anterior), sus equipos
-    se añaden al actual y el archivo se guarda aparte. Si no se puede mover, se sigue usando el de la raíz."""
+
+def migrate(root: Path, report: Optional["dn.Report"] = None) -> Path:
+    """Lleva el catálogo de versiones anteriores a ``_catalog/`` (desde ``_catalogo/`` o desde la raíz de la
+    librería). Devuelve la ruta a usar.
+
+    Si ya hay uno y además aparece otro en la raíz (lo recreó una versión anterior), sus equipos se añaden al actual
+    y el archivo se guarda aparte. Si no se puede mover, se sigue usando donde está."""
     root = Path(root)
+    report = report if report is not None else dn.Report()
+    _migrate_folder(root, report)
+    dn.rename_files(catalog_dir(root), report)
+    dn.rename_files(backups_dir(root), report)
     old, new = root / DB_NAME, catalog_dir(root) / DB_NAME
     if not old.is_file():
         return new
@@ -98,7 +127,7 @@ def migrate(root: Path) -> Path:
         else:
             if check(old) == OK and check(new) == OK:
                 _merge_equipment(old, new)
-            os.replace(old, new.parent / f"library_raiz_{int(time.time())}.db")
+            os.replace(old, new.parent / f"library_root_{int(time.time())}.db")
     except (OSError, sqlite3.Error):
         return new if new.is_file() else old
     return new
@@ -259,7 +288,7 @@ def restore(root: Path, source: Path) -> Optional[Path]:
     db.parent.mkdir(exist_ok=True)
     kept = None
     if db.is_file():
-        kept = db.parent / f"library_antes_de_restaurar_{datetime.now().strftime('%Y-%m-%d_%H%M%S')}.db"
+        kept = db.parent / f"library_before_restore_{datetime.now().strftime('%Y-%m-%d_%H%M%S')}.db"
         shutil.copy2(db, kept)
     _remove_sidecars(db)
     _copy_db(Path(source), db)
@@ -269,7 +298,7 @@ def restore(root: Path, source: Path) -> Optional[Path]:
 def recover(root: Path, has_content: bool = False) -> Optional[str]:
     """Si el catálogo falta o no abre, restaura la copia más reciente que sí abra.
 
-    Una base que falta solo se da por perdida si la librería ya tenía ``_catalogo/``, o si tiene sesiones
+    Una base que falta solo se da por perdida si la librería ya tenía ``_catalog/``, o si tiene sesiones
     (``has_content``) y hay copias junto a la app: una librería que nunca tuvo catálogo no avisa.
     Devuelve ``RESTORED``, ``REBUILT`` (no había copia válida: se reconstruye reescaneando) o ``None``, y lo anota
     en ``notices``."""

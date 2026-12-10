@@ -84,8 +84,8 @@ make_fits(base / "suelto.fits")
 for kind, batch, n in (("Dark", "2026-12-01_300s_g100_-10C", 3), ("DarkFlat", "2026-12-01_1.5s_g100_-10C", 2),
                        ("Flat", "2026-12-01_Ha", 2), ("Bias", "2026-12-01_0s_g100_-10C", 1)):
     for i in range(n):
-        make_fits(base / "_Calibracion" / kind / batch / f"{kind}_{i}.fits", imagetyp=kind)
-(base / "_Importaciones").mkdir()
+        make_fits(base / "_Calibration" / kind / batch / f"{kind}_{i}.fits", imagetyp=kind)
+(base / "_imports").mkdir()
 
 before = snapshot(base)
 seen = []
@@ -139,8 +139,8 @@ for lang in ("es", "en"):
     win.show()
     check(wait(lambda: win._worker is None and win.scan is not None), f"[{lang}] escaneo en hilo")
     top = [win.tree.topLevelItem(i).text(0) for i in range(win.tree.topLevelItemCount())]
-    check(top == ["_Calibracion", "IC342", "M31", "NGC7000", "notas", "rota", "vacia"], f"[{lang}] árbol {top}")
-    check(win.item_for(base / "_Calibracion").childCount() == 4, f"[{lang}] calibración en el árbol")
+    check(top == ["_Calibration", "IC342", "M31", "NGC7000", "notas", "rota", "vacia"], f"[{lang}] árbol {top}")
+    check(win.item_for(base / "_Calibration").childCount() == 4, f"[{lang}] calibración en el árbol")
     check(not win.btn_review.isEnabled() and not win.btn_toggle.isEnabled(), f"[{lang}] sin selección, nada activo")
     check(win.btn_review.text().endswith("Analizar Lights" if lang == "es" else "Analyze Lights"), f"[{lang}] texto del botón")
     check(win.btn_import.objectName() == "primary" and not hasattr(win, "btn_organize"), f"[{lang}] Importar azul")
@@ -152,7 +152,7 @@ for lang in ("es", "en"):
     check(not win.btn_review.isEnabled() and not win.btn_toggle.isEnabled()
           and len(win.selected_paths()) == 2, f"[{lang}] dos objetos: organizar sí, revisar y preparar no")
     win.tree.clearSelection()
-    win.item_for(base / "_Calibracion").setSelected(True)
+    win.item_for(base / "_Calibration").setSelected(True)
     check(win.files.topLevelItemCount() == 8 and not any(
         b.isEnabled() for b in (win.btn_review, win.btn_toggle)),
         f"[{lang}] calibración: se ve, nada que revisar ni organizar")

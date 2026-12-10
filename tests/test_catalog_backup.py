@@ -1,4 +1,4 @@
-"""Catálogo (library.db): migración a _catalogo/, respaldos, rotación y recuperación. pytest, sin Qt.
+"""Catálogo (library.db): migración a _catalog/, respaldos, rotación y recuperación. pytest, sin Qt.
 
 Uso: python -m pytest tests/test_catalog_backup.py
 """
@@ -53,15 +53,15 @@ def old_style_db(root, telescope):
     shutil.rmtree(bk.catalog_dir(root))
 
 
-def test_base_nueva_en_catalogo(root):
+def test_base_nueva_en_catalog(root):
     add(root, "Tubo A")
-    assert (root / "_catalogo" / "library.db").is_file() and not (root / "library.db").exists()
+    assert (root / "_catalog" / "library.db").is_file() and not (root / "library.db").exists()
 
 
 def test_migracion_sin_perder_datos(root):
     old_style_db(root, "Antiguo")
     assert names(root) == ["Antiguo"]
-    assert not (root / "library.db").exists() and (root / "_catalogo" / "library.db").is_file()
+    assert not (root / "library.db").exists() and (root / "_catalog" / "library.db").is_file()
 
 
 def test_migracion_con_las_dos_une_equipos(root):
@@ -70,7 +70,7 @@ def test_migracion_con_las_dos_une_equipos(root):
     add(root, "Actual")
     shutil.move(root.parent / "aparte.db", root / bk.DB_NAME)        # lo recreó una versión anterior
     assert names(root) == ["Actual", "Antiguo"]
-    assert not (root / "library.db").exists() and list(bk.catalog_dir(root).glob("library_raiz_*.db"))
+    assert not (root / "library.db").exists() and list(bk.catalog_dir(root).glob("library_root_*.db"))
 
 
 def test_respaldo_en_las_dos_carpetas_solo_si_cambia_y_una_por_hora(root, mirror):
@@ -149,7 +149,7 @@ def test_sin_copias_se_reconstruye_reescaneando(root, monkeypatch):
     assert bk.notices == [(bk.REBUILT, "")]
 
 
-def test_libreria_que_nunca_tuvo_catalogo_no_avisa(root):
+def test_libreria_que_nunca_tuvo_catalog_no_avisa(root):
     (root / "CAM" / "2026" / "Session_2026-12-01_T").mkdir(parents=True)
     lib.scan_library(root)
     assert bk.notices == [] and cat.Catalog(root).exists

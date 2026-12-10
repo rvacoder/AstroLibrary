@@ -247,11 +247,11 @@ The app opens in the **Library**, the main screen. It works with a **library**: 
 
 ```
 MyLibrary/
-├── _catalogo/
+├── _catalog/
 │   ├── library.db                          ← catalog (SQLite)
 │   └── backups/                            ← automatic copies of the catalog
 └── ASI2600MC/                              ← one folder per camera
-    ├── 00_CALIBRACION_MAESTRA/
+    ├── 00_MASTER_CALIBRATION/
     │   └── 2026-12/
     │       ├── Bias/
     │       └── Darks/
@@ -274,17 +274,21 @@ MyLibrary/
 - The **night** is the date of (local time − 12 h).
 - `library.db` holds the library index and your equipment. The index is rebuilt by rescanning; equipment names are not,
   so it is backed up (see below). The status of each frame lives in the `fits_organizer_session.json` of its target. If
-  you come from an earlier version, the `library.db` in the root is moved to `_catalogo/` automatically.
+  you come from an earlier version, the `library.db` in the root is moved to `_catalog/` automatically.
+- **Everything the app writes to disk is named in English**, whatever the interface language. When it opens a library
+  made with an earlier version it renames the Spanish folders (`_catalogo` → `_catalog`, `_Importaciones` →
+  `_imports`, `_Calibracion` → `_Calibration`, `00_CALIBRACION_MAESTRA` → `00_MASTER_CALIBRATION`) without
+  overwriting or deleting any file.
 - **After an import** only the targets and sessions that received files are read, and the tree stays on screen
   meanwhile. **Refresh** (F5) does reread the whole library, also without emptying the tree.
 - **Catalog backups**: after importing, organizing or deleting, and when the app closes, if the catalog changed and at
-  least an hour passed since the last copy. They go to `_catalogo/backups/` and to `backups/<library name>/` next to the
+  least an hour passed since the last copy. They go to `_catalog/backups/` and to `backups/<library name>/` next to the
   app: the 10 most recent plus the last one of each of the last 7 days. If the library drive is not connected, nothing
   happens.
 - **Recovery**: if `library.db` is missing or does not open, the app warns you and restores the most recent copy that
   does; if there is none, it is rebuilt by rescanning. **File → Restore from backup…** lets you pick a copy by hand.
-- Folders organized with earlier versions (`<target>/organized/`, `_Calibracion/`) are still shown; they are not
-  migrated automatically.
+- Folders organized with earlier versions (`<target>/organized/`, `_Calibration/`) are still shown; their frames are
+  not reorganized automatically.
 
 ### The Library
 
@@ -320,7 +324,7 @@ MyLibrary/
   `rejected/`, accepted to `light/<FILTER>/` (nothing is overwritten: a repeated name gets a number). The mark is saved
   in the session file of the target.
 - While the Analyzer is open, the Library updates the target being analyzed (for example, `rejected/` appears).
-- **File → Settings** (`Ctrl+,` / `⌘,`): library, catalog backups, import defaults and warning margins, equipment
+- **File → Settings** (`Ctrl+,` / `⌘,`, or the ⚙ button at the top right): library, catalog backups, import defaults and warning margins, equipment
   (telescopes and reducers), default rejection level, appearance (language and color themes: blue, forest or ocean,
   with your own colors for the interface and the folders; *rejected* is always red), deletion and maintenance
   (rescan, clear the reading cache, open the error log).
@@ -379,12 +383,12 @@ library.
   nights go to.
 - **Where it goes**: lights to `<session>/<Target>/light/<FILTER>/`; flats and dark flats to the session (if none is
   close, to the most recent earlier one of the same train, with a warning); darks and bias to
-  `00_CALIBRACION_MAESTRA/<YYYY-MM>/`.
+  `00_MASTER_CALIBRATION/<YYYY-MM>/`.
 - **COPY FILES / MOVE FILES**, with *Remember my choice*. MOVE copies, verifies and only then deletes from the source.
   Nothing is ever overwritten: a frame already in the library is skipped; if the name matches but the content differs, it
   gets a `_1` suffix.
 - A **summary** is always shown before doing anything, and the import is blocked if there is not enough space. It can be
-  cancelled without leaving partial files. Each import is recorded in `<library>/_Importaciones/`.
+  cancelled without leaving partial files.
 - Importing does not analyze or ask what to analyze: do it afterwards, one target at a time, with **Analyze Lights**.
 
 ![Import: choose what to import](screenshots/en/import_select.png)

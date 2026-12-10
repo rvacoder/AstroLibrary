@@ -120,7 +120,7 @@ mirror = tmp / "segunda"
 dlg.set_mirror(mirror)
 check(bk.MIRROR_ROOT == mirror and str(mirror) == dlg.mirror_path.text(), "carpeta de la segunda copia")
 dlg.back_up_now()
-check(list(mirror.rglob("library_*.db")) and list((base / "_catalogo" / "backups").glob("library_*.db")),
+check(list(mirror.rglob("library_*.db")) and list((base / "_catalog" / "backups").glob("library_*.db")),
       "Respaldar ahora")
 dlg.set_mirror(None)
 check(bk.MIRROR_ROOT == M.USER_DIR / "backups", "por defecto, junto a la app")

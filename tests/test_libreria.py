@@ -98,8 +98,8 @@ def test_estructura_sesiones_y_calibracion(tmp_path, root):
     assert f"{session}/M31/light/LPRO/Light_M_31_20261204_0000.fits" in files
     assert f"{session}/Flats/Flat_2026-12-03_0.fits" in files
     assert f"{session}/DarkFlats/DarkFlat_2026-12-03_0.fits" in files
-    assert "ATR2600C/00_CALIBRACION_MAESTRA/2026-11/Darks/Dark_2026-12-01_0.fits" in files
-    assert "ATR2600C/00_CALIBRACION_MAESTRA/2026-12/Bias/Bias_2026-12-01_0.fits" in files
+    assert "ATR2600C/00_MASTER_CALIBRATION/2026-11/Darks/Dark_2026-12-01_0.fits" in files
+    assert "ATR2600C/00_MASTER_CALIBRATION/2026-12/Bias/Bias_2026-12-01_0.fits" in files
     assert any(f.startswith("ASI2600MM/2026/Session_2026-12-04_SharpStar854/M45/light/L/") for f in files)
     assert sorted(p.name for p in (root / session / "M31").iterdir()) == sorted(st.OBJECT_SUBDIRS)
     assert len(plan.segments) == 2 and len(rep.objects) == 3

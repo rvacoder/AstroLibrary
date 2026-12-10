@@ -34,7 +34,7 @@ _INVALID = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _DEVICES = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
 # nombres que la app usa para otras cosas: un objeto llamado así se confundiría con ellas
 _RESERVED = {n.lower() for n in (*st.OBJECT_SUBDIRS, *st.SESSION_CALIB_DIRS, *st.SESSION_RESULT_DIRS,
-                                 st.MASTER_DIR, "organized", "previews")} | im.GENERIC_DIRS
+                                 *st.MASTER_DIRS, "organized", "previews")} | im.GENERIC_DIRS
 
 
 @dataclass

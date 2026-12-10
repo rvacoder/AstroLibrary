@@ -8,7 +8,7 @@ Destino (ver ``structure.py``)::
 
     <librería>/<CÁMARA>/<AAAA>/Session_<fecha>_<TUBO>[_<REDUCTOR>]/<OBJETO>/light/<FILTRO>/   lights
     <librería>/<CÁMARA>/<AAAA>/Session_…/{Flats,DarkFlats}/                                    flats de la sesión
-    <librería>/<CÁMARA>/00_CALIBRACION_MAESTRA/<AAAA-MM>/{Darks,Bias}/                         darks y bias
+    <librería>/<CÁMARA>/00_MASTER_CALIBRATION/<AAAA-MM>/{Darks,Bias}/                         darks y bias
 
 La cámara sale de INSTRUME (y BAYERPAT); el tubo y el reductor, de FOCALLEN y el catálogo de la librería, siempre
 confirmables antes de importar; la sesión, de ``sessions.assign``.
@@ -43,6 +43,7 @@ from typing import Callable, Iterable, Optional, Sequence
 
 from . import sessions as ss
 from . import stack_detect as sd
+from . import disk_names as dn
 from . import structure as st
 from .drive_types import external_drives
 from .fits_processor import FITS_EXTENSIONS
@@ -59,7 +60,7 @@ KINDS = (KIND_LIGHT, *CALIB_FRAME_KINDS, *RESULT_KINDS)
 PICTURE_EXTENSIONS = (".png", ".tif", ".tiff", ".jpg", ".jpeg")
 _THUMBNAIL = re.compile(r"[_\-. ](?:thn|thumb|thumbnail)$", re.IGNORECASE)      # miniaturas sin su toma al lado
 _MASTER_CALIB = re.compile(r"master[\s_\-]*(dark|flat|bias|offset)|(dark|flat|bias|offset)[\s_\-]*master", re.IGNORECASE)
-CALIB_DIR = "_Calibracion"          # calibración de la disposición anterior (solo se lee)
+CALIB_DIR = dn.CALIB                # calibración de la disposición anterior (solo se lee)
 LIGHT_DIR = "light"
 PART_SUFFIX = ".part"
 NO_FILTER = "NoFilter"              # carpeta de flats sin FILTER en el encabezado
@@ -1227,7 +1228,7 @@ def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Opt
         if target is not None and not it.instrume:
             camera = target.camera                # sin INSTRUME no se puede saber: la de la sesión
         if it.kind in (KIND_DARK, KIND_BIAS):
-            dest_dir = base / camera / st.MASTER_DIR / months[id(it)] \
+            dest_dir = st.master_dir(base / camera) / months[id(it)] \
                 / (st.DARKS_DIR if it.kind == KIND_DARK else st.BIAS_DIR)
         else:
             if target is None and id(it) not in keys:

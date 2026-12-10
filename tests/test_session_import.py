@@ -87,7 +87,7 @@ check(plan.ok and not plan.trains and not plan.segments, f"plan sin preguntar eq
 rel = sorted(e.dest.relative_to(base).parent.as_posix() for e in plan.entries)
 prefix = session.relative_to(base).as_posix()
 check(rel == sorted([f"{prefix}/M31/light/Ha", f"{prefix}/M45/light/OIII", f"{prefix}/Flats",
-                     "ATR2600C/00_CALIBRACION_MAESTRA/2026-12/Darks"]), f"destinos {rel}")
+                     "ATR2600C/00_MASTER_CALIBRATION/2026-12/Darks"]), f"destinos {rel}")
 check("session_nights" in [w.code for w in plan.warnings], "avisa de noches lejanas")
 
 other = tmp / "otro"
@@ -124,8 +124,8 @@ for node in (session, m31, session / "Flats"):
 check(opened == [session] * 3, f"menú → sesión {opened}")
 menu = win.context_menu_for(win.tree, win.item_for(base / "ATR2600C"))
 check(len(menu.actions()) == 2, "en la cámara no se ofrece")
-check((session.parents[2] / "_catalogo" / "library.db").is_file() and win.item_for(base / "_catalogo") is None,
-      "_catalogo no sale en el árbol")
+check((session.parents[2] / "_catalog" / "library.db").is_file() and win.item_for(base / "_catalog") is None,
+      "_catalog no sale en el árbol")
 
 dlg = ImportDialog(win, dict(M.load_settings(), library_base=str(base)), M.save_settings, str(base),
                    drives_provider=lambda: [], session=session)
@@ -153,12 +153,12 @@ check(wait(lambda: win._worker is None and win.scan is not None)
       and "Posterior" not in [t.name for t in cat.Catalog(base).telescopes()], "Restaurar desde respaldo")
 win.close()
 
-(base / "_catalogo" / "library.db").write_bytes(b"basura" * 200)
+(base / "_catalog" / "library.db").write_bytes(b"basura" * 200)
 asked.clear()
 win = L.LibraryWindow(str(base))
 win.show()
 check(wait(lambda: win._worker is None and win.scan is not None and bool(asked)), "avisa al recuperar")
-check(bool(asked) and "se restauró la copia" in asked[0] and bk.check(base / "_catalogo" / "library.db") == bk.OK,
+check(bool(asked) and "se restauró la copia" in asked[0] and bk.check(base / "_catalog" / "library.db") == bk.OK,
       f"restaurado {asked[:1]}")
 win.close()
 

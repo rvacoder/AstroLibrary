@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QHB
 from . import aliases as al
 from . import catalog as cat
 from . import catalog_backup as bk
+from . import disk_names as dn
 from . import file_organizer as fo
 from . import i18n
 from . import library as lib
@@ -263,6 +264,11 @@ class LibraryWindow(QMainWindow):
         for w in (self.btn_import, self.btn_rescan):
             head.addWidget(w)
         head.addWidget(self.base_label, 1)
+        self.btn_settings = QPushButton("⚙")
+        self.btn_settings.setObjectName("gear")
+        self.btn_settings.setToolTip(tr("Configuración (Ctrl+,)", "Settings (Ctrl+,)"))
+        self.btn_settings.setAccessibleName(tr("Configuración", "Settings"))
+        head.addWidget(self.btn_settings)
         lay.addLayout(head)
 
         self.tree = QTreeWidget()
@@ -380,6 +386,7 @@ class LibraryWindow(QMainWindow):
 
         self.btn_import.clicked.connect(self.open_import)
         self.btn_rescan.clicked.connect(self.rescan)
+        self.btn_settings.clicked.connect(lambda _=False: self.open_settings())
         self.btn_cancel.clicked.connect(self._cancel_scan)
         self.btn_toggle.clicked.connect(lambda: self.start_action(TOGGLE))
         self.btn_review.clicked.connect(self.review_selected)
@@ -534,6 +541,7 @@ class LibraryWindow(QMainWindow):
         single = self.single_object()
         self.btn_import.setEnabled(idle)
         self.btn_rescan.setEnabled(idle and self.base is not None)
+        self.btn_settings.setEnabled(idle)
         self.btn_review.setEnabled(idle and single is not None)
         prepared = False
         if single is not None:
@@ -819,7 +827,27 @@ class LibraryWindow(QMainWindow):
             self._update_buttons()
             return
         self.base_label.setText(str(self.base))
+        self._english_names()
         self._start_scan(TaskWorker(lib.scan_library, self.base, parent=self), self._on_scan)
+
+    def _english_names(self) -> None:
+        """Renombra lo que versiones anteriores escribieron en español (``disk_names``) antes de leer la librería."""
+        report = dn.migrate_library(self.base)
+        if report.renamed:
+            self.statusBar().showMessage(tr("Carpetas renombradas a inglés: {n}", "Folders renamed to English: {n}",
+                                            n=", ".join(f"{a} → {b}" for a, b in report.renamed[:6])))
+        lines = []
+        if report.failed:
+            lines.append(tr("No se pudo renombrar (cierra otros programas que la usen y pulsa Actualizar):",
+                            "Could not rename (close other programs using it and press Refresh):"))
+            lines += [f"· {path}: {why}" for path, why in report.failed[:8]]
+        if report.kept_both:
+            lines.append(tr("Ya existían con el nombre nuevo; se conservaron los dos:",
+                            "They already existed under the new name; both were kept:"))
+            lines += [f"· {path}" for path in report.kept_both[:8]]
+        if lines:
+            text = "\n".join(lines)
+            QTimer.singleShot(0, lambda: QMessageBox.warning(self, M.APP_NAME, text))
 
     def refresh_objects(self, paths: list) -> None:
         """Vuelve a leer solo esos objetos (tras revisarlos o moverlos), conservando la selección."""
@@ -1426,9 +1454,9 @@ class LibraryWindow(QMainWindow):
                           tr("¿Restaurar el catálogo?", "Restore the catalog?"), parent=self)
         box.setInformativeText(self.backup_label(item) + "\n\n" + tr(
             "Vuelven los equipos (telescopios y reductores) de esa copia. Las tomas y los análisis no se tocan. "
-            "El catálogo actual se guarda aparte en _catalogo/.",
+            "El catálogo actual se guarda aparte en _catalog/.",
             "The equipment (telescopes and reducers) of that copy comes back. Frames and analyses are not touched. "
-            "The current catalog is kept aside in _catalogo/."))
+            "The current catalog is kept aside in _catalog/."))
         ok = box.addButton(tr("Restaurar", "Restore"), QMessageBox.AcceptRole)
         cancel = box.addButton(tr("Cancelar", "Cancel"), QMessageBox.RejectRole)
         box.setDefaultButton(cancel)

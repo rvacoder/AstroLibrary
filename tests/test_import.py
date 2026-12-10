@@ -157,7 +157,7 @@ dfb = library(tmp / "base_df")
 pd_ = im.build_plan(rd.items, dfb, move=False)
 rd_rep = im.execute_plan(pd_)
 check(rd_rep.copied == 4 and len(list(dfb.glob("*/*/Session_*/DarkFlats/*.fit"))) == 3
-      and len(list(dfb.glob("*/00_CALIBRACION_MAESTRA/*/Darks/*.fit"))) == 1, "DarkFlats a la sesión, Darks a maestra")
+      and len(list(dfb.glob("*/00_MASTER_CALIBRATION/*/Darks/*.fit"))) == 1, "DarkFlats a la sesión, Darks a maestra")
 check([g.kind for g in im.summarize(rd.items)] == ["Dark", "DarkFlat"], "grupo propio en el resumen")
 
 # --- Plan y ejecución (copiar)
@@ -174,7 +174,7 @@ rep = im.execute_plan(plan)
 check(rep.copied == len(all_items) and not rep.errors, f"copiados {rep.copied}, errores {rep.errors}")
 check(any(base.glob("*/*/Session_*/C60/light/LPRO/*.fits")) and any(base.glob("*/*/Session_*/IC342/light/Ha/*.fit")),
       "<cámara>/<año>/Session_*/<Objeto>/light/<filtro>")
-check(any(base.glob("*/00_CALIBRACION_MAESTRA/*/Darks/*")), "Darks en la calibración maestra")
+check(any(base.glob("*/00_MASTER_CALIBRATION/*/Darks/*")), "Darks en la calibración maestra")
 check(any(base.glob("*/*/Session_*/Flats/*.fits")), "flats en la sesión")
 check(not list(base.rglob("*.part")), "sin .part huérfanos")
 after = {p: p.stat().st_size for p in tmp.rglob("*") if p.is_file() and base not in p.parents}

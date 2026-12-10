@@ -2,7 +2,7 @@
 catalog.py
 ==========
 
-``<librería>/_catalogo/library.db``: catálogo SQLite de cámaras, telescopios, reductores, sesiones y objetos. Sin Qt.
+``<librería>/_catalog/library.db``: catálogo SQLite de cámaras, telescopios, reductores, sesiones y objetos. Sin Qt.
 
 Es **solo un índice**: la verdad de cada toma sigue en el JSON de sesión de su objeto y la estructura sale de las
 carpetas. ``refresh`` lo reconstruye reescaneando la librería; si se borra solo se pierden los nombres largos de los

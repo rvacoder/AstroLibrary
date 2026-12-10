@@ -247,11 +247,11 @@ La app abre en la **Biblioteca**, la pantalla principal. Trabaja con una **libre
 
 ```
 MiLibreria/
-├── _catalogo/
+├── _catalog/
 │   ├── library.db                          ← catálogo (SQLite)
 │   └── backups/                            ← copias automáticas del catálogo
 └── ASI2600MC/                              ← una carpeta por cámara
-    ├── 00_CALIBRACION_MAESTRA/
+    ├── 00_MASTER_CALIBRATION/
     │   └── 2026-12/
     │       ├── Bias/
     │       └── Darks/
@@ -275,17 +275,21 @@ MiLibreria/
 - La **noche** es la fecha de (hora local − 12 h).
 - `library.db` guarda el índice de la librería y tus equipos. El índice se rehace reescaneando; los nombres de los
   equipos no, por eso se respalda (ver abajo). El estado de cada toma vive en el `fits_organizer_session.json` de su
-  objeto. Si venías de una versión anterior, el `library.db` de la raíz se mueve solo a `_catalogo/`.
+  objeto. Si venías de una versión anterior, el `library.db` de la raíz se mueve solo a `_catalog/`.
+- **Todo lo que la app escribe en el disco tiene nombre en inglés**, sea cual sea el idioma de la interfaz. Al abrir
+  una librería de una versión anterior renombra las carpetas en español (`_catalogo` → `_catalog`, `_Importaciones` →
+  `_imports`, `_Calibracion` → `_Calibration`, `00_CALIBRACION_MAESTRA` → `00_MASTER_CALIBRATION`) sin sobrescribir
+  ni borrar ningún archivo.
 - **Después de importar** solo se leen los objetos y sesiones que han recibido archivos, y el árbol sigue a la vista
   mientras tanto. **Actualizar** (F5) sí relee la librería entera, también sin vaciar el árbol.
 - **Respaldos del catálogo**: tras importar, organizar o borrar, y al cerrar la app, si el catálogo cambió y pasó al
-  menos una hora desde la última copia. Se guardan en `_catalogo/backups/` y en `backups/<nombre de la librería>/` junto
+  menos una hora desde la última copia. Se guardan en `_catalog/backups/` y en `backups/<nombre de la librería>/` junto
   a la app: las 10 más recientes y, además, la última de cada uno de los últimos 7 días. Si el disco de la librería no
   está conectado, no se hace nada.
 - **Recuperación**: si `library.db` falta o no abre, la app avisa y restaura la copia más reciente que sí abra; si no
   hay ninguna, lo reconstruye reescaneando. **Archivo → Restaurar desde respaldo…** permite elegir una copia a mano.
-- Las carpetas organizadas con versiones anteriores (`<objeto>/organized/`, `_Calibracion/`) se siguen viendo; no se
-  migran solas.
+- Las carpetas organizadas con versiones anteriores (`<objeto>/organized/`, `_Calibration/`) se siguen viendo; sus tomas
+  no se reorganizan solas.
 
 ### La Biblioteca
 
@@ -322,7 +326,7 @@ MiLibreria/
   `rejected/`, aceptada a `light/<FILTRO>/` (no se sobrescribe nada: un nombre repetido recibe un número). La marca se
   guarda en el JSON de sesión del objeto.
 - Con el Analizador abierto, la Biblioteca actualiza el objeto que se analiza (por ejemplo, aparece `rejected/`).
-- **Archivo → Configuración** (`Ctrl+,` / `⌘,`): librería, respaldos del catálogo, importación por defecto y márgenes
+- **Archivo → Configuración** (`Ctrl+,` / `⌘,`, o el botón ⚙ arriba a la derecha): librería, respaldos del catálogo, importación por defecto y márgenes
   de los avisos, equipo (telescopios y reductores), nivel de rechazo por defecto, apariencia (idioma y temas de color:
   azul, bosque u océano, con tus propios colores para la interfaz y las carpetas; *rejected* va siempre en rojo),
   borrado y mantenimiento (reescanear, limpiar la caché de lectura, abrir el registro de errores).
@@ -381,12 +385,12 @@ elegida.
   **Marca – Modelo** (o escribir otro nombre) y confirmar su focal. La elección se recuerda. En el resumen también puedes cambiar a qué sesión van
   unas noches.
 - **Destino**: lights en `<sesión>/<Objeto>/light/<FILTRO>/`; flats y dark flats en la sesión (si no hay ninguna cercana,
-  en la anterior más reciente del mismo tren, con aviso); darks y bias en `00_CALIBRACION_MAESTRA/<AAAA-MM>/`.
+  en la anterior más reciente del mismo tren, con aviso); darks y bias en `00_MASTER_CALIBRATION/<AAAA-MM>/`.
 - **COPIAR ARCHIVOS / MOVER ARCHIVOS**, con *Recordar mi elección*. MOVER copia, verifica y solo entonces borra del
   origen. Nunca se sobrescribe: una toma que ya está en la librería se salta; si coincide el nombre pero el contenido es
   otro, recibe el sufijo `_1`.
 - Siempre se muestra un **resumen** antes de hacer nada y se bloquea si no hay espacio. Se puede cancelar sin dejar
-  archivos a medias. Cada importación se anota en `<librería>/_Importaciones/`.
+  archivos a medias.
 - Importar no analiza ni pregunta qué analizar: se hace después, un objeto cada vez, con **Analizar Lights**.
 
 ![Importar: qué importar](screenshots/en/import_select.png)
