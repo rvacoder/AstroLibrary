@@ -566,20 +566,21 @@ def _children(path: Path) -> dict[str, Path]:
         return {}
 
 
-def has_fits(root: Path, max_seconds: float = 3.0, cancelled: CancelCb = _never) -> bool:
+def has_fits(root: Path, max_seconds: float = 3.0, cancelled: CancelCb = _never, if_timeout: bool = True) -> bool:
     """¿Hay algún FITS bajo ``root``? Sondeo acotado: se detiene al primero y, si tarda más de ``max_seconds``
-    (disco grande y lento), devuelve ``True`` para que la unidad se ofrezca igualmente."""
+    (disco grande y lento), devuelve ``if_timeout`` (``True``: la unidad se ofrece igualmente)."""
     t0 = time.monotonic()
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         dirnames[:] = [d for d in dirnames if not d.startswith(".") and d.lower() not in IGNORED_DIRS]
         if any(is_fits_name(n) for n in filenames):
             return True
         if cancelled() or time.monotonic() - t0 > max_seconds:
-            return not cancelled()
+            return if_timeout and not cancelled()
     return False
 
 
-def recognize_source(drive: Path, cancelled: CancelCb = _never) -> list[SourceInfo]:
+def recognize_source(drive: Path, cancelled: CancelCb = _never, probe_seconds: float = 3.0,
+                     if_timeout: bool = True) -> list[SourceInfo]:
     """Reconoce por contenido: ASIAIR = ``ASIAIR/`` con alguna de Autorun/, Plan/, log/; Stellavita = ``StellaVita/``
     con sequence/ o flatassistant/. Una unidad puede traer las dos. Si no es ninguna de las dos pero contiene FITS
     (en cualquier carpeta), se ofrece como unidad genérica (``SRC_GENERIC``) que se recorre entera."""
@@ -596,7 +597,7 @@ def recognize_source(drive: Path, cancelled: CancelCb = _never) -> list[SourceIn
         if sub.keys() & {"sequence", "flatassistant"}:
             out.append(SourceInfo(SRC_STELLAVITA, Path(drive), root,
                                   [sub[k] for k in ("sequence", "flatassistant") if k in sub]))
-    if not out and has_fits(Path(drive), cancelled=cancelled):
+    if not out and has_fits(Path(drive), probe_seconds, cancelled, if_timeout):
         out.append(SourceInfo(SRC_GENERIC, Path(drive), Path(drive), [Path(drive)]))
     return out
 

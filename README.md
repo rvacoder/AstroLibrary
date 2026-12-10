@@ -109,8 +109,12 @@ filter table (`data/filters.json`) are only in Spanish.
   of the image so that good frames are not rejected because of the corners.
 - **Manual marks ✋**: accept or reject any frame by hand; the mark is kept when you reanalyze, change the level or
   organize.
-- **Import** the night's frames from the ASIAIR / Stellavita USB drive (automatic) or any folder (manual) into your
-  library: each frame goes to its camera, session, target and filter; darks and bias to the monthly master calibration;
+- **The main screen remembers** the window size and position, whether you use it maximized or as a window, and the
+  panel widths you set.
+- **Object summary** below the file list: accepted and rejected hours, per-filter breakdown, nights, equipment,
+  quality, stacks and disk size; with **Copy** and **Export to TXT**.
+- **Import** the night's frames from the ASIAIR / Stellavita USB drive (automatic, it opens when you plug it in) or
+  any folder (manual) into your library: each frame goes to its camera, session, target and filter; darks and bias to the monthly master calibration;
   safe copy or move and a summary before doing anything.
 - **Organization by filter**: analyzing moves the frames to `light/<FILTER>/` or `rejected/`, with unified filter names
   (Blue/B → **B**, Hydrogen-alpha/Ha → **Ha**, Sulphur II/S → **SII**…).
@@ -371,6 +375,9 @@ library.
   an **ASIAIR** or a **Stellavita**; any other external drive with FITS files is listed too. The kind comes from
   `IMAGETYP` (or the name) and the target from the folder, the sequence or the file name; `IC342`, `IC_342` and `IC 342`
   are the same. Lights with no object are imported if you type the name (double-click the row).
+- **When you plug in a USB drive** (or a card, or an external disk) with FITS frames, the running app detects it and
+  opens Import with that drive selected; nothing is imported by itself. Drives already connected when the app started and
+  the library's drive do not count, and if the app is busy it waits until it is free. Turn it off in **Settings → Import**.
 - **Manual**: drop folders or FITS files on the big area, or click it to choose a folder (it opens in the last one you
   chose).
 - **N.I.N.A.**: its headers are read (the target comes from `OBJECT`), as are its folder templates
@@ -461,7 +468,7 @@ From the Library, on the selected folder and below, with a summary first:
 |---|---|
 | **ORGANIZE FILES** (in File → Settings → Maintenance) | Sorts without analysis: `light/<FILTER>/` (and `rejected/` if there is analysis or ✋ marks) |
 | **PREPARE FOR STACKING** | Moves the accepted frames from `light/<FILTER>/` to `all/`, all together, ready to stack. Only for one target or one of its folders |
-| **RESTORE FROM ALL** | Puts the frames in `all/` back where they came from |
+| **RESTORE FROM ALL** | Puts the frames in `all/` back where they came from. On a prepared target it is also in the right-click menu (it asks first). While in `all/`, that menu only offers “Open location” and “Restore from ALL”, and the target cannot be deleted, renamed or dropped onto |
 
 Why `all/`: *Astro Pixel Processor*, *DeepSkyStacker* and *Siril* do not scan subfolders when you import from their
 interface, so having the Lights in one folder lets you import and stack them without going filter by filter. *PixInsight*

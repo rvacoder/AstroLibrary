@@ -26,10 +26,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional
 
-from PySide6.QtCore import QEvent, QObject, QRunnable, Qt, QThreadPool, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QRunnable, QStandardPaths, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QAction, QBrush, QColor, QImageReader, QKeySequence, QPalette
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit,
-                               QMainWindow, QMenu, QMessageBox, QProgressBar, QProgressDialog, QPushButton, QSplitter,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit,
+                               QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QProgressDialog,
+                               QPushButton, QSplitter,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from . import aliases as al
@@ -43,11 +44,13 @@ from . import library_delete as ld
 from . import library_ops as ops
 from . import main as M
 from .about_dialog import AboutDialog
+from .drive_watch import DriveWatcher
+from . import window_state as ws
+from . import object_summary as osum
 from . import repair
 from . import stack_detect as sd
 from . import structure as st
 from . import themes
-from .filter_names import canonical_filter_name
 from .i18n import plural, tr
 from .import_dialog import ImportDialog
 from .importer import human_size, is_fits_name
@@ -65,7 +68,9 @@ DROP_COLOR = "#2f5d9e"                # sesión sobre la que se va a soltar
 COL_NAME, COL_FRAMES = 0, 1
 FILE_NAME, FILE_FILTER, FILE_EXP, FILE_SIZE, FILE_RES, FILE_DATE = range(6)
 HEADER_BATCH = 50                        # encabezados leídos entre dos refrescos del listado
-LEFT_WIDTH = 390                         # ancho inicial del árbol de carpetas
+LEFT_WIDTH = 585                         # ancho inicial del árbol de carpetas, si el usuario no lo ha cambiado
+SUMMARY_HEIGHT = 280                     # alto inicial del resumen del objeto
+SUMMARY_DIR = "summary_export_dir"       # última carpeta donde se exportó un resumen
 CENTER_MIN = 320                         # ancho mínimo del listado al ajustarlo a sus columnas
 PREVIEW_MIN = 300                        # lo que se reserva a la vista previa si las columnas no caben
 # Carpetas especiales del árbol: (color en tema oscuro, color en tema claro, negrita, cursiva)
@@ -125,13 +130,6 @@ OPEN_NODES = (*GROUP_NODES, lib.NODE_OBJECT)
 
 def analyzer_title() -> str:
     return tr("Analizador", "Analyzer")
-
-
-def _nights_text(nights) -> str:
-    ordered = sorted(nights)
-    if len(ordered) <= 2:
-        return ", ".join(ordered)
-    return f"{len(ordered)}: {ordered[0]} … {ordered[-1]}"
 
 
 def _state_text(state: str, kind: str = "") -> str:
@@ -245,10 +243,18 @@ class LibraryWindow(QMainWindow):
         self._renamed: dict = {}                         # carpeta anterior → nueva, para conservar la selección
         self.offer_restore = True                        # preguntar una vez si hay tomas en all/
         self._backup_pending = False                     # tras importar, organizar o borrar
+        self.drives_used: set = set()                    # unidades leídas en Importar (``drive_watch``)
         self._items: dict = {}                           # carpeta → fila del árbol
         self._before_search: Optional[dict] = None       # carpetas abiertas antes de empezar a buscar
         self._remembered: tuple = (set(), {})            # selección y carpetas abiertas al volver a escanear
         self.preview_open = bool(settings.get("library_preview", True))
+        self._layout = ws.load(settings)                 # ventana y paneles como los dejó el usuario
+        self._shown = False                              # sin haberse mostrado no hay nada que guardar
+        self._layout_timer = QTimer(self)                # al soltar un divisor
+        self._layout_timer.setSingleShot(True)
+        self._layout_timer.setInterval(600)
+        self._layout_timer.timeout.connect(self._save_layout)
+        ws.apply_geometry(self, self._layout)
         self._worker: Optional[TaskWorker] = None        # escaneo (en la barra inferior)
         self._task: Optional[TaskWorker] = None          # mover / borrar (diálogo modal)
         self._columns: dict = {}                         # (ruta, fecha, tamaño) → FrameColumns
@@ -372,6 +378,15 @@ class LibraryWindow(QMainWindow):
         self.read_progress.setAlignment(Qt.AlignCenter)
         self.read_progress.setVisible(False)
         center_lay.addWidget(self.read_progress)
+        self.center_splitter = QSplitter(Qt.Vertical)    # listado arriba, resumen del objeto abajo
+        self.center_splitter.addWidget(center)
+        self.center_splitter.addWidget(self._build_summary_panel())
+        self.center_splitter.setChildrenCollapsible(False)
+        self.center_splitter.setStretchFactor(0, 1)
+        self.center_splitter.setStretchFactor(1, 0)
+        self.center_splitter.setSizes([440, self._layout.get("summary", SUMMARY_HEIGHT)])
+        self.center_splitter.splitterMoved.connect(self._on_summary_moved)
+        center = self.center_splitter
 
         self.preview = PreviewPanel()
         self.preview.setVisible(self.preview_open)
@@ -380,7 +395,9 @@ class LibraryWindow(QMainWindow):
             self.splitter.addWidget(widget)
         self.splitter.setChildrenCollapsible(False)
         self._set_stretch()
-        self.splitter.setSizes([LEFT_WIDTH, 560, 330])
+        self.splitter.setSizes([self._layout.get("tree", LEFT_WIDTH), self._layout.get("center", 560), 330])
+        if "tree" in self._layout:
+            self._splitter_moved = True                  # los anchos son los del usuario: no se reajustan
         lay.addWidget(self.splitter, 1)
         self._update_preview_button()
 
@@ -631,32 +648,11 @@ class LibraryWindow(QMainWindow):
         else:
             item.setExpanded(not item.isExpanded())
 
-    def _summary(self, shown: int) -> str:
-        selected = self.tree.selectedItems()
-        if not selected:
+    def _count_text(self, shown: int) -> str:
+        """Encima del listado, solo cuántos archivos se están viendo; el resto está en el resumen del objeto."""
+        if not self.tree.selectedItems():
             return tr("Elige una carpeta del árbol", "Pick a folder in the tree")
-        objects = self._objects()
-        first = selected[0]
-        owner = first.data(COL_NAME, OBJ_ROLE)
-        stats = []
-        if len(selected) == 1 and first.data(COL_NAME, KIND_ROLE) == lib.NODE_FILTER and owner in objects:
-            found = objects[owner].filters.get(canonical_filter_name(first.text(COL_NAME)))
-            stats = [found] if found else []
-        elif all(i.data(COL_NAME, OBJ_ROLE) in (None, i.data(COL_NAME, PATH_ROLE)) for i in selected):
-            stats = [objects[p].total for p in self.selected_paths()]
-        parts = [plural(shown, "{n} archivo", "{n} archivos", "{n} file", "{n} files")]
-        if stats:
-            total = lib.Stats()
-            for one in stats:
-                for name in ("frames", "seconds", "accepted", "rejected", "unanalyzed"):
-                    setattr(total, name, getattr(total, name) + getattr(one, name))
-                total.nights |= one.nights
-            parts += [tr("{n} tomas", "{n} frames", n=total.frames), lib.format_duration(total.seconds),
-                      tr("{n} aceptadas", "{n} accepted", n=total.accepted),
-                      tr("{n} rechazadas", "{n} rejected", n=total.rejected),
-                      tr("{n} sin analizar", "{n} not analyzed", n=total.unanalyzed),
-                      tr("noches {l}", "nights {l}", l=_nights_text(total.nights))]
-        return "  ·  ".join(parts)
+        return plural(shown, "{n} archivo", "{n} archivos", "{n} file", "{n} files")
 
     def _set_stretch(self) -> None:
         """El espacio sobrante es de la vista previa; plegada, del listado."""
@@ -665,6 +661,170 @@ class LibraryWindow(QMainWindow):
 
     def _on_splitter_moved(self, *_args) -> None:
         self._splitter_moved = True
+        self._layout_timer.start()
+
+    # ------------------------------------------------------- resumen del objeto #
+    def _build_summary_panel(self) -> QWidget:
+        self._summary_ticket = 0
+        self._summary_worker: Optional[TaskWorker] = None
+        self._summary_next: Optional[str] = None         # pedido mientras el hilo aún medía otro
+        self._summary_name = ""
+        self._summary_moved = False
+        panel = QFrame()
+        panel.setObjectName("panel")
+        panel.setStyleSheet("QLabel { background: transparent; }")
+        lay = QVBoxLayout(panel)
+        lay.setContentsMargins(8, 6, 8, 8)
+        head = QHBoxLayout()
+        title = QLabel(tr("Resumen del objeto", "Object summary"))
+        title.setStyleSheet("font-weight: 600;")
+        head.addWidget(title)
+        head.addStretch(1)
+        self.btn_copy_summary = QPushButton(tr("Copiar", "Copy"))
+        self.btn_copy_summary.setToolTip(tr("Copia el resumen como texto", "Copies the summary as text"))
+        self.btn_copy_summary.clicked.connect(self.copy_summary)
+        head.addWidget(self.btn_copy_summary)
+        self.btn_export_summary = QPushButton(tr("Exportar a TXT…", "Export to TXT…"))
+        self.btn_export_summary.clicked.connect(self.export_summary)
+        head.addWidget(self.btn_export_summary)
+        lay.addLayout(head)
+        self.summary_view = QPlainTextEdit()
+        self.summary_view.setReadOnly(True)
+        self.summary_view.setPlaceholderText(tr("Elige un objeto para ver su resumen",
+                                                "Select an object to see its summary"))
+        self.summary_view.setMinimumHeight(60)
+        lay.addWidget(self.summary_view, 1)
+        self.btn_copy_summary.setEnabled(False)
+        self.btn_export_summary.setEnabled(False)
+        return panel
+
+    def _show_summary(self, text: str, name: str = "") -> None:
+        self._summary_name = name
+        if text != self.summary_view.toPlainText():      # sin saltar al principio si no cambió
+            self.summary_view.setPlainText(text)
+        self.btn_copy_summary.setEnabled(bool(text))
+        self.btn_export_summary.setEnabled(bool(text))
+
+    def _summary_owner(self) -> Optional[str]:
+        """El objeto de lo seleccionado en el árbol, si es uno solo."""
+        owners = {item.data(COL_NAME, OBJ_ROLE) for item in self.tree.selectedItems()}
+        owner = owners.pop() if len(owners) == 1 else None
+        return owner if owner in self._objects() else None
+
+    def _update_summary(self) -> None:
+        self._summary_ticket += 1
+        owner = self._summary_owner()
+        if owner is None:
+            self._summary_next = None
+            self._show_summary("")
+            return
+        if self._objects()[owner].name != self._summary_name:
+            self._show_summary("")                       # no dejar a la vista el de otro objeto
+        if self._summary_worker is not None:
+            self._summary_next = owner
+            return
+        obj, ticket = self._objects()[owner], self._summary_ticket
+        book = self._aliases
+        ident = book.id_of(obj.path) if book is not None else obj.name
+        others = tuple(o for o in self._objects().values()
+                       if o is not obj and book is not None and book.id_of(o.path).casefold() == ident.casefold())
+
+        def work(progress, cancelled):
+            return osum.build_text(obj, osum.measure(obj, cancelled), ident, others)
+
+        def ready(text: str) -> None:
+            if ticket == self._summary_ticket:
+                self._show_summary(text, obj.name)
+
+        def finished() -> None:
+            self._summary_worker.deleteLater()
+            self._summary_worker = None
+            if self._summary_next is not None:
+                self._summary_next = None
+                self._update_summary()
+
+        self._summary_worker = TaskWorker(work, parent=self)
+        self._summary_worker.result.connect(ready)
+        self._summary_worker.finished.connect(finished)
+        self._summary_worker.start()
+
+    def _stop_summary(self) -> None:
+        """Deja de recorrer carpetas (se van a mover o se cierra la app)."""
+        self._summary_ticket += 1
+        self._summary_next = None
+        if self._summary_worker is not None:
+            self._summary_worker.cancel()
+            self._summary_worker.wait()
+
+    def copy_summary(self) -> None:
+        text = self.summary_view.toPlainText()
+        if text:
+            QApplication.clipboard().setText(text)
+            self.statusBar().showMessage(tr("Resumen copiado", "Summary copied"), 5000)
+
+    def export_summary(self) -> None:
+        text = self.summary_view.toPlainText()
+        if not text:
+            return
+        folder = M.load_settings().get(SUMMARY_DIR) or ""
+        if not os.path.isdir(folder):
+            folder = QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation)
+        path = self._ask_export_path(str(Path(folder) / osum.file_name(self._summary_name)))
+        if not path:
+            return
+        try:
+            Path(path).write_text(text + ("" if text.endswith("\n") else "\n"), encoding="utf-8")
+        except OSError as exc:
+            QMessageBox.warning(self, M.APP_NAME, tr("No se pudo guardar:", "Could not save:") + f"\n{exc}")
+            return
+        M.save_settings(**{SUMMARY_DIR: str(Path(path).parent)})
+        self.statusBar().showMessage(tr("Resumen guardado en {p}", "Summary saved to {p}", p=path), 8000)
+
+    def _ask_export_path(self, suggested: str) -> str:
+        return QFileDialog.getSaveFileName(self, tr("Exportar resumen", "Export summary"), suggested,
+                                           tr("Texto (*.txt)", "Text (*.txt)"))[0]
+
+    def _on_summary_moved(self, *_args) -> None:
+        self._summary_moved = True
+        self._layout_timer.start()
+
+    # --------------------------------------------------- ventana y paneles #
+    def _restore_panels(self) -> None:
+        """Los anchos guardados, recortados a lo que cabe en la ventana de ahora."""
+        height = sum(self.center_splitter.sizes())
+        if "summary" in self._layout and height > 0:
+            panel = min(self._layout["summary"], max(height - 160, 0))
+            self.center_splitter.setSizes([height - panel, panel])
+        total = sum(self.splitter.sizes())
+        if "tree" not in self._layout or total <= 0:
+            return
+        reserved = PREVIEW_MIN if self.preview_open else 0
+        tree = max(min(self._layout["tree"], total - CENTER_MIN - reserved), 0)
+        if not self.preview_open:
+            self.splitter.setSizes([tree, total - tree, 0])
+            return
+        center = max(min(self._layout.get("center", 560), total - tree - PREVIEW_MIN), CENTER_MIN)
+        self.splitter.setSizes([tree, center, max(total - tree - center, 0)])
+
+    def _save_layout(self) -> None:
+        if not self._shown:
+            return
+        data = dict(self._layout, **ws.current(self))
+        if self._splitter_moved:
+            sizes = self.splitter.sizes()
+            data["tree"] = sizes[0]
+            if self.preview_open:                        # plegada, el listado ocupa también su hueco
+                data["center"] = sizes[1]
+        if self._summary_moved:
+            data["summary"] = self.center_splitter.sizes()[1]
+        self._layout = data
+        M.save_settings(**{ws.SETTING: data})
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        if not self._shown:
+            self._shown = True
+            QTimer.singleShot(0, self._restore_panels)
 
     def _fit_files(self) -> None:
         """Da al listado el ancho de sus columnas y el resto a la vista previa."""
@@ -738,9 +898,8 @@ class LibraryWindow(QMainWindow):
         if chosen is not None:
             self.files.setCurrentItem(chosen)
         self.files.blockSignals(False)
-        text = self._summary(len(rows))
-        self.summary_label.setText(text)
-        self.summary_label.setToolTip(text)
+        self.summary_label.setText(self._count_text(len(rows)))
+        self._update_summary()
         self._show_preview()
         self._size_columns()
         self.reading_headers = bool(pending)
@@ -806,6 +965,7 @@ class LibraryWindow(QMainWindow):
 
     def _release_files(self) -> None:
         """Que no quede ningún archivo abierto (antes de moverlo o borrarlo, y al cerrar)."""
+        self._stop_summary()
         self._header_ticket += 1
         self.reading_headers = False
         self.read_progress.setVisible(False)
@@ -1209,7 +1369,8 @@ class LibraryWindow(QMainWindow):
     def session_at(self, pos) -> Optional[Path]:
         """La sesión de la fila del árbol en ``pos`` (o de la que la contiene); ``None`` si ahí no hay sesión."""
         item = self.tree.itemAt(pos)
-        if item is None or self.base is None or self._busy():
+        if item is None or self.base is None or self._busy() \
+                or self._prepared_owner(item.data(COL_NAME, PATH_ROLE)) is not None:   # en all/: no se suelta nada
             return None
         return cat.session_folder(self.base, item.data(COL_NAME, PATH_ROLE))
 
@@ -1227,7 +1388,8 @@ class LibraryWindow(QMainWindow):
         self._drop_item = item
 
     # ------------------------------------------------------------ importar #
-    def open_import(self, session: Optional[Path] = None, dropped: Optional[list] = None) -> None:
+    def open_import(self, session: Optional[Path] = None, dropped: Optional[list] = None,
+                    drive: Optional[Path] = None) -> None:
         """Importar a la librería elegida (si no hay ninguna, primero se elige). Con ``session``, todo va a esa
         carpeta de sesión."""
         if self._busy():
@@ -1237,13 +1399,15 @@ class LibraryWindow(QMainWindow):
             if self.base is None:
                 return
             if self._busy():                      # primero termina de leerse la librería recién elegida
-                QTimer.singleShot(100, lambda: self.open_import(session, dropped))
+                QTimer.singleShot(100, lambda: self.open_import(session, dropped, drive))
                 return
         settings = dict(M.load_settings(), library_base=str(self.base))
-        dlg = ImportDialog(self, settings, M.save_settings, str(self.base), session=session)
+        dlg = ImportDialog(self, settings, M.save_settings, str(self.base), session=session, drive=drive)
         if dropped:
             dlg.import_dropped(dropped)
         dlg.exec()
+        if dlg.source_drive is not None:
+            self.drives_used.add(dlg.source_drive)
         self._backup_pending = True
         report = dlg.report
         if dlg.ran and report is None:                      # falló a medias: no se sabe qué quedó
@@ -1613,6 +1777,10 @@ class LibraryWindow(QMainWindow):
         menu = QMenu(self)
         open_act = menu.addAction(tr("Abrir ubicación", "Open location"))
         open_act.triggered.connect(lambda _=False: self.open_location(path))
+        owner = self._prepared_owner(path)
+        if owner is not None:                       # en all/: nada que tocar hasta devolver las tomas
+            self._add_restore_action(menu, owner)
+            return menu
         session = cat.session_folder(self.base, path) if self.base is not None else None
         if session is not None:
             import_act = menu.addAction(tr("Importar a esta sesión…", "Import into this session…"))
@@ -1638,6 +1806,50 @@ class LibraryWindow(QMainWindow):
         delete_act.setEnabled(not self._busy())
         delete_act.triggered.connect(lambda _=False: self.delete_selected(view))
         return menu
+
+    # ------------------------------------------------- devolver desde all/ #
+    def _prepared_owner(self, path) -> Optional[str]:
+        """Objeto preparado para apilar (tomas en ``all/``) al que pertenece ``path``; ``None`` si no lo hay."""
+        if path is None:
+            return None
+        path = Path(path)
+        return next((key for key, obj in self._objects().items()
+                     if obj.prepared and (Path(key) == path or Path(key) in path.parents)), None)
+
+    def _blocked_by_all(self, paths: list) -> bool:
+        """Avisa y devuelve ``True`` si algo de ``paths`` es de un objeto en ``all/`` (atajos de teclado y demás)."""
+        owner = next((o for o in map(self._prepared_owner, paths) if o is not None), None)
+        if owner is None:
+            return False
+        QMessageBox.information(self, M.APP_NAME, tr(
+            "{n} está en all/ (preparado para apilar). Usa «Restaurar desde ALL» antes de cambiar nada.",
+            "{n} is in all/ (prepared for stacking). Use “Restore from ALL” before changing anything.",
+            n=self._objects()[owner].name))
+        return True
+
+    def _add_restore_action(self, menu: QMenu, owner: str) -> None:
+        act = menu.addAction(tr("Restaurar desde ALL", "Restore from ALL") + "…")
+        act.setToolTip(tr("Devuelve las tomas de all/ a light/<FILTRO>/", "Moves the frames in all/ back to light/<FILTER>/"))
+        act.setEnabled(not self._busy())
+        act.triggered.connect(lambda _=False, p=owner: self.restore_from_all(p))
+
+    def restore_from_all(self, owner: str) -> None:
+        if self._busy() or owner not in self._objects() or not self._confirm_restore(self._objects()[owner]):
+            return
+        self._restore([owner])
+
+    def _confirm_restore(self, obj) -> bool:
+        box = QMessageBox(QMessageBox.Question, tr("Restaurar desde ALL", "Restore from ALL"),
+                          tr("¿Devolver de all/ las tomas de {n}?", "Move the frames of {n} back from all/?", n=obj.name),
+                          parent=self)
+        box.setInformativeText(tr("Vuelven a light/<FILTRO>/. No se sobrescribe nada: si ya hay un archivo con el mismo "
+                                  "nombre, se le añade un número.\n\n{p}",
+                                  "They go back to light/<FILTER>/. Nothing is overwritten: if a file with the same name "
+                                  "exists, a number is added.\n\n{p}", p=str(obj.path)))
+        yes = box.addButton(tr("Restaurar", "Restore"), QMessageBox.AcceptRole)
+        box.setDefaultButton(box.addButton(tr("Cancelar", "Cancel"), QMessageBox.RejectRole))
+        box.exec()
+        return box.clickedButton() is yes
 
     # ------------------------------------ marcas y copiar (como en el Analizador) #
     def _selected_frames(self) -> list:
@@ -1682,7 +1894,7 @@ class LibraryWindow(QMainWindow):
         by_obj: dict = {}
         for obj, path, _manual in self._selected_frames():
             by_obj.setdefault(obj, []).append(path)
-        if not by_obj:
+        if not by_obj or self._blocked_by_all(list(by_obj)):
             return
         legacy = M.load_settings().get(M.LEGACY_SESSION)
 
@@ -1713,7 +1925,8 @@ class LibraryWindow(QMainWindow):
     # -------------------------------------------------------- alias de objeto #
     def rename_object(self, path) -> None:
         """Pone un alias al objeto: renombra su carpeta en todas las sesiones, con confirmación (``aliases.py``)."""
-        if self._busy() or self.base is None or path is None or Path(path) == self.base:
+        if self._busy() or self.base is None or path is None or Path(path) == self.base \
+                or self._blocked_by_all([path]):
             return
         folder = Path(path)
         title = tr("Cambiar nombre (alias)", "Rename (alias)")
@@ -1778,7 +1991,7 @@ class LibraryWindow(QMainWindow):
         if self._busy() or self.base is None:
             return
         chosen = [item.data(0, PATH_ROLE) for item in view.selectedItems()]
-        if not chosen:
+        if not chosen or self._blocked_by_all(chosen):
             return
         title = tr("Enviar a la Papelera", "Move to Trash")
         plan = ld.plan_delete(chosen, self.base)
@@ -1872,27 +2085,34 @@ class LibraryWindow(QMainWindow):
             self._worker.cancel()
             self._finish_scan()
         self._stop_live()
+        self._stop_summary()
         self._backup_catalog()
+        self._layout_timer.stop()
+        self._save_layout()
         super().closeEvent(event)
 
 
 _WINDOWS: list = []     # ventana principal viva (se sustituye al cambiar de idioma)
 
 
+def watch_drives() -> DriveWatcher:
+    """Al conectar una memoria USB con tomas, abre Importar en la ventana principal (``drive_watch``)."""
+    app = QApplication.instance()
+    watcher = DriveWatcher(lambda: _WINDOWS[0] if _WINDOWS else None, parent=app)
+    app.aboutToQuit.connect(watcher.stop)
+    watcher.start()
+    return watcher
+
+
 def switch_language(old: LibraryWindow, code: str) -> LibraryWindow:
     """Pone el idioma ``code`` y sustituye ``old`` por una ventana nueva con la misma carpeta base."""
     base = str(old.base) if old.base else ""
-    maximized = old.isMaximized()
-    geom = old.geometry()
+    old._save_layout()                                   # la ventana nueva se abre igual que esta
     i18n.set_language(code)
     new = LibraryWindow(base)
     new.offer_restore = old.offer_restore
     new._remembered = old._tree_state()                  # el árbol sigue como estaba
-    if maximized:
-        new.showMaximized()
-    else:
-        new.setGeometry(geom)
-        new.show()
+    ws.show(new, new._layout)
     _WINDOWS[:] = [new]
     old.close()
     old.deleteLater()
@@ -1935,7 +2155,7 @@ def show_library(root_arg: Optional[Path] = None, splash: Optional["Splash"] = N
 
 
 def _open_window(win: LibraryWindow, root_arg: Optional[Path]) -> None:
-    win.showMaximized()
+    ws.show(win, win._layout)
     if root_arg is not None:
         def review() -> None:
             current = _WINDOWS[0]

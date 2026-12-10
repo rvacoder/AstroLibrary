@@ -108,8 +108,12 @@ motivos escritos en español, se convierten al abrirlos. Las notas de referencia
   rechazar tomas buenas por culpa de las esquinas.
 - **Marcas manuales ✋**: acepta o rechaza a mano cualquier toma; la marca se respeta al reanalizar, cambiar de nivel u
   organizar.
-- **Importar** las tomas de la noche desde el USB del ASIAIR / Stellavita (automático) o cualquier carpeta (manual) a una
-  librería: cada toma va a su cámara, sesión, objeto y filtro; darks y bias a la calibración maestra del mes; copiar o
+- **La pantalla principal recuerda** el tamaño y la posición de la ventana, si la usas maximizada o como ventana y
+  el ancho que des a los paneles.
+- **Resumen del objeto** bajo el listado: horas aceptadas y rechazadas, desglose por filtro, noches, equipo, calidad,
+  apilados y peso en disco; con **Copiar** y **Exportar a TXT**.
+- **Importar** las tomas de la noche desde el USB del ASIAIR / Stellavita (automático, se abre al conectarlo) o cualquier
+  carpeta (manual) a una librería: cada toma va a su cámara, sesión, objeto y filtro; darks y bias a la calibración maestra del mes; copiar o
   mover con seguridad y resumen antes de hacer nada.
 - **Organización por filtro**: al analizar, las tomas van solas a `light/<FILTRO>/` o `rejected/`, con nombres de filtro unificados
   (Blue/B → **B**, Hydrogen-alpha/Ha → **Ha**, Sulphur II/S → **SII**…).
@@ -374,6 +378,9 @@ elegida.
   Reconoce por contenido un **ASIAIR** o un **Stellavita**; cualquier otra unidad externa con FITS también aparece.
   El tipo sale de `IMAGETYP` (o del nombre) y el objeto de la carpeta, la secuencia o el nombre del archivo; `IC342`,
   `IC_342` e `IC 342` son el mismo. Las lights sin objeto se importan si escribes el nombre (doble clic en la fila).
+- **Al conectar una memoria USB** (o tarjeta, o disco externo) con tomas FITS, la app abierta lo detecta y abre
+  Importar con esa unidad elegida; no importa nada por sí sola. No cuentan las unidades que ya estaban conectadas al
+  abrirla ni la de la librería, y si está ocupada espera a quedar libre. Se apaga en **Configuración → Importar**.
 - **Manual**: arrastra carpetas, FITS o imágenes a la zona grande, o haz clic para elegir una carpeta (se abre en la última que
   elegiste).
 - **N.I.N.A.**: se leen sus encabezados (el objeto sale de `OBJECT`), sus plantillas de carpetas
@@ -462,7 +469,7 @@ Desde la Biblioteca, sobre la carpeta elegida hacia abajo y con un resumen previ
 |---|---|
 | **ORGANIZE FILES** (en Archivo → Configuración → Mantenimiento) | Ordena sin necesidad de analizar: `light/<FILTRO>/` (y `rejected/` si hay análisis o marcas ✋) |
 | **PREPARAR PARA APILAR** | Mueve las aceptadas de `light/<FILTRO>/` a `all/`, todas juntas, para apilarlas. Solo para un objeto o una de sus carpetas |
-| **RESTAURAR DESDE ALL** | Devuelve las tomas de `all/` a donde estaban |
+| **RESTAURAR DESDE ALL** | Devuelve las tomas de `all/` a donde estaban. En un objeto preparado, también con clic derecho (pide confirmación). Mientras está en `all/`, ese menú solo ofrece «Abrir ubicación» y «Restaurar desde ALL», y no se puede borrar, renombrar ni soltar archivos sobre el objeto |
 
 Para qué sirve `all/`: *Astro Pixel Processor*, *DeepSkyStacker* y *Siril* no buscan en subcarpetas al importar desde
 su interfaz; con los Lights en una sola carpeta se importan y apilan sin ir filtro por filtro. *PixInsight*

@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
 
 from . import catalog as cat
 from . import catalog_backup as bk
+from . import drive_watch
 from . import error_log
 from . import file_organizer as fo
 from . import i18n
@@ -208,6 +209,15 @@ class SettingsDialog(QDialog):
         lay.addWidget(self._note(tr(
             "Al arrastrar sobre una sesión, la confirmación empieza con esta opción y puedes cambiarla ahí.",
             "When dropping onto a session, the confirmation starts with this option and you can change it there.")))
+        lay.addSpacing(12)
+        self.open_on_usb = QCheckBox(tr("Abrir Importar al conectar una memoria USB",
+                                        "Open Import when a USB drive is connected"))
+        self.open_on_usb.setChecked(drive_watch.enabled(settings))
+        self.open_on_usb.toggled.connect(lambda on: self._save(**{drive_watch.SETTING: on}))
+        lay.addWidget(self.open_on_usb)
+        lay.addWidget(self._note(tr(
+            "También tarjetas y discos externos con tomas FITS (ASIAIR, Stellavita u otros). No importa nada por sí solo.",
+            "Cards and external disks with FITS frames too (ASIAIR, Stellavita or others). Nothing is imported by itself.")))
         lay.addSpacing(12)
         form = QFormLayout()
         self.gap_days = QSpinBox()

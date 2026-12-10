@@ -3048,7 +3048,7 @@ def main() -> int:
     apply_preferences(settings)
     apply_theme(app, themes.colors(settings))
     i18n.set_language(initial_language(settings, QLocale.system().name()))
-    from .library_window import show_library  # aquí: library_window importa este módulo
+    from .library_window import show_library, watch_drives  # aquí: library_window importa este módulo
     from .splash import Splash
     arg = Path(sys.argv[1]) if len(sys.argv) > 1 else None
     splash = Splash()
@@ -3062,6 +3062,7 @@ def main() -> int:
         QMessageBox.critical(None, APP_NAME, tr("No se pudo abrir la app: {e}", "The app could not be opened: {e}",
                                                 e=exc))
         return 1
+    watch_drives()
     return app.exec()
 
 

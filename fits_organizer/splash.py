@@ -76,7 +76,7 @@ class Splash(QWidget):
         version.setStyleSheet("background: transparent;")
         foot.addWidget(version, 0, Qt.AlignBottom)
         foot.addStretch(1)
-        foot.addWidget(logo_label(AUTHOR_LOGO, 120, card=True))
+        foot.addWidget(logo_label(AUTHOR_LOGO, 120, adapt=True))
         lay.addLayout(foot)
 
     def _set(self, key: str, state: str, text: str = "") -> None:

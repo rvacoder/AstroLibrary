@@ -212,8 +212,10 @@ class EquipmentDialog(QDialog):
 
 class ImportDialog(QDialog):
     def __init__(self, parent, settings: dict, save_settings: Callable, start_dir: str = "",
-                 drives_provider: Optional[Callable] = None, session: Optional[Path] = None):
+                 drives_provider: Optional[Callable] = None, session: Optional[Path] = None,
+                 drive: Optional[Path] = None):
         super().__init__(parent)
+        self._preselect = Path(drive) if drive else None      # la unidad recién conectada
         self.session = Path(session) if session else None      # «Importar a esta sesión»
         self._target = None                                    # catalog.Session leída del disco
         self.setWindowTitle(tr("Importar tomas", "Import frames") if self.session is None else
@@ -748,8 +750,10 @@ class ImportDialog(QDialog):
             it.setFlags(Qt.NoItemFlags)
             it.setToolTip(it.text())
             self.source_list.addItem(it)
-        elif len(found) == 1 and self.btn_auto.isChecked():
-            self.source_list.setCurrentRow(0)
+        elif self.btn_auto.isChecked():
+            new = next((i for i, (src, _l) in enumerate(found) if Path(src.drive) == self._preselect), None)
+            if new is not None or len(found) == 1:
+                self.source_list.setCurrentRow(new or 0)
 
     def _on_source_picked(self, row: int) -> None:
         it = self.source_list.item(row) if row >= 0 else None
@@ -1162,6 +1166,11 @@ class ImportDialog(QDialog):
     @property
     def report(self) -> Optional[im.ImportReport]:
         return self._report
+
+    @property
+    def source_drive(self) -> Optional[Path]:
+        """Unidad que se llegó a leer en Automático."""
+        return Path(self._source.drive) if self._source is not None else None
 
     @property
     def plan_base(self) -> Optional[Path]:

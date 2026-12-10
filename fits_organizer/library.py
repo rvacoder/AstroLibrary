@@ -80,6 +80,22 @@ class Stats:
 
 
 @dataclass
+class Shot:
+    """Lo que el resumen del objeto necesita de cada toma."""
+    filter: str
+    seconds: float
+    state: str
+    size: int = 0
+    fwhm: Optional[float] = None
+    snr: Optional[float] = None
+    focal: Optional[float] = None
+    gain: Optional[float] = None
+    temperature: Optional[float] = None
+    camera: str = ""                                 # INSTRUME / TELESCOP: solo si las carpetas no lo dicen
+    telescope: str = ""
+
+
+@dataclass
 class LibraryObject:
     name: str
     path: Path
@@ -96,6 +112,8 @@ class LibraryObject:
     session: str = ""                                # nombre de la carpeta Session_…
     prepared: bool = False                           # hay tomas en all/ (preparado para apilar)
     columns: dict = field(default_factory=dict)      # (ruta, fecha, tamaño) → FrameColumns, ya leído al escanear
+    shots: list = field(default_factory=list)        # Shot por toma
+    calibration_bytes: int = 0
 
 
 @dataclass
@@ -192,11 +210,16 @@ def scan_object(folder: Path, progress: ProgressCb = _noop, cancelled: CancelCb 
         kind = im.kind_from_imagetyp(getattr(f.detection, "imagetyp", ""))
         if kind in CALIB_KINDS:
             obj.calibration_inside += 1
+            try:
+                obj.calibration_bytes += f.path.stat().st_size
+            except OSError:
+                pass
             continue
         name = canonical_filter_name(f.folder_filter or f.filter_raw, settings)
+        size = 0
         try:
             info = f.path.stat()
-            mtime = info.st_mtime
+            mtime, size = info.st_mtime, info.st_size
         except OSError:
             mtime = None
         else:
@@ -207,6 +230,8 @@ def scan_object(folder: Path, progress: ProgressCb = _noop, cancelled: CancelCb 
         seconds, state = float(f.exptime or 0.0), _state_of(f)
         obj.total.add(seconds, state, night)
         obj.filters.setdefault(name, Stats()).add(seconds, state, night)
+        obj.shots.append(Shot(name, seconds, state, size, f.fwhm, f.snr, f.focal_mm, f.gain_setting, f.temperature,
+                              f.instrume or "", f.telescope or ""))
     return obj
 
 

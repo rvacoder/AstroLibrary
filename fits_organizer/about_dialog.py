@@ -11,8 +11,8 @@ from __future__ import annotations
 from typing import Optional
 
 from PySide6.QtCore import Qt, QUrl
-from PySide6.QtGui import QDesktopServices, QPixmap
-from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea,
+from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPalette, QPixmap
+from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea,
                                QVBoxLayout, QWidget)
 
 from . import RESOURCE_DIR, __version__
@@ -24,10 +24,19 @@ LICENSE_PATH = RESOURCE_DIR / "LICENSE"
 THIRD_PARTY_DIR = RESOURCE_DIR / "third_party_licenses"      # LGPL y demás avisos de las bibliotecas
 ISSUES_URL = "https://github.com/rvacoder/AstroLibrary/issues"
 LICENSE_URL = "https://polyformproject.org/licenses/noncommercial/1.0.0"
-CARD = "#0b0d11"        # el logo del desarrollador es blanco: siempre sobre fondo oscuro, sea cual sea el tema
 
 
-def logo_label(path, width: int, card: bool = False) -> QLabel:
+def _tinted(pix: QPixmap, color: QColor) -> QPixmap:
+    """La silueta de ``pix`` (su transparencia) pintada de ``color``."""
+    out = QPixmap(pix)
+    painter = QPainter(out)
+    painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+    painter.fillRect(out.rect(), color)
+    painter.end()
+    return out
+
+
+def logo_label(path, width: int, adapt: bool = False) -> QLabel:
     """Etiqueta con la imagen a ``width`` px (nítida en pantallas de alta densidad). Vacía si falta el archivo."""
     label = QLabel()
     label.setAlignment(Qt.AlignCenter)
@@ -35,12 +44,12 @@ def logo_label(path, width: int, card: bool = False) -> QLabel:
     if not pix.isNull():
         ratio = label.devicePixelRatioF()
         pix = pix.scaledToWidth(round(width * ratio), Qt.SmoothTransformation)
+        palette = QApplication.palette()
+        if adapt and palette.color(QPalette.Window).lightness() > 127:    # logo blanco sobre un tema claro
+            pix = _tinted(pix, palette.color(QPalette.WindowText))
         pix.setDevicePixelRatio(ratio)
         label.setPixmap(pix)
-    if card:
-        label.setStyleSheet(f"background: {CARD}; border-radius: 8px; padding: 8px 12px;")
-    else:
-        label.setStyleSheet("background: transparent;")
+    label.setStyleSheet("background: transparent;")
     return label
 
 
@@ -62,6 +71,10 @@ def about_paragraphs() -> list[str]:
            "This app is free, made by an astrophotographer for other astrophotographers. I’m not looking to make money "
            "with it: I share it hoping it saves you hours of work, keeps your sessions in order and leaves you more "
            "time for what matters, pointing the telescope and enjoying the result."),
+        tr("Astro Library importa tus tomas directamente desde un ASIAIR, un Stellavita y cualquier memoria USB o unidad "
+           "externa con archivos FITS: al conectarla, la detecta y te ofrece importar.",
+           "Astro Library imports your frames straight from an ASIAIR, a Stellavita and any USB stick or external drive "
+           "with FITS files: plug it in and it detects it and offers to import."),
         tr("Está en constante evolución y se alimenta de lo que viven otros astrofotógrafos con equipos y flujos de "
            "trabajo distintos al mío. Si encuentras un fallo, tienes una idea o algo no funciona con tu cámara, abre "
            "un comentario en el repositorio de GitHub; es la vía para contactarme, ya que no puedo dedicarle mucho "
@@ -131,7 +144,7 @@ class AboutDialog(QDialog):
         titles.addStretch(1)
         head.addLayout(titles)
         head.addStretch(1)
-        head.addWidget(logo_label(AUTHOR_LOGO, 180, card=True))
+        head.addWidget(logo_label(AUTHOR_LOGO, 180, adapt=True))
         lay.addLayout(head)
 
         body = QWidget()

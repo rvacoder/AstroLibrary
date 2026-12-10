@@ -92,6 +92,39 @@ def windows_external_letters(letters: str, system_letter: str,
     return [c for c in letters if c.upper() != system_letter.upper() and windows_bus_is_external(bus_type(c))]
 
 
+def mounted_volumes() -> list[Path]:
+    """Volúmenes montados que podrían ser externos (sin mirar el bus: es barato y vale para vigilar altas). Windows:
+    unidades extraíbles o fijas con soporte puesto, sin la del sistema; macOS: ``/Volumes``."""
+    if sys.platform.startswith("win"):
+        import ctypes
+        kernel = ctypes.windll.kernel32           # type: ignore[attr-defined]
+        old = kernel.SetErrorMode(0x0001)
+        try:
+            mask = kernel.GetLogicalDrives()
+            system = os.environ.get("SystemDrive", "C:")[:1].upper()
+            return [Path(f"{c}:\\") for i, c in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+                    if mask & (1 << i) and c != system and kernel.GetDriveTypeW(f"{c}:\\") in (2, 3)
+                    and os.path.isdir(f"{c}:\\")]
+        finally:
+            kernel.SetErrorMode(old)
+    found: list[Path] = []
+    if sys.platform == "darwin" and Path("/Volumes").is_dir():
+        for p in sorted(Path("/Volumes").iterdir()):
+            try:
+                if p.is_dir() and not os.path.samefile(p, "/"):
+                    found.append(p)
+            except OSError:
+                continue
+    return found
+
+
+def is_external(volume: Path) -> bool:
+    """¿El volumen está en un bus externo (USB, SD…)? Si no se puede saber, no."""
+    if sys.platform.startswith("win"):
+        return windows_bus_is_external(windows_bus_type(str(volume)[:1]))
+    return sys.platform == "darwin" and mac_info_is_external(mac_disk_info(volume))
+
+
 def external_drives() -> list[Path]:
     """Raíces de las unidades externas montadas. En otros sistemas no se determina el bus: lista vacía."""
     if sys.platform.startswith("win"):
