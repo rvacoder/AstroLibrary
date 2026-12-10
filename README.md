@@ -94,6 +94,8 @@ filter table (`data/filters.json`) are only in Spanish.
 
 ## Features
 
+- **Start screen** showing what is being loaded, which opens the app with the library already read, and **About**
+  (ⓘ button or Help menu) with the version, the license and the link to [comment on GitHub](https://github.com/rvacoder/AstroLibrary/issues).
 - **Library** as the main screen: your library sorted by camera, year, session and target, with frames, integration,
   nights and calibration; from it you import and organize.
 - **Blink viewer** with Play/Pause, speed from 0.1 to 2 s, zoom and PixInsight-style automatic stretch (STF).
@@ -673,7 +675,7 @@ The other tests in `tests/` use Qt in offscreen mode (`QT_QPA_PLATFORM=offscreen
 
 ## License
 
-Copyright (c) 2026 Vandrac.
+Copyright (c) 2026 AstroVandrac.
 
 Astro Library is distributed under the **[PolyForm Noncommercial 1.0.0](LICENSE)** license. You may use, study,
 modify and share it **for any noncommercial purpose**: personal use, hobby, research, education or nonprofit
@@ -683,3 +685,7 @@ line.
 
 Note that, because of that restriction, this license is **not "open source" under the OSI definition**: the code is
 visible and can be modified, but not for commercial purposes.
+
+The app uses third-party libraries under their own licenses: PySide6 / Qt (LGPL v3), `sep` (LGPL v3 or later),
+numpy and astropy (BSD), pyqtgraph (MIT), Send2Trash (BSD) and pywin32 (PSF). Their texts and notices are in
+[`third_party_licenses/`](third_party_licenses/README.md), which is also included in the Windows `.zip`.

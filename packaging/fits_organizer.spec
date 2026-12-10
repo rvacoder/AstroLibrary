@@ -13,7 +13,10 @@ datas = [(str(ROOT / "data" / "filters.json"), "data"),
          (str(ROOT / "data" / "cameras.json"), "data"),
          (str(ROOT / "data" / "telescopes.json"), "data"),
          (str(ROOT / "assets" / "fits_organizer.ico"), "assets"),
-         (str(ROOT / "assets" / "fits_organizer.png"), "assets")]
+         (str(ROOT / "assets" / "fits_organizer.png"), "assets"),
+         (str(ROOT / "assets" / "astrovandrac_logo.png"), "assets"),
+         (str(ROOT / "LICENSE"), "."),
+         (str(ROOT / "third_party_licenses"), "third_party_licenses")]
 binaries = []
 hiddenimports = collect_submodules("fits_organizer") + ["PySide6.QtSvg"]
 

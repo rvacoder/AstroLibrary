@@ -42,6 +42,7 @@ from . import library as lib
 from . import library_delete as ld
 from . import library_ops as ops
 from . import main as M
+from .about_dialog import AboutDialog
 from . import repair
 from . import stack_detect as sd
 from . import structure as st
@@ -227,6 +228,8 @@ class _FileItem(QTreeWidgetItem):
 
 
 class LibraryWindow(QMainWindow):
+    scan_done = Signal()                             # el árbol ya tiene el resultado de un escaneo (o su error)
+
     def __init__(self, base: Optional[str] = None):
         super().__init__()
         self.setWindowTitle(M.APP_NAME)
@@ -292,7 +295,13 @@ class LibraryWindow(QMainWindow):
         self.btn_settings.setObjectName("gear")
         self.btn_settings.setToolTip(tr("Configuración (Ctrl+,)", "Settings (Ctrl+,)"))
         self.btn_settings.setAccessibleName(tr("Configuración", "Settings"))
-        head.addWidget(self.btn_settings)
+        self.btn_about = QPushButton("ⓘ")
+        self.btn_about.setObjectName("gear")
+        self.btn_about.setToolTip(tr("Acerca de Astro Library", "About Astro Library"))
+        self.btn_about.setAccessibleName(tr("Acerca de", "About"))
+        self.btn_about.clicked.connect(lambda _=False: self.show_about())
+        head.addWidget(self.btn_about)
+        head.addWidget(self.btn_settings)        # el engrane sigue arriba a la derecha
         lay.addLayout(head)
 
         self.tree = QTreeWidget()
@@ -471,6 +480,14 @@ class LibraryWindow(QMainWindow):
         act_quit.setMenuRole(QAction.QuitRole)           # macOS: va al menú de la app (⌘Q)
         act_quit.triggered.connect(self.close)
         menu.addAction(act_quit)
+        help_menu = self.menuBar().addMenu(tr("A&yuda", "&Help"))
+        act_about = QAction(tr("Acerca de Astro Library…", "About Astro Library…"), self)
+        act_about.setMenuRole(QAction.AboutRole)         # macOS: va al menú de la app
+        act_about.triggered.connect(lambda _=False: self.show_about())
+        help_menu.addAction(act_about)
+
+    def show_about(self) -> None:
+        AboutDialog(self).exec()
 
     # ------------------------------------------------------------- estado #
     def _busy(self) -> bool:
@@ -907,6 +924,7 @@ class LibraryWindow(QMainWindow):
         self._finish_scan()
         self.notes.setText(tr("No se pudo escanear la carpeta: {e}", "Could not scan the folder: {e}",
                               e=text.strip().splitlines()[-1]))
+        self.scan_done.emit()
 
     def _remember_columns(self, objects: list) -> None:
         """Lo que el escaneo (en su hilo) ya leyó de cada toma no se vuelve a leer al elegir su carpeta."""
@@ -935,6 +953,7 @@ class LibraryWindow(QMainWindow):
         if self.offer_restore:
             self.offer_restore = False
             QTimer.singleShot(0, self._offer_restore)
+        self.scan_done.emit()
 
     def _on_refreshed(self, results: list) -> None:
         self._finish_scan()
@@ -1880,10 +1899,42 @@ def switch_language(old: LibraryWindow, code: str) -> LibraryWindow:
     return new
 
 
-def show_library(root_arg: Optional[Path] = None) -> LibraryWindow:
-    """Abre la pantalla principal. Con ``root_arg`` (carpeta en la línea de órdenes) abre además su revisión."""
-    win = LibraryWindow()
+def show_library(root_arg: Optional[Path] = None, splash: Optional["Splash"] = None) -> LibraryWindow:
+    """Abre la pantalla principal. Con ``root_arg`` (carpeta en la línea de órdenes) abre además su revisión.
+    Con ``splash``, la ventana no se muestra hasta tener la librería leída; mientras, el avance va en el splash."""
+    if splash is None:
+        win = LibraryWindow()
+        _WINDOWS[:] = [win]
+        _open_window(win, root_arg)
+        return win
+
+    app = QApplication.instance()
+    app.setQuitOnLastWindowClosed(False)          # un aviso cerrado antes de mostrar la ventana no cierra la app
+    made: list = []
+    if not splash.run("window", lambda: made.append(LibraryWindow())):
+        splash.finish()
+        app.setQuitOnLastWindowClosed(True)
+        raise RuntimeError(splash.detail.text())
+    win = made[0]
     _WINDOWS[:] = [win]
+
+    def reveal() -> None:
+        win.scan_done.disconnect(reveal)
+        splash.done("scan", win.scan is not None or win.base is None)
+        _open_window(win, root_arg)
+        splash.finish()
+        app.setQuitOnLastWindowClosed(True)
+
+    win.scan_done.connect(reveal)
+    splash.begin("scan")
+    if win._worker is None:                        # sin librería elegida (o inaccesible): no hay nada que leer
+        reveal()
+    else:
+        win._worker.progress.connect(splash.progress)
+    return win
+
+
+def _open_window(win: LibraryWindow, root_arg: Optional[Path]) -> None:
     win.showMaximized()
     if root_arg is not None:
         def review() -> None:
@@ -1894,4 +1945,3 @@ def show_library(root_arg: Optional[Path] = None) -> LibraryWindow:
             current.open_review(root_arg)
 
         QTimer.singleShot(0, review)
-    return win

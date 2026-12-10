@@ -16,6 +16,7 @@ from datetime import datetime
 import html
 import json
 import sys
+import traceback
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -3048,9 +3049,25 @@ def main() -> int:
     apply_theme(app, themes.colors(settings))
     i18n.set_language(initial_language(settings, QLocale.system().name()))
     from .library_window import show_library  # aquí: library_window importa este módulo
+    from .splash import Splash
     arg = Path(sys.argv[1]) if len(sys.argv) > 1 else None
-    show_library(arg if arg is not None and arg.is_dir() else None)
+    splash = Splash()
+    splash.show()
+    splash.done("settings")
+    splash.run("catalogs", _load_catalogs)
+    try:
+        show_library(arg if arg is not None and arg.is_dir() else None, splash)
+    except Exception as exc:  # noqa: BLE001 - sin pantalla principal no hay app: se explica y se sale
+        error_log.write(traceback.format_exc())
+        QMessageBox.critical(None, APP_NAME, tr("No se pudo abrir la app: {e}", "The app could not be opened: {e}",
+                                                e=exc))
+        return 1
     return app.exec()
+
+
+def _load_catalogs() -> None:
+    eq.get_db()
+    eq.telescope_catalog()
 
 
 if __name__ == "__main__":

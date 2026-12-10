@@ -93,6 +93,8 @@ motivos escritos en español, se convierten al abrirlos. Las notas de referencia
 
 ## Características
 
+- **Pantalla de inicio** que muestra lo que se va cargando y abre la app ya con la librería leída, y **Acerca de**
+  (botón ⓘ o menú Ayuda) con la versión, la licencia y el enlace para [comentar en GitHub](https://github.com/rvacoder/AstroLibrary/issues).
 - **Biblioteca** como pantalla principal: tu librería ordenada por cámara, año, sesión y objeto, con tomas,
   integración, noches y calibración; desde ella se importa y se organiza.
 - **Visor Blink** con Play/Pause, velocidad de 0.1 a 2 s, zoom y estiramiento automático estilo PixInsight (STF).
@@ -672,7 +674,7 @@ Las demás pruebas de `tests/` usan Qt en modo offscreen (`QT_QPA_PLATFORM=offsc
 
 ## Licencia
 
-Copyright (c) 2026 Vandrac.
+Copyright (c) 2026 AstroVandrac.
 
 Astro Library se distribuye bajo la licencia **[PolyForm Noncommercial 1.0.0](LICENSE)**. Puedes usarlo, estudiarlo,
 modificarlo y compartirlo **para cualquier fin no comercial**: uso personal, afición, investigación, educación u
@@ -682,3 +684,7 @@ de pago, etc.) sin un permiso aparte del autor. Si lo redistribuyes, incluye el 
 
 Ten en cuenta que, por esa restricción, esta licencia **no es «open source» según la definición de la OSI**: el código
 es visible y se puede modificar, pero no para fines comerciales.
+
+La app usa bibliotecas de terceros con sus propias licencias: PySide6 / Qt (LGPL v3), `sep` (LGPL v3 o posterior),
+numpy y astropy (BSD), pyqtgraph (MIT), Send2Trash (BSD) y pywin32 (PSF). Sus textos y avisos están en
+[`third_party_licenses/`](third_party_licenses/README.md), que también va en el `.zip` de Windows.

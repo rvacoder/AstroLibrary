@@ -41,6 +41,8 @@ def _user_data_dir() -> Path:
     return base / "Fits Organizer"      # nombre anterior de la app: se conserva para no perder los ajustes
 
 
+__version__ = "1.0.0"
+
 if FROZEN:
     APP_DIR = Path(sys.executable).resolve().parent
     RESOURCE_DIR = Path(getattr(sys, "_MEIPASS", APP_DIR))
