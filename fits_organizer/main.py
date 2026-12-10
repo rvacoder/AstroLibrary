@@ -1440,7 +1440,7 @@ class MainWindow(QMainWindow):
         left_lay = QVBoxLayout(left)
         left_lay.setContentsMargins(8, 8, 8, 8)
 
-        filt = QHBoxLayout()
+        filt = self.filter_row = QHBoxLayout()
         self.status_group = QButtonGroup(self)
         self.status_group.setExclusive(True)
         for i, text in enumerate(status_button_labels()):
@@ -1451,13 +1451,21 @@ class MainWindow(QMainWindow):
                 b.setChecked(True)
             self.status_group.addButton(b, i)
             filt.addWidget(b)
+        # Comparar la toma elegida con la mejor de su filtro: entre los botones de estado y el selector de filtros
+        self.btn_compare = QPushButton("⇔ " + compare_text())
+        self.btn_compare.setFocusPolicy(Qt.NoFocus)
+        self.btn_compare.setEnabled(False)
+        filt.addStretch(1)
+        filt.addWidget(self.btn_compare)
         filt.addStretch(1)
         self.filter_combo = QComboBox()
         self.filter_combo.addItem(tr("Todos los Filtros", "All Filters"), None)
-        self.filter_combo.setMinimumWidth(160)
+        self.filter_combo.setMinimumWidth(120)
         self.filter_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.filter_combo.setMinimumContentsLength(14)
+        self.filter_combo.setMinimumContentsLength(9)
         filt.addWidget(self.filter_combo)
+        for button in (*self.status_group.buttons(), self.btn_compare):      # compactos: caben cinco en la fila
+            button.setStyleSheet("QPushButton { padding-left: 6px; padding-right: 6px; }")
         left_lay.addLayout(filt)
 
         self.table = FramesTable()
@@ -1488,15 +1496,7 @@ class MainWindow(QMainWindow):
         self.btn_trash_rejected.setFocusPolicy(Qt.NoFocus)
         trash_lay.addWidget(self.btn_trash_rejected)
         self.trash_row.setVisible(False)
-        # Comparar la toma elegida con la mejor de su filtro (siempre visible, junto a la fila anterior)
-        self.btn_compare = QPushButton("⇔ " + compare_text())
-        self.btn_compare.setFocusPolicy(Qt.NoFocus)
-        self.btn_compare.setEnabled(False)
-        compare_row = QHBoxLayout()
-        compare_row.addWidget(self.btn_compare)
-        compare_row.addStretch(1)
-        compare_row.addWidget(self.trash_row)
-        left_lay.addLayout(compare_row)
+        left_lay.addWidget(self.trash_row)
 
         # Resumen del análisis por filtro (sustituye al antiguo "FILTRO: aceptadas/total" de la barra superior)
         sum_head = QHBoxLayout()
@@ -1530,7 +1530,8 @@ class MainWindow(QMainWindow):
 
         # Proporción pedida por el usuario: lista 2/5 · visor 3/5 (se mantiene al redimensionar / maximizar;
         # arrastrar el divisor cambia la proporción durante la sesión, Ver → Restablecer la vuelve a 2/5)
-        left.setMinimumWidth(LEFT_MIN_W)
+        self.left_panel = left
+        self._fit_left_panel()
         left.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         right.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         splitter = RatioSplitter(LEFT_RATIO)
@@ -1711,6 +1712,13 @@ class MainWindow(QMainWindow):
             text += f" · {self._cache_info}"
         self.summary_status.setText(text)
 
+    def _fit_left_panel(self) -> None:
+        """El panel de la lista nunca es más estrecho que su fila de filtros, para que no se corten los botones."""
+        panel = getattr(self, "left_panel", None)
+        if panel is not None:
+            self.filter_row.invalidate()
+            panel.setMinimumWidth(max(LEFT_MIN_W, self.filter_row.sizeHint().width() + 20))
+
     def _update_status_counts(self) -> None:
         """«Todas (X)», «Aceptadas (X)», «Rechazadas (X)» con las tomas del filtro elegido en el combo."""
         name = self.filter_combo.currentData()
@@ -1718,6 +1726,7 @@ class MainWindow(QMainWindow):
         n_ok = sum(1 for f in frames if f.useful)
         for i, n in enumerate((len(frames), n_ok, len(frames) - n_ok)):
             self.status_group.button(i).setText(f"{status_button_labels()[i]} ({n})")
+        self._fit_left_panel()
         self._update_trash_button()
 
     def _update_trash_button(self) -> None:

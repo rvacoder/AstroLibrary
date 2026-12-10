@@ -437,15 +437,17 @@ botones **Todas · Aceptadas · Rechazadas** filtran la lista por estado.
 
 El clic derecho en la lista ofrece además «Mostrar en el Explorador/Finder», «Copiar nombre» y «Copiar ruta completa».
 
-**Comparar con la mejor** (botón bajo la lista, o clic derecho) pone la toma elegida junto a **la mejor de su filtro**:
+**Comparar con la mejor** (botón sobre la lista, o clic derecho) pone la toma elegida junto a **la mejor de su filtro**:
 la aceptada con mayor puntuación. La puntuación compara cada métrica con la mediana de las aceptadas del filtro (FWHM
 35 %, SNR 25 %, excentricidad 20 %, estrellas 10 %, fondo 10 %); 100 es una toma típica y no cambia ningún estado.
 
 - Es una **cortina**: la mejor a la izquierda, la elegida a la derecha. El zoom y el desplazamiento son comunes.
 - Las dos se **alinean por sus estrellas** (giro, escala, desplazamiento y volteo; hacen falta 12 coincidentes). Si no se
   puede, se muestran sin alinear y con un aviso.
-- Puedes **girar 90° / 180° y voltear** la comparada, la mejor o las dos (p. ej. tras un cambio de meridiano). Es solo
-  para verlas: los archivos no se modifican.
+- Mientras se leen y alinean se ve **Alineando…**; puedes cerrar la ventana sin esperar.
+- **Cada imagen tiene sus propios botones** para girar 90° / 180° y voltear. Si al girar una dejan de estar alineadas,
+  **Realinear** las vuelve a superponer y **Restablecer** quita todos los giros. Es solo para verlas: los archivos no se
+  modifican.
 
 ### 4. Organizar
 

@@ -436,7 +436,7 @@ buttons filter the list by status.
 
 Right-clicking the list also offers "Show in Explorer/Finder", "Copy name" and "Copy full path".
 
-**Compare with best** (button under the list, or right click) puts the selected frame next to **the best one of its
+**Compare with best** (button above the list, or right click) puts the selected frame next to **the best one of its
 filter**: the accepted frame with the highest score. The score compares each metric with the median of the accepted
 frames of that filter (FWHM 35 %, SNR 25 %, eccentricity 20 %, stars 10 %, background 10 %); 100 is a typical frame and
 no status changes.
@@ -444,8 +444,9 @@ no status changes.
 - It is a **curtain**: the best on the left, the selected one on the right. Zoom and pan are shared.
 - Both are **aligned by their stars** (rotation, scale, shift and mirroring; 12 matching stars are needed). If that is
   not possible, they are shown unaligned, with a warning.
-- You can **rotate 90° / 180° and mirror** the compared frame, the best one or both (e.g. after a meridian flip). It is
-  only for viewing: the files are not modified.
+- While they are read and aligned you see **Aligning…**; you can close the window without waiting.
+- **Each image has its own buttons** to rotate 90° / 180° and mirror. If turning one breaks the alignment, **Realign**
+  overlays them again and **Reset** removes every turn. It is only for viewing: the files are not modified.
 
 ### 4. Organize
 

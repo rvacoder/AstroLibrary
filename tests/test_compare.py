@@ -42,7 +42,7 @@ def moved(stars, degrees, dx=0.0, dy=0.0):
 
 
 def main():
-    from PySide6.QtWidgets import QApplication, QMenu
+    from PySide6.QtWidgets import QApplication, QLabel, QMenu
     from fits_organizer import frame_score, i18n, star_align
     from fits_organizer import main as M
     from fits_organizer.compare_dialog import CompareDialog
@@ -108,8 +108,18 @@ def main():
     app.processEvents()
     check(not win.btn_compare.isEnabled() and win.btn_compare.text().endswith("Comparar con la mejor"),
           "botón apagado sin tomas")
+    x = lambda w: w.mapTo(win, w.rect().topLeft()).x()
+    y = lambda w: w.mapTo(win, w.rect().center()).y()
+    rejected = win.status_group.button(2)
+    check(x(rejected) < x(win.btn_compare) < x(win.filter_combo) and abs(y(rejected) - y(win.btn_compare)) < 6,
+          "entre «Rechazadas» y el selector de filtros")
     win.model.set_frames(frames)
     win._update_filter_combo()
+    win._on_model_data_changed()
+    app.processEvents()
+    row = [win.status_group.button(i) for i in range(3)] + [win.btn_compare, win.filter_combo]
+    check(all(w.width() >= w.sizeHint().width() - 1 for w in row),
+          f"ningún botón de la fila se corta {[(w.width(), w.sizeHint().width()) for w in row]}")
 
     def pick(f):
         win._select_uid(f.uid)
@@ -135,6 +145,12 @@ def main():
     def open_dialog(f):
         dlg = CompareDialog(win, best, f, table, True, {"bg": M.BG, "accent": M.ACCENT})
         dlg.show()
+        app.processEvents()
+        check(dlg.loading.isVisible() and dlg.loading.bar.maximum() == 0 and "Alineando" in dlg.loading.text.text(),
+              "indicador de carga mientras alinea")
+        if SHOTS:
+            SHOTS.mkdir(parents=True, exist_ok=True)
+            dlg.grab().save(str(SHOTS / "comparar_cargando.png"))
         end = time.time() + 60
         while not dlg.ready and time.time() < end:
             app.processEvents()
@@ -154,7 +170,12 @@ def main():
     check(dlg.match is not None and "Alineadas" in dlg.notice.text(), "alinea la girada 180°")
     check("mejor.fits" in dlg.label_best.text() and "girada.fits" in dlg.label_other.text()
           and "puntuación" in dlg.label_other.text(), "dice qué toma es cada lado")
-    check(dlg.target.currentData() == "both" and all(b.isEnabled() for b in dlg.buttons), "giros disponibles")
+    a_buttons, b_buttons = dlg.turn_buttons["a"], dlg.turn_buttons["b"]
+    check(not dlg.loading.isVisible() and all(bt.isEnabled() for bt in a_buttons + b_buttons), "giros en cada imagen")
+    check(not hasattr(dlg, "target") and not any("Rueda" in l.text() for l in dlg.findChildren(QLabel)),
+          "sin selector ni instrucciones")
+    check(a_buttons[0].mapTo(dlg, a_buttons[0].rect().topLeft()).x() < dlg.width() / 2
+          < b_buttons[0].mapTo(dlg, b_buttons[0].rect().topLeft()).x(), "cada grupo en su lado")
     dlg.slider.setValue(250)
     check(abs(view.split - 0.25) < 1e-6, "la cortina sigue al deslizador")
     img = view.grab().toImage()
@@ -163,11 +184,18 @@ def main():
     check(max(row) > 0, "se pinta")
     shot(dlg, "comparar_alineadas.png")
     start = {k: m_.copy() for k, m_ in view.matrix.items()}
-    relative = np.linalg.inv(start["a"]) @ start["b"]
-    dlg.btn_right.click()
-    check(np.allclose(np.linalg.inv(view.matrix["a"]) @ view.matrix["b"], relative), "girar las dos no las desalinea")
-    check(not np.allclose(view.matrix["a"], start["a"]), "y se ven giradas")
-    dlg.btn_mirror.click()
+    check(view.is_aligned() and not dlg.btn_realign.isEnabled(), "alineadas: nada que realinear")
+    b_buttons[1].click()
+    check(np.allclose(view.matrix["a"], start["a"]) and not np.allclose(view.matrix["b"], start["b"]),
+          "girar la comparada no toca la mejor")
+    check(not view.is_aligned() and dlg.btn_realign.isEnabled() and "Desalineadas" in dlg.notice.text(),
+          "avisa de que se desalinearon")
+    dlg.btn_realign.click()
+    check(view.is_aligned() and all(np.allclose(view.matrix[k], start[k]) for k in start), "realinear")
+    a_buttons[1].click()
+    dlg.btn_realign.click()
+    check(view.is_aligned() and not np.allclose(view.matrix["a"], start["a"]), "realinear sigue el giro de la mejor")
+    shot(dlg, "comparar_realineadas.png")
     dlg.btn_reset.click()
     check(all(np.allclose(view.matrix[k], start[k]) for k in start), "restablecer")
     zoom = view.zoom
@@ -179,17 +207,33 @@ def main():
     dlg = open_dialog(odd)
     view = dlg.view
     check(dlg.match is None and "Sin alinear" in dlg.notice.text(), "avisa y compara igual")
-    check(dlg.target.currentData() == "b" and set(view.pixmaps) == {"a", "b"}, "cortina; gira la comparada")
+    check(not dlg.btn_realign.isVisible() and set(view.pixmaps) == {"a", "b"}, "cortina; sin «Realinear»")
     a0, b0 = view.matrix["a"].copy(), view.matrix["b"].copy()
     center = view._center("b")
-    dlg.btn_half.click()
+    half = dlg.turn_buttons["b"][2]
+    half.click()
     check(np.allclose(view.matrix["a"], a0) and not np.allclose(view.matrix["b"], b0)
           and np.allclose(view._center("b"), center), "180° solo a la comparada, sin moverla de sitio")
-    dlg.btn_half.click()
+    half.click()
     check(np.allclose(view.matrix["b"], b0), "dos veces 180° vuelve")
-    dlg.btn_left.click()
+    dlg.turn_buttons["a"][0].click()
+    check(not np.allclose(view.matrix["a"], a0) and np.allclose(view.matrix["b"], b0), "la mejor, por su cuenta")
     shot(dlg, "comparar_sin_alinear.png")
     dlg.reject()
+
+    print("cerrar mientras alinea")
+    dlg = CompareDialog(win, best, flip, table, True, {"bg": M.BG, "accent": M.ACCENT})
+    dlg.show()
+    worker = dlg._worker
+    started = time.perf_counter()
+    dlg.reject()
+    check(time.perf_counter() - started < 0.5 and worker.cancelled(), "cierra sin esperar y cancela")
+    check(worker.wait(30000), "el hilo termina solo")
+    for _ in range(20):
+        app.processEvents()
+        time.sleep(0.01)
+    check(not dlg.ready and dlg.match is None, "el resultado tardío se ignora")
+    dlg.deleteLater()
 
     check(digest() == before, "ningún archivo cambió")
     i18n.set_language("en")

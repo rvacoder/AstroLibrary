@@ -4,8 +4,8 @@ compare_dialog.py
 
 Comparador de un par de tomas en el Analizador: la mejor de su filtro (izquierda) y la elegida (derecha), con
 cortina y zoom/paneo comunes. Se intenta alinearlas por sus estrellas (``star_align``); si no se puede, la
-cortina se muestra igual, sin alinear y con aviso. Girar y voltear solo cambia lo que se ve en esta ventana:
-los archivos no se tocan.
+cortina se muestra igual, sin alinear y con aviso. Cada imagen tiene sus propios giros y volteo; solo cambia lo
+que se ve en esta ventana: los archivos no se tocan. Leer y alinear va en un hilo, con indicador de carga.
 """
 
 from __future__ import annotations
@@ -13,9 +13,10 @@ from __future__ import annotations
 from typing import Optional
 
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QKeySequence, QPainter, QPen, QPixmap, QShortcut, QTransform
-from PySide6.QtWidgets import QComboBox, QDialog, QHBoxLayout, QLabel, QPushButton, QSlider, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QSlider,
+                               QVBoxLayout, QWidget)
 
 from . import star_align
 from .fits_processor import FrameInfo, load_display_data, stretch_to_display
@@ -38,8 +39,15 @@ def _to_qimage(img: np.ndarray) -> QImage:
 
 
 def load_pair(best: FrameInfo, other: FrameInfo, stretch: bool, progress=None, cancelled=None):
-    """(imagen de la mejor, imagen de la elegida, alineación o ``None``). Se ejecuta fuera del hilo de la UI."""
-    base, moving = load_display_data(best), load_display_data(other)
+    """(imagen de la mejor, imagen de la elegida, alineación o ``None``). Se ejecuta fuera del hilo de la UI.
+    ``None`` entero si se canceló entre un paso y otro."""
+    stop = cancelled or (lambda: False)
+    base = load_display_data(best)
+    if stop():
+        return None
+    moving = load_display_data(other)
+    if stop():
+        return None
     try:
         match = star_align.align(base, moving)
     except Exception:  # noqa: BLE001 - sin alineación se compara igual
@@ -51,6 +59,7 @@ class CurtainView(QWidget):
     """Dos imágenes en las mismas coordenadas: ``a`` a la izquierda de la cortina y ``b`` a la derecha."""
 
     split_changed = Signal(float)
+    turned = Signal()                  # cambió la orientación de alguna imagen
 
     def __init__(self, background: str, accent: str, parent=None):
         super().__init__(parent)
@@ -81,32 +90,46 @@ class CurtainView(QWidget):
         pix = self.pixmaps[key]
         return (self.matrix[key] @ np.array([pix.width() / 2, pix.height() / 2, 1.0]))[:2]
 
-    def _turn(self, which: str, linear: np.ndarray) -> None:
-        """Aplica ``linear`` (2×2) a la imagen ``which`` ("a", "b" o "both") sin moverla de sitio."""
+    def _turn(self, key: str, linear: np.ndarray) -> None:
+        """Aplica ``linear`` (2×2) a la imagen ``key`` ("a" o "b") alrededor de su centro; la otra no cambia."""
         if not self.pixmaps:
             return
-        keys = ("a", "b") if which == "both" else (which,)
-        cx, cy = self._center("a" if which == "both" else which)
+        cx, cy = self._center(key)
         turn = np.eye(3)
         turn[:2, :2] = linear
-        turn = _translation(cx, cy) @ turn @ _translation(-cx, -cy)
-        for key in keys:
-            self.matrix[key] = turn @ self.matrix[key]
+        self.matrix[key] = _translation(cx, cy) @ turn @ _translation(-cx, -cy) @ self.matrix[key]
+        self._reoriented()
+
+    def _reoriented(self) -> None:
         if self.fitted:
             self.fit()
         self.update()
+        self.turned.emit()
 
-    def rotate(self, which: str, degrees: int) -> None:
+    def rotate(self, key: str, degrees: int) -> None:
         """Giro en sentido horario (múltiplos de 90°)."""
         c, s = {0: (1, 0), 90: (0, 1), 180: (-1, 0), 270: (0, -1)}[degrees % 360]
-        self._turn(which, np.array([[c, -s], [s, c]], dtype=float))
+        self._turn(key, np.array([[c, -s], [s, c]], dtype=float))
 
-    def mirror(self, which: str) -> None:
-        self._turn(which, np.array([[-1.0, 0.0], [0.0, 1.0]]))
+    def mirror(self, key: str) -> None:
+        self._turn(key, np.array([[-1.0, 0.0], [0.0, 1.0]]))
+
+    def _aligned_b(self) -> np.ndarray:
+        """Dónde va ``b`` para quedar alineada con ``a`` tal como esté girada ahora."""
+        return self.matrix["a"] @ np.linalg.inv(self.base["a"]) @ self.base["b"]
+
+    def is_aligned(self) -> bool:
+        return bool(self.pixmaps) and np.allclose(self.matrix["b"], self._aligned_b())
+
+    def realign(self) -> None:
+        if self.pixmaps:
+            self.matrix["b"] = self._aligned_b()
+            self._reoriented()
 
     def reset_orientation(self) -> None:
         self.matrix = {k: m.copy() for k, m in self.base.items()}
         self.fit()
+        self.turned.emit()
 
     # ------------------------------------------------------------ encuadre #
     def _fit_zoom(self) -> tuple[float, np.ndarray]:
@@ -200,6 +223,36 @@ class CurtainView(QWidget):
         super().resizeEvent(event)
 
 
+class _Loading(QFrame):
+    """Aviso con barra indeterminada, centrado sobre la vista mientras se leen y alinean las tomas."""
+
+    def __init__(self, view: QWidget):
+        super().__init__(view)
+        self.setObjectName("panel")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 16, 24, 16)
+        self.text = QLabel(tr("Alineando…", "Aligning…"))
+        self.text.setAlignment(Qt.AlignCenter)
+        self.text.setStyleSheet("background: transparent;")
+        lay.addWidget(self.text)
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 0)
+        self.bar.setTextVisible(False)
+        self.bar.setFixedWidth(240)
+        lay.addWidget(self.bar)
+        view.installEventFilter(self)
+        self._center()
+
+    def _center(self) -> None:
+        self.adjustSize()
+        self.move((self.parentWidget().width() - self.width()) // 2, (self.parentWidget().height() - self.height()) // 2)
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802
+        if event.type() == QEvent.Resize:
+            self._center()
+        return False
+
+
 class CompareDialog(QDialog):
     def __init__(self, parent: QWidget, best: FrameInfo, other: FrameInfo, scores: dict, stretch: bool,
                  colors: dict, value=getattr):
@@ -210,25 +263,39 @@ class CompareDialog(QDialog):
             self.resize(int(parent.width() * 0.9), int(parent.height() * 0.9))
         self.match = None
         self.ready = False
+        self._closed = False
 
         lay = QVBoxLayout(self)
+        self.view = CurtainView(colors["bg"], colors["accent"], self)
+
+        # cada imagen, encima de su lado: nombre y sus propios giros
         head = QHBoxLayout()
         self.label_best = QLabel("◀ " + tr("La mejor", "Best") + ": " + self._describe(best, scores, value))
         self.label_other = QLabel(self._describe(other, scores, value) + " ▶")
-        self.label_other.setAlignment(Qt.AlignRight)
-        for label in (self.label_best, self.label_other):
+        self.turn_buttons: dict[str, tuple] = {}
+        for key, label, side in (("a", self.label_best, Qt.AlignLeft), ("b", self.label_other, Qt.AlignRight)):
+            column = QVBoxLayout()
+            label.setAlignment(side)
             label.setWordWrap(True)
-            head.addWidget(label, 1)
+            column.addWidget(label)
+            row = QHBoxLayout()
+            if side == Qt.AlignRight:
+                row.addStretch(1)
+            self.turn_buttons[key] = self._turn_controls(row, key)
+            if side == Qt.AlignLeft:
+                row.addStretch(1)
+            column.addLayout(row)
+            head.addLayout(column, 1)
         lay.addLayout(head)
 
-        self.notice = QLabel(tr("Cargando y alineando por estrellas…", "Loading and aligning by stars…"))
+        self.notice = QLabel()
         self.notice.setAlignment(Qt.AlignCenter)
         self.notice.setWordWrap(True)
         self.notice.setObjectName("muted")
         lay.addWidget(self.notice)
 
-        self.view = CurtainView(colors["bg"], colors["accent"], self)
         lay.addWidget(self.view, 1)
+        self.loading = _Loading(self.view)
 
         self.slider = QSlider(Qt.Horizontal)
         self.slider.setRange(0, 1000)
@@ -239,47 +306,51 @@ class CompareDialog(QDialog):
         lay.addWidget(self.slider)
 
         row = QHBoxLayout()
-        label = QLabel(tr("Girar", "Rotate"))
-        label.setObjectName("muted")
-        row.addWidget(label)
-        self.target = QComboBox()
-        self.target.addItem(tr("la comparada", "the compared frame"), "b")
-        self.target.addItem(tr("la mejor", "the best frame"), "a")
-        self.target.addItem(tr("las dos", "both"), "both")
-        row.addWidget(self.target)
-        self.btn_left = QPushButton("↺ 90°")
-        self.btn_right = QPushButton("↻ 90°")
-        self.btn_half = QPushButton("180°")
-        self.btn_mirror = QPushButton(tr("Voltear", "Mirror"))
+        row.addStretch(1)
+        self.btn_realign = QPushButton(tr("Realinear", "Realign"))
+        self.btn_realign.setToolTip(tr("Vuelve a poner la comparada sobre la mejor",
+                                       "Puts the compared frame back over the best one"))
         self.btn_reset = QPushButton(tr("Restablecer", "Reset"))
         self.btn_reset.setToolTip(tr("Quita los giros y muestra la imagen completa",
                                      "Removes the rotations and shows the full image"))
-        self.buttons = (self.btn_left, self.btn_right, self.btn_half, self.btn_mirror, self.btn_reset)
-        for button in self.buttons:
-            button.setEnabled(False)
+        close = QPushButton(tr("Cerrar", "Close"))
+        for button in (self.btn_realign, self.btn_reset, close):
             button.setAutoDefault(False)
             row.addWidget(button)
-        self.btn_left.clicked.connect(lambda: self.view.rotate(self.target.currentData(), 270))
-        self.btn_right.clicked.connect(lambda: self.view.rotate(self.target.currentData(), 90))
-        self.btn_half.clicked.connect(lambda: self.view.rotate(self.target.currentData(), 180))
-        self.btn_mirror.clicked.connect(lambda: self.view.mirror(self.target.currentData()))
+        self.btn_realign.setEnabled(False)
+        self.btn_reset.setEnabled(False)
+        self.btn_realign.clicked.connect(self.view.realign)
         self.btn_reset.clicked.connect(self.view.reset_orientation)
-        row.addStretch(1)
-        hint = QLabel(tr("Rueda: zoom · arrastrar: mover · el giro es solo para ver",
-                         "Wheel: zoom · drag: pan · rotation is for viewing only"))
-        hint.setObjectName("muted")
-        row.addWidget(hint)
-        close = QPushButton(tr("Cerrar", "Close"))
-        close.setAutoDefault(False)
         close.clicked.connect(self.reject)
-        row.addWidget(close)
         lay.addLayout(row)
         QShortcut(QKeySequence(Qt.Key_F), self, activated=self.view.fit)
+        self.view.turned.connect(self._update_alignment)
 
-        self._worker = TaskWorker(load_pair, best, other, stretch, parent=self)
+        # El hilo cuelga de la aplicación: cerrar la ventana no espera a que termine; su resultado se ignora.
+        app = QApplication.instance()
+        self._worker = TaskWorker(load_pair, best, other, stretch, parent=app)
         self._worker.result.connect(self._loaded)
         self._worker.error.connect(self._failed)
+        self._worker.finished.connect(self._worker.deleteLater)
+        app.aboutToQuit.connect(self._worker.wait)
         self._worker.start()
+
+    def _turn_controls(self, row: QHBoxLayout, key: str) -> tuple:
+        buttons = []
+        for text, tip, action in (
+                ("↺ 90°", tr("Girar a la izquierda", "Rotate left"), lambda: self.view.rotate(key, 270)),
+                ("↻ 90°", tr("Girar a la derecha", "Rotate right"), lambda: self.view.rotate(key, 90)),
+                ("180°", tr("Girar 180°", "Rotate 180°"), lambda: self.view.rotate(key, 180)),
+                (tr("Voltear", "Mirror"), tr("Voltear en horizontal", "Mirror horizontally"),
+                 lambda: self.view.mirror(key))):
+            button = QPushButton(text)
+            button.setToolTip(tip)
+            button.setAutoDefault(False)
+            button.setEnabled(False)
+            button.clicked.connect(lambda _=False, run=action: run())
+            row.addWidget(button)
+            buttons.append(button)
+        return tuple(buttons)
 
     @staticmethod
     def _describe(f: FrameInfo, scores: dict, value) -> str:
@@ -294,28 +365,47 @@ class CompareDialog(QDialog):
         return text
 
     def _loaded(self, result) -> None:
+        if self._closed or result is None:
+            return
         best, other, self.match = result
+        self.loading.hide()
         self.view.set_images(best, other, None if self.match is None else self.match.matrix)
-        for button in self.buttons:
+        for button in (*self.turn_buttons["a"], *self.turn_buttons["b"], self.btn_reset):
             button.setEnabled(True)
         if self.match is None:
-            self.notice.setObjectName("")
-            self.notice.setStyleSheet("color: #ffb454; font-weight: 600;")
-            self.notice.setText("⚠ " + tr(
-                "Sin alinear: no hay suficientes estrellas coincidentes. Si hubo cambio de meridiano, gira la toma "
-                "comparada 180°.",
-                "Not aligned: not enough matching stars. After a meridian flip, rotate the compared frame 180°."))
-        else:
-            # alineadas, lo natural es girar las dos juntas para no deshacer la alineación
-            self.target.setCurrentIndex(self.target.findData("both"))
-            self.notice.setText(tr("Alineadas por estrellas ({n} coinciden)", "Aligned by stars ({n} matched)",
-                                   n=self.match.inliers))
+            self.btn_realign.setVisible(False)
+        self._update_alignment()
         self.ready = True
 
+    def _update_alignment(self) -> None:
+        """El aviso y «Realinear» según si las dos imágenes siguen una sobre otra."""
+        if self.match is None:
+            self._warn(tr("Sin alinear: no hay suficientes estrellas coincidentes. Si hubo cambio de meridiano, gira "
+                          "una de las dos 180°.",
+                          "Not aligned: not enough matching stars. After a meridian flip, rotate one of them 180°."))
+            return
+        aligned = self.view.is_aligned()
+        self.btn_realign.setEnabled(not aligned)
+        if aligned:
+            self.notice.setStyleSheet("")
+            self.notice.setText(tr("Alineadas por estrellas ({n} coinciden)", "Aligned by stars ({n} matched)",
+                                   n=self.match.inliers))
+        else:
+            self._warn(tr("Desalineadas por el giro: «Realinear» las vuelve a superponer.",
+                          "No longer aligned after rotating: “Realign” overlays them again."))
+
+    def _warn(self, text: str) -> None:
+        self.notice.setStyleSheet("color: #ffb454; font-weight: 600;")
+        self.notice.setText("⚠ " + text)
+
     def _failed(self, text: str) -> None:
+        if self._closed:
+            return
+        self.loading.hide()
         self.notice.setText(tr("No se pudieron leer las tomas: {e}", "Could not read the frames: {e}",
                                e=text.strip().splitlines()[-1]))
 
     def done(self, result: int) -> None:
-        self._worker.wait()
+        self._closed = True
+        self._worker.cancel()
         super().done(result)
