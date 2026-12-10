@@ -16,6 +16,7 @@ import dataclasses
 import html
 import threading
 import traceback
+from collections import Counter
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -37,6 +38,11 @@ from .structure import folder_dialog_start
 PAGE_SELECT, PAGE_SUMMARY, PAGE_PROGRESS, PAGE_REPORT = range(4)
 KEY_ROLE = Qt.UserRole
 NOOBJ_KEY = (im.KIND_LIGHT, None)       # grupo de lights sin objeto deducible: el usuario escribe el nombre
+_NEEDS_OBJECT = (im.KIND_LIGHT, *im.RESULT_KINDS)
+
+
+def _kind_text(kind: str) -> str:
+    return {im.KIND_STACKED: tr("Apilado", "Stack"), im.KIND_PROCESSED: tr("Procesada", "Processed")}.get(kind, kind)
 
 
 class _Worker(QThread):
@@ -87,7 +93,7 @@ class DropZone(QFrame):
         lay.addWidget(self.title)
         lay.addWidget(self.sub)
         lay.addStretch(1)
-        self.set_texts(tr("Arrastra aquí las carpetas o los FITS nuevos", "Drop the new folders or FITS files here"),
+        self.set_texts(tr("Arrastra aquí las carpetas, los FITS o las imágenes", "Drop folders, FITS files or images here"),
                        tr("o haz clic para elegir una carpeta (normalmente la del USB)",
                           "or click to choose a folder (usually the one on the USB drive)"))
 
@@ -219,7 +225,9 @@ class ImportDialog(QDialog):
         self._choices: dict = {}                    # sid de sesión → ruta o NEW
         self._sessions: Optional[list] = None       # sesiones que ya hay en la librería (se leen una vez)
         self._journal: Optional[ImportJournal] = None
-        self._noobj_name: Optional[str] = None      # nombre escrito para las lights sin objeto
+        self._noobj: dict = {}                      # (tipo, None) → nombre escrito para los que no tienen objeto
+        self._result_choices: dict = {}             # objeto → sesión de sus apilados / procesadas
+        self._known: list = []                      # sesiones que ofrece el selector (catalog.Session)
         self.base = Path(settings["library_base"]) if settings.get("library_base") else None
         self._remembered = settings.get("import_action") in (im.ACTION_COPY, im.ACTION_MOVE) \
             and bool(settings.get("import_remember"))
@@ -230,12 +238,6 @@ class ImportDialog(QDialog):
     # ---------------------------------------------------------------- UI #
     def _build(self) -> None:
         outer = QVBoxLayout(self)
-        if self.session is not None:
-            where = QLabel("📌 " + tr("Todo se guardará en: {s}", "Everything will be saved in: {s}",
-                                      s=self._session_text()))
-            where.setWordWrap(True)
-            where.setStyleSheet("font-weight: 600;")
-            outer.addWidget(where)
         self.pages = QStackedWidget()
         outer.addWidget(self.pages)
         self.pages.addWidget(self._build_select())
@@ -247,9 +249,159 @@ class ImportDialog(QDialog):
         """``Cámara / año / Session_…``"""
         return " / ".join(self.session.parts[-3:])
 
+    # ------------------------------------------------- sesión de destino #
+    def _build_session_box(self) -> QWidget:
+        """Detección automática (por defecto), las 3 sesiones más recientes u otra cualquiera."""
+        box = QFrame()
+        box.setObjectName("panel")
+        box.setStyleSheet("QLabel { background: transparent; }")
+        lay = QVBoxLayout(box)
+        lay.setSpacing(4)
+        title = QLabel(tr("Sesión de destino", "Destination session"))
+        title.setStyleSheet("font-weight: 600;")
+        lay.addWidget(title)
+        self.session_group = QButtonGroup(self)
+        self.rb_auto_session = QRadioButton(tr("Detectar sesión automáticamente", "Detect the session automatically"))
+        self.rb_auto_session.setChecked(True)
+        self.session_group.addButton(self.rb_auto_session)
+        lay.addWidget(self.rb_auto_session)
+        if self.base is not None and self.base.is_dir():
+            self._known = sorted(Catalog(self.base).indexed_sessions(),
+                                 key=lambda s: (s.last_night, s.date, str(s.path).lower()), reverse=True)
+        self.recent_radios: list = []                # [(radio, ruta)]
+        for s in self._known[:3]:
+            radio = QRadioButton(self._session_label(s))
+            radio.setToolTip(s.name)
+            self.session_group.addButton(radio)
+            self.recent_radios.append((radio, s.path))
+            lay.addWidget(radio)
+        row = QHBoxLayout()
+        self.rb_other_session = QRadioButton(tr("Otra sesión…", "Another session…"))
+        self.session_group.addButton(self.rb_other_session)
+        self.session_combo_all = QComboBox()
+        self.session_combo_all.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.session_combo_all.setMinimumContentsLength(30)
+        for s in self._known:
+            self.session_combo_all.addItem(self._session_label(s), str(s.path))
+        row.addWidget(self.rb_other_session)
+        row.addWidget(self.session_combo_all, 1)
+        lay.addLayout(row)
+        lay.addStretch(1)
+        self.rb_other_session.setVisible(bool(self._known))
+        self.session_combo_all.setVisible(bool(self._known))
+        if self.session is not None:                 # «Importar a esta sesión»: ya viene elegida
+            radio = next((r for r, p in self.recent_radios if p == self.session), None)
+            if radio is None:
+                self.session_combo_all.setCurrentIndex(max(self.session_combo_all.findData(str(self.session)), 0))
+                radio = self.rb_other_session
+            radio.setChecked(True)
+        self.session_combo_all.setEnabled(self.rb_other_session.isChecked())
+        self.session_group.buttonClicked.connect(lambda _b: self._on_session_picked())
+        self.session_combo_all.currentIndexChanged.connect(lambda _i: self._on_session_picked())
+        return box
+
+    @staticmethod
+    def _session_label(s) -> str:
+        """``cámara / fecha / objetos``"""
+        night = s.date if s.last_night in ("", s.date) else f"{s.date} … {s.last_night}"
+        names = sorted(s.objects, key=str.lower)
+        objects = ", ".join(names[:3]) + (f", +{len(names) - 3}" if len(names) > 3 else "")
+        return f"{s.camera} / {night} / {objects or '—'}"
+
+    def _chosen_session(self) -> Optional[Path]:
+        if self.rb_other_session.isChecked():
+            data = self.session_combo_all.currentData()
+            return Path(data) if data else None
+        return next((p for r, p in self.recent_radios if r.isChecked()), None)
+
+    def _on_session_picked(self) -> None:
+        self.session_combo_all.setEnabled(self.rb_other_session.isChecked())
+        session = self._chosen_session()
+        if session != self.session:
+            self.session, self._target = session, None
+            self._set_title()
+        self._update_next()
+
+    def _set_title(self) -> None:
+        self.setWindowTitle(tr("Importar tomas", "Import frames") if self.session is None else
+                            tr("Importar a la sesión {s}", "Import into session {s}", s=self.session.name))
+
+    def _build_tips_box(self) -> QWidget:
+        box = QFrame()
+        box.setObjectName("panel")
+        lay = QVBoxLayout(box)
+        title = QLabel("💡 " + tr("Para una buena importación", "For a clean import"))
+        title.setStyleSheet("font-weight: 600; background: transparent;")
+        lay.addWidget(title)
+        tips = (tr("Importa por tandas: una noche o una sesión cada vez, no todo tu archivo de golpe.",
+                   "Import in batches: one night or one session at a time, not your whole archive at once."),
+                tr("No mezcles tomas ni objetos de cámaras distintas en la misma importación.",
+                   "Do not mix frames or objects from different cameras in the same import."),
+                tr("Revisa el resumen antes de continuar: equipo, sesión y carpetas de destino.",
+                   "Check the summary before going on: equipment, session and destination folders."),
+                tr("La app intenta resolver los conflictos, pero tus datos son importantes: es mejor mantener "
+                   "el orden desde la importación.",
+                   "The app tries to solve conflicts, but your data matters: it is better to keep things tidy "
+                   "from the import on."))
+        text = QLabel("\n".join("•  " + t for t in tips))
+        text.setObjectName("muted")
+        text.setStyleSheet("background: transparent;")
+        text.setWordWrap(True)
+        lay.addWidget(text)
+        lay.addStretch(1)
+        self.tips_label = text
+        return box
+
+    def _selected_items(self) -> list:
+        """Las tomas marcadas; las que no traían objeto, con el nombre escrito."""
+        keys = self.selected_keys()
+        items = []
+        for i in (self._scan.items if self._scan else []):
+            if i.kind in _NEEDS_OBJECT and i.obj is None and (i.kind, None) in keys:
+                items.append(dataclasses.replace(i, obj=self._noobj[(i.kind, None)]))
+            elif im.group_key(i) in keys:
+                items.append(i)
+        return items
+
+    def _camera_conflict(self) -> str:
+        """Error si lo marcado no puede ir a la sesión elegida (otra cámara), con la importación sugerida."""
+        if self.session is None or self.base is None or self._scan is None:
+            return ""
+        camera = self.session.relative_to(self.base).parts[0]
+        items = self._selected_items()
+        other = im.foreign_cameras(items, camera)
+        if not other:
+            return ""
+        tied = [i for i in items if i.kind in (im.KIND_LIGHT, im.KIND_FLAT, im.KIND_DARKFLAT)]
+        cameras = Counter(i.camera if i.instrume else camera for i in tied)
+        lines = ["⛔ " + tr("La sesión elegida es de la cámara {c} y hay archivos de otra cámara ({o}). Selecciona una "
+                            "sesión válida o usa la importación sugerida.",
+                            "The chosen session belongs to camera {c} and some files come from another camera ({o}). "
+                            "Choose a valid session or use the suggested import.",
+                            c=camera, o=", ".join(sorted(other)))]
+        lines.append(tr("Importación sugerida (detección automática):", "Suggested import (automatic detection):"))
+        for name, count in sorted(cameras.items()):
+            nights = {i.night for i in tied if (i.camera if i.instrume else camera) == name}
+            near = [s for s in self._known if s.camera.lower() == name.lower() and any(
+                ss._distance(ss.Segment(s.camera, s.telescope, s.reducer, s.first_night, s.last_night), n)
+                <= ss.GAP_DAYS for n in nights)]
+            where = " · ".join(self._session_label(s) for s in near[:2]) if near else \
+                tr("sesión nueva", "new session")
+            lines.append(f"    {name} ({count}) → {where}")
+        return "\n".join(lines)
+
+    def use_suggestion(self) -> None:
+        self.rb_auto_session.setChecked(True)
+        self._on_session_picked()
+        self.go_summary()
+
     def _build_select(self) -> QWidget:
         page = QWidget()
         lay = QVBoxLayout(page)
+        top = QHBoxLayout()
+        top.addWidget(self._build_session_box(), 1)
+        top.addWidget(self._build_tips_box(), 1)
+        lay.addLayout(top)
         modes = QHBoxLayout()
         self.btn_auto = QPushButton(tr("Automático (USB / discos externos)", "Automatic (USB / external drives)"))
         self.btn_manual = QPushButton(tr("Manual (arrastrar o elegir carpeta)", "Manual (drop or choose a folder)"))
@@ -314,6 +466,19 @@ class ImportDialog(QDialog):
         self.tree.itemChanged.connect(self._on_item_changed)
         lay.addWidget(self.tree, 1)
 
+        self.conflict_box = QFrame()
+        self.conflict_box.setObjectName("panel")
+        cl = QHBoxLayout(self.conflict_box)
+        self.conflict_label = QLabel()
+        self.conflict_label.setWordWrap(True)
+        self.conflict_label.setStyleSheet("color: #ff6b6b; background: transparent;")
+        self.btn_suggest = QPushButton(tr("Usar importación sugerida", "Use the suggested import"))
+        self.btn_suggest.clicked.connect(self.use_suggestion)
+        cl.addWidget(self.conflict_label, 1)
+        cl.addWidget(self.btn_suggest, 0, Qt.AlignBottom)
+        self.conflict_box.setVisible(False)
+        lay.addWidget(self.conflict_box)
+
         # Zona inferior: qué hacer con los archivos (la librería ya está elegida)
         box = QFrame()
         box.setObjectName("panel")
@@ -354,6 +519,7 @@ class ImportDialog(QDialog):
         self.confirm_grid.setColumnStretch(3, 1)
         self.train_combos: dict = {}                # key → (combo de tubo, combo de reductor)
         self.session_combos: dict = {}              # sid → combo de sesión
+        self.result_combos: dict = {}               # objeto → combo de sesión de sus resultados
         lay.addWidget(self.confirm_box)
         self.summary_view = QTextBrowser()
         lay.addWidget(self.summary_view, 1)
@@ -484,7 +650,8 @@ class ImportDialog(QDialog):
         self.tree.clear()
         self._scan = None
         self._source = src
-        self._noobj_name = None
+        self._noobj = {}
+        self._result_choices = {}
         self.scan_label.setText(tr("Buscando archivos FITS…", "Looking for FITS files…"))
         self.btn_scan_cancel.setVisible(True)
         self._update_next()
@@ -512,7 +679,9 @@ class ImportDialog(QDialog):
         self.tree.clear()
         groups = im.summarize(result.items)
         titles = {im.KIND_LIGHT: "Lights", im.KIND_DARK: "Darks", im.KIND_FLAT: "Flats",
-                  im.KIND_DARKFLAT: "DarkFlats", im.KIND_BIAS: "Bias"}
+                  im.KIND_DARKFLAT: "DarkFlats", im.KIND_BIAS: "Bias",
+                  im.KIND_STACKED: tr("Apilados (a stacked/)", "Stacks (to stacked/)"),
+                  im.KIND_PROCESSED: tr("Procesadas (a processed/)", "Processed (to processed/)")}
         parents: dict = {}
         for g in groups:
             parent = parents.get(g.kind)
@@ -529,7 +698,11 @@ class ImportDialog(QDialog):
             if g.naxis:
                 detail += "  ·  " + " / ".join("×".join(map(str, s)) for s in sorted(g.naxis)) + " px"
             title = g.title if g.title is not None else self._noobj_text()
-            row = QTreeWidgetItem(parent, [title, str(g.files), im.human_size(g.bytes), ", ".join(g.nights), detail])
+            nights = ", ".join(g.nights)
+            if g.kind in im.RESULT_KINDS:          # no traen fecha de toma ni filtro fiables
+                types = Counter(i.path.suffix[1:].upper() for i in result.items if im.group_key(i) == g.key)
+                nights, detail = "—", ", ".join(f"{k} ×{v}" for k, v in sorted(types.items()))
+            row = QTreeWidgetItem(parent, [title, str(g.files), im.human_size(g.bytes), nights, detail])
             row.setData(0, KEY_ROLE, g.key)
             row.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
             row.setTextAlignment(2, Qt.AlignRight | Qt.AlignVCenter)
@@ -547,17 +720,22 @@ class ImportDialog(QDialog):
         self._describe_scan(result)
         self._update_next()
 
+    @property
+    def _noobj_name(self) -> Optional[str]:
+        return self._noobj.get(NOOBJ_KEY)
+
     @staticmethod
     def _noobj_text() -> str:
         return tr("Sin objeto", "No object")
 
     def _on_item_changed(self, item: QTreeWidgetItem, col: int) -> None:
-        """Lights sin objeto: normaliza el nombre escrito (``IC 342`` → ``IC342``); sin nombre válido no se importan."""
-        if col == 0 and item.data(0, KEY_ROLE) == NOOBJ_KEY:
+        """Sin objeto: normaliza el nombre escrito (``IC 342`` → ``IC342``); sin nombre válido no se importan."""
+        key = item.data(0, KEY_ROLE)
+        if col == 0 and key and key[1] is None and key[0] in _NEEDS_OBJECT:
             text = item.text(0).strip()
             name = None if text in ("", self._noobj_text()) else im.normalize_object(text)
             self.tree.blockSignals(True)
-            self._noobj_name = name
+            self._noobj[key] = name
             item.setText(0, name or self._noobj_text())
             f = item.font(0)
             f.setItalic(name is None)
@@ -570,18 +748,21 @@ class ImportDialog(QDialog):
         self._update_next()
 
     def _describe_scan(self, r: im.ScanResult) -> None:
-        parts = [plural(len(r.items), "{n} archivo FITS reconocido", "{n} archivos FITS reconocidos",
-                        "{n} FITS file recognized", "{n} FITS files recognized")]
+        parts = [plural(len(r.items), "{n} archivo reconocido", "{n} archivos reconocidos",
+                        "{n} file recognized", "{n} files recognized")]
         if r.unreadable or r.unclassified or r.unsafe or r.xisf:
             parts.append(plural(len(r.unreadable) + len(r.unclassified) + len(r.unsafe) + len(r.xisf), "{n} omitido", "{n} omitidos",
                                 "{n} skipped", "{n} skipped"))
+        if r.previews:
+            parts.append(plural(len(r.previews), "{n} vista previa (no se importa)", "{n} vistas previas (no se importan)",
+                                "{n} preview (not imported)", "{n} previews (not imported)"))
         if self._source is not None:
             bad = im.creator_mismatch(self._source, r.creators)
             if bad:
                 parts.append("⚠ " + tr("CREATOR = {c} no coincide con {s}", "CREATOR = {c} does not match {s}",
                                        c=bad, s=self._source.name))
         if not r.items:
-            parts = [tr("No se encontraron FITS que importar en ese origen.", "No FITS files to import were found there.")]
+            parts = [tr("No se encontraron archivos que importar en ese origen.", "No files to import were found there.")]
         self.scan_label.setText(" · ".join(parts))
 
     # ------------------------------------------------- selección / base #
@@ -593,13 +774,16 @@ class ImportDialog(QDialog):
                 ch = parent.child(j)
                 key = ch.data(0, KEY_ROLE)
                 if ch.checkState(0) == Qt.Checked and ch.flags() & Qt.ItemIsUserCheckable \
-                        and (key != NOOBJ_KEY or self._noobj_name):
+                        and (key[1] is not None or key[0] not in _NEEDS_OBJECT or self._noobj.get(key)):
                     keys.add(key)
         return keys
 
     def _update_next(self) -> None:
         ok = bool(self._scan and self._scan.items and self.selected_keys() and self.base and self._worker is None)
-        self.btn_next.setEnabled(ok)
+        conflict = self._camera_conflict()
+        self.conflict_label.setText(conflict)
+        self.conflict_box.setVisible(bool(conflict))
+        self.btn_next.setEnabled(ok and not conflict)
 
     def set_base(self, path: Path) -> None:
         self.base = Path(path)
@@ -613,14 +797,9 @@ class ImportDialog(QDialog):
     def go_summary(self) -> None:
         if not (self._scan and self.base):
             return
-        keys = self.selected_keys()
-        items = []
-        for i in self._scan.items:
-            if i.kind == im.KIND_LIGHT and i.obj is None and NOOBJ_KEY in keys:
-                items.append(dataclasses.replace(i, obj=self._noobj_name))      # nombre escrito por el usuario
-            elif im.group_key(i) in keys:
-                items.append(i)
-        self._items = items
+        if self._camera_conflict():
+            return
+        self._items = self._selected_items()
         self._sessions = None
         self.btn_next.setEnabled(False)
         self.scan_label.setText(tr("Preparando el resumen…", "Preparing the summary…"))
@@ -632,14 +811,16 @@ class ImportDialog(QDialog):
         move = self.action() == im.ACTION_MOVE
         trains, choices, known = dict(self._trains), dict(self._choices), self._sessions
         session, target = self.session, self._target
+        result_choices = dict(self._result_choices)
 
         def work(progress, cancelled):
             if session is not None:
                 return im.build_plan(items, base, move, scan=scan, source=src,
                                      target=target or read_session(session))
-            sessions = known if known is not None else find_sessions(base, {i.camera for i in items})
+            cameras = None if any(i.kind in im.RESULT_KINDS for i in items) else {i.camera for i in items}
+            sessions = known if known is not None else find_sessions(base, cameras)
             return im.build_plan(items, base, move, scan=scan, source=src, trains=trains, choices=choices,
-                                 sessions=sessions)
+                                 sessions=sessions, result_choices=result_choices)
 
         self.btn_go.setEnabled(False)
         self._run(work, self._plan_ready)
@@ -669,13 +850,14 @@ class ImportDialog(QDialog):
             if w is not None:
                 w.hide()
                 w.deleteLater()
-        self.train_combos, self.session_combos = {}, {}
-        self.confirm_box.setVisible(bool(plan.trains))
-        if not plan.trains:
+        self.train_combos, self.session_combos, self.result_combos = {}, {}, {}
+        self.confirm_box.setVisible(bool(plan.trains or plan.results))
+        if not (plan.trains or plan.results):
             return
         catalog = Catalog(plan.base)
         telescopes, reducers = catalog.telescopes(), catalog.reducers()
-        title = QLabel(tr("Confirma el equipo y la sesión", "Confirm the equipment and the session"))
+        title = QLabel(tr("Confirma el equipo y la sesión", "Confirm the equipment and the session")
+                       if plan.trains else tr("Confirma la sesión", "Confirm the session"))
         title.setStyleSheet("font-weight: 600;")
         grid.addWidget(title, 0, 0, 1, 4)
         row = 1
@@ -722,6 +904,20 @@ class ImportDialog(QDialog):
             grid.addWidget(combo, row, 1, 1, 2)
             self.session_combos[seg.sid] = combo
             row += 1
+        for g in plan.results:
+            grid.addWidget(QLabel(tr("Apilados / procesadas de {o} → sesión", "Stacks / processed of {o} → session",
+                                     o=g.obj)), row, 0)
+            combo = QComboBox()
+            combo.addItem(tr("Elige la sesión…", "Choose the session…"), None)
+            for path in g.options:
+                label = " / ".join(path.parts[-3:])
+                combo.addItem(label if path.is_dir() else tr("Nueva: {s}", "New: {s}", s=label), str(path))
+            if g.choice is not None:
+                combo.setCurrentIndex(max(combo.findData(str(g.choice)), 0))
+            combo.activated.connect(lambda _i, obj=g.obj: self._on_result_session(obj))
+            grid.addWidget(combo, row, 1, 1, 2)
+            self.result_combos[g.obj] = combo
+            row += 1
 
     def _on_equipment(self, key: str, reducer: bool) -> None:
         tel, red = self.train_combos[key]
@@ -734,6 +930,7 @@ class ImportDialog(QDialog):
         else:
             self._trains[key] = (tel.currentData(), red.currentData())
         self._choices.clear()
+        self._result_choices.clear()
         self._replan()
 
     def _new_equipment(self, key: str, reducer: bool) -> None:
@@ -772,6 +969,10 @@ class ImportDialog(QDialog):
         self._choices[sid] = self.session_combos[sid].currentData()
         self._replan()
 
+    def _on_result_session(self, obj: str) -> None:
+        self._result_choices[obj] = self.result_combos[obj].currentData()
+        self._replan()
+
     def _destinations(self, plan: im.ImportPlan) -> list:
         """[(carpeta relativa, tipo, archivos, bytes)] de lo que se importará."""
         rows: dict = {}
@@ -797,7 +998,7 @@ class ImportDialog(QDialog):
                  f"<th align='left'>{e(tr('Tipo', 'Type'))}</th>"
                  f"<th align='right'>{e(tr('Archivos', 'Files'))}</th><th align='right'>{e(tr('Tamaño', 'Size'))}</th></tr>")
         for folder, kind, files, size in self._destinations(plan):
-            h.append(f"<tr><td>{e(folder)}</td><td>{e(kind)}</td><td align='right'>{files}</td>"
+            h.append(f"<tr><td>{e(folder)}</td><td>{e(_kind_text(kind))}</td><td align='right'>{files}</td>"
                      f"<td align='right'>{e(im.human_size(size))}</td></tr>")
         h.append("</table>")
         h.append("<p>" + e(tr("A escribir: {n} archivos, {s}.", "To write: {n} files, {s}.",
@@ -823,6 +1024,19 @@ class ImportDialog(QDialog):
         return "".join(h)
 
     # ---------------------------------------------------- ejecución #
+    @property
+    def ran(self) -> bool:
+        """¿Se llegó a ejecutar la importación? (si no, la librería no ha cambiado)"""
+        return self._journal is not None
+
+    @property
+    def report(self) -> Optional[im.ImportReport]:
+        return self._report
+
+    @property
+    def plan_base(self) -> Optional[Path]:
+        return Path(self._plan.base) if self._plan is not None else None
+
     def start_import(self) -> None:
         plan = self._plan
         if plan is None or not plan.ok:

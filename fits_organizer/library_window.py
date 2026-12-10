@@ -19,6 +19,7 @@ La librería elegida se recuerda en ``fits_organizer_settings.json`` (``library_
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import sys
 from datetime import datetime
@@ -31,6 +32,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFileDialog, QHBoxL
                                QMainWindow, QMenu, QMessageBox, QProgressBar, QProgressDialog, QPushButton, QSplitter,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
+from . import aliases as al
 from . import catalog as cat
 from . import catalog_backup as bk
 from . import file_organizer as fo
@@ -40,6 +42,7 @@ from . import library as lib
 from . import library_delete as ld
 from . import library_ops as ops
 from . import main as M
+from . import stack_detect as sd
 from . import structure as st
 from .filter_names import canonical_filter_name
 from .i18n import plural, tr
@@ -52,9 +55,11 @@ PATH_ROLE = Qt.UserRole                  # árbol y listado: ruta de la carpeta 
 KIND_ROLE = Qt.UserRole + 1              # árbol: library.NODE_*
 OBJ_ROLE = Qt.UserRole + 2               # árbol: carpeta del objeto al que pertenece (None: agrupa o calibración)
 SORT_ROLE = Qt.UserRole + 3
+IGNORED_ROLE = Qt.UserRole + 4           # listado: tipo de ignorado, en la columna Filtro
 COL_NAME, COL_FRAMES = 0, 1
 FILE_NAME, FILE_FILTER, FILE_EXP, FILE_SIZE, FILE_RES, FILE_DATE = range(6)
 HEADER_BATCH = 50                        # encabezados leídos entre dos refrescos del listado
+LEFT_WIDTH = 390                         # ancho inicial del árbol de carpetas
 CENTER_MIN = 320                         # ancho mínimo del listado al ajustarlo a sus columnas
 PREVIEW_MIN = 300                        # lo que se reserva a la vista previa si las columnas no caben
 # Carpetas especiales del árbol: (color en tema oscuro, color en tema claro, negrita)
@@ -82,7 +87,10 @@ def _nights_text(nights) -> str:
     return f"{len(ordered)}: {ordered[0]} … {ordered[-1]}"
 
 
-def _state_text(state: str) -> str:
+def _state_text(state: str, kind: str = "") -> str:
+    if state == lib.ST_IGNORED:
+        return tr("{kind}: no cuenta como toma", "{kind}: not counted as a frame",
+                  kind=sd.kind_labels().get(kind, kind))
     return {lib.ACCEPTED: tr("Aceptada", "Accepted"), lib.REJECTED: tr("Rechazada", "Rejected"),
             lib.UNANALYZED: tr("Sin analizar", "Not analyzed"),
             lib.ST_CALIB: tr("Calibración", "Calibration")}.get(state, "")
@@ -164,6 +172,8 @@ class LibraryWindow(QMainWindow):
         self.base: Optional[Path] = Path(base) if base and Path(base).is_dir() else None
         self.scan: Optional[lib.LibraryScan] = None
         self.review: Optional["M.MainWindow"] = None     # ventana de revisión abierta
+        self._aliases: dict = {}                         # ID de objeto → alias (nombre de su carpeta)
+        self._renamed: dict = {}                         # carpeta anterior → nueva, para conservar la selección
         self.offer_restore = True                        # preguntar una vez si hay tomas en all/
         self._backup_pending = False                     # tras importar, organizar o borrar
         self._items: dict = {}                           # carpeta → fila del árbol
@@ -293,7 +303,7 @@ class LibraryWindow(QMainWindow):
             self.splitter.addWidget(widget)
         self.splitter.setChildrenCollapsible(False)
         self._set_stretch()
-        self.splitter.setSizes([300, 600, 380])
+        self.splitter.setSizes([LEFT_WIDTH, 560, 330])
         lay.addWidget(self.splitter, 1)
         self._update_preview_button()
 
@@ -369,6 +379,11 @@ class LibraryWindow(QMainWindow):
             act.setShortcutContext(Qt.WidgetShortcut)
             act.triggered.connect(lambda _=False, v=view: self.delete_selected(v))
             view.addAction(act)
+        rename = QAction(self.tree)
+        rename.setShortcut(QKeySequence(Qt.Key_F2))
+        rename.setShortcutContext(Qt.WidgetShortcut)
+        rename.triggered.connect(lambda _=False: self.rename_object(self.single_object()))
+        self.tree.addAction(rename)
         for w in (self.progress, self.progress_label, self.btn_cancel):
             w.setVisible(False)
 
@@ -435,8 +450,10 @@ class LibraryWindow(QMainWindow):
         key = lib.search_key(self.search.text())
 
         def visit(item: QTreeWidgetItem, inside: bool) -> bool:
-            match = inside or (item.data(COL_NAME, KIND_ROLE) == lib.NODE_OBJECT
-                               and key in lib.search_key(Path(item.data(COL_NAME, PATH_ROLE)).name))
+            match = inside
+            if not match and item.data(COL_NAME, KIND_ROLE) == lib.NODE_OBJECT:
+                name = Path(item.data(COL_NAME, PATH_ROLE)).name
+                match = key in lib.search_key(name) or key in lib.search_key(al.object_id(name, self._aliases))
             below = [visit(item.child(i), match) for i in range(item.childCount())]
             visible = not key or match or any(below)
             item.setHidden(not visible)
@@ -578,7 +595,10 @@ class LibraryWindow(QMainWindow):
         folders = [item.data(COL_NAME, PATH_ROLE) for item in self.tree.selectedItems()]
         current = self.files.currentItem()
         keep = current.data(FILE_NAME, PATH_ROLE) if current else None
-        rows = lib.list_files(folders, self.base, list(self._objects())) if folders and self.base else []
+        ignored = dict(self.scan.ignored_kinds) if self.scan else {}
+        for obj in self._objects().values():
+            ignored.update(obj.ignored_kinds)
+        rows = lib.list_files(folders, self.base, list(self._objects()), ignored=ignored)             if folders and self.base else []
         hidden = [Path(p) for p in self._objects() if self._hidden(p)]       # lo que la búsqueda no muestra
         if hidden:
             rows = [r for r in rows if not any(h in r.path.parents for h in hidden)]
@@ -597,10 +617,12 @@ class LibraryWindow(QMainWindow):
             item.setData(FILE_SIZE, SORT_ROLE, row.size)
             item.setData(FILE_RES, SORT_ROLE, -1)
             item.setData(FILE_DATE, SORT_ROLE, row.mtime)
-            tip = [str(row.path), _state_text(row.state)]
+            tip = [str(row.path), _state_text(row.state, row.kind)]
             item.setToolTip(FILE_NAME, "\n".join(t for t in tip if t))
             for col in (FILE_EXP, FILE_SIZE, FILE_RES):
                 item.setTextAlignment(col, Qt.AlignRight | Qt.AlignVCenter)
+            if row.state == lib.ST_IGNORED:
+                self._mark_ignored(item, row.kind)
             self.files.addTopLevelItem(item)
             self._rows[str(row.path)] = item
             key = (str(row.path), row.mtime, row.size)
@@ -633,9 +655,23 @@ class LibraryWindow(QMainWindow):
         for col in range(self.files.columnCount()):
             self.files.resizeColumnToContents(col)
 
+    def _mark_ignored(self, item: QTreeWidgetItem, kind: str) -> None:
+        """Apilados, masters y procesados: tipo en la columna Filtro y la fila en color y cursiva."""
+        label = sd.kind_labels().get(kind, kind).split(" (")[0]
+        item.setData(FILE_FILTER, IGNORED_ROLE, label)
+        item.setText(FILE_FILTER, label)
+        dark = self.files.palette().color(QPalette.Base).lightness() < 128
+        brush = QBrush(QColor(FOLDER_STYLES["stacked"][0 if dark else 1]))
+        for col in range(self.files.columnCount()):
+            item.setForeground(col, brush)
+            font = item.font(col)
+            font.setItalic(True)
+            item.setFont(col, font)
+
     @staticmethod
     def _set_columns(item: QTreeWidgetItem, data: "lib.FrameColumns") -> None:
-        item.setText(FILE_FILTER, data.filter)
+        label = item.data(FILE_FILTER, IGNORED_ROLE)
+        item.setText(FILE_FILTER, " · ".join(t for t in (label, data.filter) if t))
         if data.exptime is not None:
             item.setText(FILE_EXP, f"{data.exptime:g} s")
             item.setData(FILE_EXP, SORT_ROLE, data.exptime)
@@ -707,16 +743,18 @@ class LibraryWindow(QMainWindow):
         self.rescan()
 
     def rescan(self) -> None:
+        """Escanea la librería entera. Si es la que ya se muestra, el árbol sigue visible hasta tener el resultado."""
         if self._busy():
             return
-        if self._items:
-            self._remembered = self._tree_state()
-        self.scan = None
-        self.tree.clear()
-        self._items = {}
-        self._release_files()
-        self._fill_files()
-        self.notes.setText("")
+        if self.scan is None or self.scan.base != self.base:
+            if self._items:
+                self._remembered = self._tree_state()
+            self.scan = None
+            self.tree.clear()
+            self._items = {}
+            self._release_files()
+            self._fill_files()
+            self.notes.setText("")
         if self.base is None:
             self.base_label.setText("")
             self.notes.setText(tr("Elige tu librería con «Seleccionar librería».",
@@ -772,7 +810,20 @@ class LibraryWindow(QMainWindow):
             if obj is not None:
                 self._columns.update(obj.columns)
 
+    def update_imported(self, paths: list) -> None:
+        """Tras importar: lee solo los objetos de ``paths`` y los añade al árbol, que no se vacía."""
+        if self._busy():
+            return
+        if self.scan is None or self.scan.base != self.base:
+            self.rescan()
+            return
+        self._start_scan(TaskWorker(lib.update_scan, self.scan, paths, parent=self), self._on_scan)
+
     def _on_scan(self, scan: lib.LibraryScan) -> None:
+        if scan.cancelled and self.scan is not None and scan is not self.scan \
+                and len(scan.objects) < len(self.scan.objects):
+            self._finish_scan()                       # actualización cancelada: se queda lo que había
+            return
         self.scan = scan
         self._remember_columns(scan.objects)
         self._finish_scan()
@@ -803,6 +854,9 @@ class LibraryWindow(QMainWindow):
         tip = [str(node.path)]
         obj = objects.get(str(node.path)) if node.kind == lib.NODE_OBJECT else None
         if obj is not None:
+            ident = al.object_id(node.path.name, self._aliases)
+            if ident in self._aliases:
+                tip.append(tr("ID del objeto: {i}", "Object ID: {i}", i=ident))
             if obj.prepared:
                 name += "  ⚠ all/"
                 tip.append(tr("tomas en all/ (preparado para APP)", "frames in all/ (prepared for APP)"))
@@ -820,7 +874,8 @@ class LibraryWindow(QMainWindow):
                                   "{n} FITS ignored", "{n} FITS ignored"))
         if node.readonly:
             tip.append(tr("solo lectura: no se organiza ni se analiza", "read only: not organized or analyzed"))
-        item = QTreeWidgetItem(parent, [name, str(node.files) if node.files else ""])
+        count = node.files if node.shown is None else node.shown
+        item = QTreeWidgetItem(parent, [name, str(count) if count else ""])
         item.setData(COL_NAME, PATH_ROLE, str(node.path))
         item.setData(COL_NAME, KIND_ROLE, node.kind)
         item.setData(COL_NAME, OBJ_ROLE, str(node.obj) if node.obj else None)
@@ -845,6 +900,17 @@ class LibraryWindow(QMainWindow):
 
     def _fill(self, scan: lib.LibraryScan) -> None:
         selected, expanded = self._tree_state() if self._items else self._remembered
+        if self._renamed:
+            def now(path: str) -> str:
+                for old, new in self._renamed.items():
+                    if path == old or path.startswith(old + os.sep):
+                        return new + path[len(old):]
+                return path
+
+            selected = {now(p) for p in selected}
+            expanded = {now(p): v for p, v in expanded.items()}
+            self._renamed = {}
+        self._aliases = cat.Catalog(scan.base).aliases()
         self.tree.blockSignals(True)
         self.tree.clear()
         self._items = {}
@@ -947,7 +1013,15 @@ class LibraryWindow(QMainWindow):
         dlg = ImportDialog(self, settings, M.save_settings, str(self.base), session=session)
         dlg.exec()
         self._backup_pending = True
-        self.rescan()
+        report = dlg.report
+        if dlg.ran and report is None:                      # falló a medias: no se sabe qué quedó
+            self.rescan()
+        elif dlg.ran and dlg.plan_base == self.base and (report.new_paths or report.removed_paths):
+            self.update_imported(report.new_paths + report.removed_paths)
+        elif self.scan is None:
+            self.rescan()
+        if self._worker is None:                            # nada que leer: la copia del catálogo, ya
+            self._backup_catalog()
 
     # ---------------------------------------------------------------- all/ #
     def _offer_restore(self) -> None:
@@ -1213,11 +1287,72 @@ class LibraryWindow(QMainWindow):
             import_act.setToolTip(session.name)
             import_act.setEnabled(not self._busy())
             import_act.triggered.connect(lambda _=False, s=session: self.open_import(s))
+        if view is self.tree and item.data(COL_NAME, KIND_ROLE) == lib.NODE_OBJECT and Path(path) != self.base:
+            alias_act = menu.addAction(tr("Cambiar nombre (alias)…", "Rename (alias)…"))
+            alias_act.setShortcut(QKeySequence(Qt.Key_F2))        # solo para mostrar la tecla
+            alias_act.setEnabled(not self._busy())
+            alias_act.triggered.connect(lambda _=False, p=path: self.rename_object(p))
         delete_act = menu.addAction(tr("Enviar a la Papelera…", "Move to Trash…"))
         delete_act.setShortcut(QKeySequence(Qt.Key_Delete))        # solo para mostrar la tecla
         delete_act.setEnabled(not self._busy())
         delete_act.triggered.connect(lambda _=False: self.delete_selected(view))
         return menu
+
+    # -------------------------------------------------------- alias de objeto #
+    def rename_object(self, path) -> None:
+        """Pone un alias al objeto: renombra su carpeta en todas las sesiones, con confirmación (``aliases.py``)."""
+        if self._busy() or self.base is None or path is None or Path(path) == self.base:
+            return
+        folder = Path(path)
+        title = tr("Cambiar nombre (alias)", "Rename (alias)")
+        ident = al.object_id(folder.name, cat.Catalog(self.base).aliases())
+        name = self._ask_alias(title, ident, folder.name)
+        if name is None or name.strip() == folder.name:
+            return
+        plan = al.plan_rename(self.base, folder, name)
+        if not plan.ok:
+            QMessageBox.warning(self, title, "\n".join(plan.errors))
+            return
+        if not plan.renames or not self._confirm_rename(title, plan):
+            return
+        self._release_files()                       # nada abierto dentro de las carpetas que se renombran
+        errors = al.apply_rename(plan)
+        if errors:
+            QMessageBox.warning(self, title, "\n".join(errors))
+            self._fill_files()
+            return
+        self._renamed = {str(old): str(new) for old, new in plan.renames}
+        self.statusBar().showMessage(tr("{i} ahora se llama «{n}»", "{i} is now called “{n}”",
+                                        i=plan.object_id, n=plan.name))
+        self._backup_pending = True
+        self.rescan()
+
+    def _ask_alias(self, title: str, ident: str, current: str) -> Optional[str]:
+        label = tr("Nombre de la carpeta del objeto {i} (escribe {i} para volver al original):",
+                   "Folder name for object {i} (type {i} to go back to the original):", i=ident)
+        text, ok = QInputDialog.getText(self, title, label, QLineEdit.Normal, current)
+        return text if ok else None
+
+    def _confirm_rename(self, title: str, plan: "al.RenamePlan") -> bool:
+        box = QMessageBox(QMessageBox.Question, title,
+                          plural(len(plan.renames), "¿Renombrar {n} carpeta?", "¿Renombrar {n} carpetas?",
+                                 "Rename {n} folder?", "Rename {n} folders?"), parent=self)
+        lines = [f"· {old.relative_to(plan.base).as_posix()} → {new.name}" for old, new in plan.renames]
+        if len(lines) > SUMMARY_MAX_OBJECTS:
+            box.setDetailedText("\n".join(lines))
+            lines = lines[:SUMMARY_MAX_OBJECTS] + [tr("… y {n} más", "… and {n} more",
+                                                      n=len(lines) - SUMMARY_MAX_OBJECTS)]
+        lines.append("")
+        lines.append(tr("El alias se recuerda: las próximas tomas de {i} irán a «{n}».",
+                        "The alias is remembered: new frames of {i} will go to “{n}”.",
+                        i=plan.object_id, n=plan.name))
+        box.setInformativeText("\n".join(lines))
+        ok = box.addButton(tr("Renombrar", "Rename"), QMessageBox.AcceptRole)
+        cancel = box.addButton(tr("Cancelar", "Cancel"), QMessageBox.RejectRole)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec()
+        return box.clickedButton() is ok
 
     def open_location(self, path) -> None:
         """Explorador / Finder con el archivo o carpeta seleccionado (Linux: abre la carpeta)."""

@@ -275,6 +275,8 @@ MyLibrary/
 - `library.db` holds the library index and your equipment. The index is rebuilt by rescanning; equipment names are not,
   so it is backed up (see below). The status of each frame lives in the `fits_organizer_session.json` of its target. If
   you come from an earlier version, the `library.db` in the root is moved to `_catalogo/` automatically.
+- **After an import** only the targets and sessions that received files are read, and the tree stays on screen
+  meanwhile. **Refresh** (F5) does reread the whole library, also without emptying the tree.
 - **Catalog backups**: after importing, organizing or deleting, and when the app closes, if the catalog changed and at
   least an hour passed since the last copy. They go to `_catalogo/backups/` and to `backups/<library name>/` next to the
   app: the 10 most recent plus the last one of each of the last 7 days. If the library drive is not connected, nothing
@@ -312,6 +314,11 @@ MyLibrary/
 - **Right-click → Import into this session…**: on a session or any folder inside it (target, filter, Flats…). It is the
   same Import, but everything goes to that session, without asking for telescope or session (darks and bias still go to
   the camera calibration). Frames from another camera are blocked; a different focal length or distant nights only warn.
+- **Target alias** (right-click a target → **Rename (alias)…**, or `F2`): renames its folder, in every session that has
+  it, after a confirmation (`IC1805` → `Heart`). The alias is remembered: new frames of that target go to the aliased
+  folder, and you can search by alias or ID. To go back, type the ID. Nothing is renamed if the name is not valid or such
+  a folder already exists.
+- On **processed** folders, the number in the tree is how many files they hold.
 - **🔍 Analyze Lights** (or a double-click on a target or filter) opens the **Analyzer** for **one** target: Blink viewer
   and analysis. It opens at 80 % of the main window, which stays locked until you close it. `F5` reads the library again.
 - **Organizing works from the selected folder down**: a camera or session covers all its targets (`Ctrl`/`⌘` or
@@ -321,6 +328,13 @@ MyLibrary/
 ### 0. Import new frames
 **📥 Import** (Ctrl+I) brings frames from the ASIAIR / Stellavita USB drive, or from any folder, into the selected
 library.
+
+- **Destination session**: before choosing files you can keep **Detect the session automatically** (default), pick one
+  of the 3 most recent sessions, or any other one under **Another session…** (camera / date / targets). If some file comes
+  from a camera other than the chosen session's, an error is shown and you cannot continue: choose another session or press
+  **Use the suggested import** (automatic detection, each camera to its own sessions).
+- The screen reminds you how to import cleanly: in batches (one night or session at a time), without mixing cameras, and
+  checking the summary.
 
 - **Automatic**: the app lists only **external drives** (USB, SD card, FireWire; on macOS also anything the system
   reports as not internal). Internal disks, network drives and disk images are never searched. It recognizes by content
@@ -332,7 +346,11 @@ library.
 - **N.I.N.A.**: its headers are read (the target comes from `OBJECT`), as are its folder templates
   (`<target>/<date>/LIGHT/<filter>/`) and, when the header lacks them, the type, filter, exposure, gain and temperature
   in the file name.
-- Only FITS files are imported (`.fits`, `.fit`, `.fts`). PixInsight `.xisf` files are not supported: you get a warning
+- **Stacks and processed images** (Manual mode): stacked FITS go to `<target>/stacked/`; calibrated or registered FITS
+  and images (`.png`, `.tif`, `.tiff`, `.jpg`, `.jpeg`) go to `<target>/processed/`. They are not analyzed and do not
+  count as frames. They go to the session of their target's lights; if the target is in several sessions, you choose it
+  in the summary. Frame previews (the small ASIAIR JPG) are not imported, and Automatic mode does not read images.
+- Frames are FITS files (`.fits`, `.fit`, `.fts`). PixInsight `.xisf` files are not supported: you get a warning
   and they are left where they are.
 - **Telescope and reducer**: the app proposes them from `FOCALLEN` among the ones you have saved, and you confirm them in
   the summary. If none matches, several could, or `FOCALLEN` is missing, you have to pick one or create a new one (name
@@ -537,6 +555,9 @@ A FITS file counts as stacked when it adds up to **3 points or more with at leas
 0. The **🚫 Ignored: N** button in the status bar shows the list with the reason for each file, and there you can force
 **Treat as frame** or **Ignore** per file.
 
+In the Library file list, stacks, masters and processed files appear in italics and in their own color, with their
+type in the **Filter** column, and they don't count as frames.
+
 ## Technical notes
 
 - OSC: *superpixel* debayer (2×2 → 1 RGB pixel, half resolution), fast and artifact-free. It honors
@@ -592,6 +613,7 @@ python tests/test_rejection_json.py .     # rejection engine with real metrics, 
 python tests/test_i18n.py .               # no untranslated Spanish text; reasons in both languages
 python tests/test_nina.py .               # N.I.N.A. file names, folder templates and headers
 python tests/test_search_catalog.py .     # object search, dialog folders, telescope catalog (offscreen)
+python tests/test_import_results.py .     # stacks → stacked/, processed images → processed/ (offscreen)
 python tests/test_import.py .             # import core with synthetic ASIAIR / Stellavita folders, no Qt
 python tests/test_import_undo.py .        # import record and undo (copy and move), no Qt
 ```

@@ -191,6 +191,31 @@ def last_import(base) -> Optional[Path]:
     return best[1] if best else None
 
 
+def rename_paths(base, mapping: dict) -> None:
+    """Tras renombrar carpetas (``{ruta relativa vieja: nueva}``), pone al día los registros de importación."""
+    def moved(rel: str) -> str:
+        for old, new in mapping.items():
+            if rel == old or rel.startswith(old + "/"):
+                return new + rel[len(old):]
+        return rel
+
+    for path in (Path(base) / LOG_DIR).glob("importacion_*.json"):
+        data = read_log(path)
+        if data is None:
+            continue
+        before = json.dumps(data, sort_keys=True)
+        for entry in data["files"]:
+            entry["dest"] = moved(entry["dest"])
+        if "object_dirs" in data:
+            data["object_dirs"] = [moved(d) for d in data["object_dirs"]]
+        snapshot = data.get("snapshot") or {}
+        if snapshot:
+            snapshot["dirs"] = [moved(d) for d in snapshot.get("dirs", [])]
+            snapshot["files"] = {moved(k): v for k, v in snapshot.get("files", {}).items()}
+        if json.dumps(data, sort_keys=True) != before:
+            _write_json(path, data)
+
+
 @dataclass
 class UndoPlan:
     path: Path

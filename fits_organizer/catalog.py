@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS sessions (path TEXT PRIMARY KEY, camera TEXT, year TE
 CREATE TABLE IF NOT EXISTS objects (path TEXT PRIMARY KEY, session TEXT, camera TEXT, name TEXT, frames INTEGER);
 CREATE TABLE IF NOT EXISTS trains (camera TEXT, focal INTEGER, telescope TEXT, reducer TEXT,
                                    PRIMARY KEY (camera, focal));
+CREATE TABLE IF NOT EXISTS aliases (object_id TEXT PRIMARY KEY, name TEXT);
 """
 # i18n: on
 
@@ -151,7 +152,30 @@ class Catalog:
                 return tel, red
         return None
 
+    # ------------------------------------------------- alias de objeto #
+    def aliases(self) -> dict[str, str]:
+        """``{ID de objeto: nombre de su carpeta}`` (ver ``aliases.py``)."""
+        return dict(self._query("SELECT object_id, name FROM aliases"))     # i18n: ok
+
+    def set_alias(self, object_id: str, name: Optional[str]) -> None:
+        with self._db() as con:
+            if name:
+                con.execute("INSERT OR REPLACE INTO aliases VALUES (?, ?)", (object_id, name))
+            else:
+                con.execute("DELETE FROM aliases WHERE object_id = ?", (object_id,))     # i18n: ok
+
     # ---------------------------------------------------------- índice #
+    def indexed_sessions(self) -> list["Session"]:
+        """Sesiones según el índice, sin leer las tomas; si todavía no hay índice, se leen del disco."""
+        rows = self._query("SELECT path, camera, year, date, telescope, reducer, first_night, last_night "     # i18n: ok
+                           "FROM sessions")
+        if not rows:
+            return find_sessions(self.root)
+        objects: dict = {}
+        for session, name, frames in self._query("SELECT session, name, frames FROM objects"):     # i18n: ok
+            objects.setdefault(session, {})[name] = frames
+        return [Session(self.root / r[0], *r[1:8], objects=objects.get(r[0], {}))
+                for r in rows if (self.root / r[0]).is_dir()]
     def refresh(self, sessions: Optional[list] = None) -> list["Session"]:
         """Reescribe sesiones, objetos y cámaras a partir de las carpetas y recupera equipos que falten."""
         sessions = find_sessions(self.root) if sessions is None else sessions
@@ -159,15 +183,33 @@ class Catalog:
             con.execute("DELETE FROM sessions")
             con.execute("DELETE FROM objects")
             for s in sessions:
-                rel = s.path.relative_to(self.root).as_posix()
-                con.execute("INSERT OR IGNORE INTO cameras VALUES (?, ?)", (s.camera, ""))
-                con.execute("INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                            (rel, s.camera, s.year, s.date, s.telescope, s.reducer, s.first_night, s.last_night))
-                for name, frames in s.objects.items():
-                    con.execute("INSERT INTO objects VALUES (?, ?, ?, ?, ?)",
-                                (f"{rel}/{name}", rel, s.camera, name, frames))
+                self._insert(con, s.path.relative_to(self.root).as_posix(), s)
         self._recover_equipment(sessions)
         return sessions
+
+    def update_sessions(self, folders: list) -> list["Session"]:
+        """Pone al día solo las sesiones de ``folders`` (tras importar): no lee el resto de la librería."""
+        root = Path(os.path.abspath(self.root))
+        sessions = []
+        with self._db() as con:
+            for folder in map(Path, folders):
+                rel = folder.relative_to(root).as_posix()
+                con.execute("DELETE FROM sessions WHERE path = ?", (rel,))       # i18n: ok
+                con.execute("DELETE FROM objects WHERE session = ?", (rel,))     # i18n: ok
+                if folder.is_dir():
+                    session = read_session(folder)
+                    self._insert(con, rel, session)
+                    sessions.append(session)
+        self._recover_equipment(sessions)
+        return sessions
+
+    @staticmethod
+    def _insert(con, rel: str, s: "Session") -> None:
+        con.execute("INSERT OR IGNORE INTO cameras VALUES (?, ?)", (s.camera, ""))
+        con.execute("INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (rel, s.camera, s.year, s.date, s.telescope, s.reducer, s.first_night, s.last_night))
+        for name, frames in s.objects.items():
+            con.execute("INSERT INTO objects VALUES (?, ?, ?, ?, ?)", (f"{rel}/{name}", rel, s.camera, name, frames))
 
     def recover(self) -> Optional[str]:
         """Al abrir la librería: si la base falta o está dañada, restaurar (ver ``catalog_backup.recover``)."""

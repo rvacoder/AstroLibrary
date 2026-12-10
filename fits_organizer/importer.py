@@ -20,6 +20,10 @@ Reglas de seguridad (ver ai_data/CONVENTIONS.md «Importar»):
 - Copia a ``nombre.part``, se verifica (tamaño y encabezado legible) y solo entonces se renombra.
 - Se rechazan los enlaces simbólicos que escapen de la carpeta de origen y los nombres con ``..``.
 
+Además de las tomas se importan **resultados**: FITS apilados (``stack_detect``) a ``<OBJETO>/stacked/``, y FITS
+procesados / intermedios e imágenes (PNG, TIFF, JPG) a ``<OBJETO>/processed/``. No se analizan. Las vistas previas de
+una toma (ASIAIR…) siguen sin importarse y los masters de calibración no son resultados de un objeto.
+
 Este módulo no depende de Qt. Las funciones largas reciben ``progress`` y ``cancelled``.
 """
 
@@ -38,6 +42,7 @@ from pathlib import Path
 from typing import Callable, Iterable, Optional, Sequence
 
 from . import sessions as ss
+from . import stack_detect as sd
 from . import structure as st
 from .drive_types import external_drives
 from .fits_processor import FITS_EXTENSIONS
@@ -46,7 +51,14 @@ from .name_parser import parse_name, strip_meta
 
 KIND_LIGHT, KIND_DARK, KIND_FLAT, KIND_BIAS = "Light", "Dark", "Flat", "Bias"
 KIND_DARKFLAT = "DarkFlat"
-KINDS = (KIND_LIGHT, KIND_DARK, KIND_FLAT, KIND_DARKFLAT, KIND_BIAS)
+KIND_STACKED, KIND_PROCESSED = "Stacked", "Processed"          # resultados: no son tomas
+RESULT_KINDS = (KIND_STACKED, KIND_PROCESSED)
+CALIB_FRAME_KINDS = (KIND_DARK, KIND_FLAT, KIND_DARKFLAT, KIND_BIAS)
+KINDS = (KIND_LIGHT, *CALIB_FRAME_KINDS, *RESULT_KINDS)
+# Imágenes que se dan por procesadas
+PICTURE_EXTENSIONS = (".png", ".tif", ".tiff", ".jpg", ".jpeg")
+_THUMBNAIL = re.compile(r"[_\-. ](?:thn|thumb|thumbnail)$", re.IGNORECASE)      # miniaturas sin su toma al lado
+_MASTER_CALIB = re.compile(r"master[\s_\-]*(dark|flat|bias|offset)|(dark|flat|bias|offset)[\s_\-]*master", re.IGNORECASE)
 CALIB_DIR = "_Calibracion"          # calibración de la disposición anterior (solo se lee)
 LIGHT_DIR = "light"
 PART_SUFFIX = ".part"
@@ -111,6 +123,9 @@ def read_header(path, max_blocks: int = 64) -> Optional[dict]:
                         return None
                     if key == "END":
                         return out
+                    if key in ("HISTORY", "COMMENT"):          # delatan apilados / procesados
+                        out.setdefault(key, []).append(card[8:].strip())
+                        continue
                     if card[8:10] != "= " or not key:
                         continue
                     out.setdefault(key, _parse_value(card[10:]))
@@ -232,20 +247,26 @@ def normalize_object(name: Optional[str]) -> Optional[str]:
     return clean or None
 
 
-def resolve_object_dir(base: Path, obj: str) -> Path:
+def resolve_object_dir(base: Path, obj: str, alias: Optional[str] = None) -> Path:
     """Carpeta del objeto dentro de la base: reutiliza una existente con el mismo nombre normalizado
     (``IC 342``, ``ic342``…) para no duplicar objetos; si no, ``<base>/<obj>``.
-    No reutiliza carpetas con un ángulo en el nombre (``M 41_87deg``)."""
+    No reutiliza carpetas con un ángulo en el nombre (``M 41_87deg``). Con ``alias`` (``aliases.py``) manda la
+    carpeta del alias, y una nueva se crea con él."""
     base = Path(base)
+    wanted = ([normalize_object(alias)] if alias else []) + [obj]
     try:
         with os.scandir(base) as it:
+            found = {}
             for e in sorted(it, key=lambda x: x.name):
                 if e.is_dir(follow_symlinks=False) and not e.name.startswith(("_", ".")) \
-                        and strip_angle(e.name) == e.name and normalize_object(e.name) == obj:
-                    return base / e.name
+                        and strip_angle(e.name) == e.name:
+                    found.setdefault(normalize_object(e.name), e.name)
+        for name in wanted:
+            if name in found:
+                return base / found[name]
     except OSError:
         pass
-    return base / obj
+    return base / (alias or obj)
 
 
 # --------------------------------------------------------------------------- #
@@ -406,7 +427,67 @@ def object_from_folders(dirs: Sequence[str]) -> Optional[str]:
             continue
         if _CATALOG_RE.match(strip_angle(d.strip())):
             return normalize_object(d)
+        for tag in re.findall(r"\[([^\]]+)\]", d):         # «[IC1805] Melote 15»
+            if _CATALOG_RE.match(strip_angle(tag.strip())):
+                return normalize_object(tag)
     return None
+
+
+# --------------------------------------------------------------------------- #
+# Resultados (apilados, procesados, imágenes)
+# --------------------------------------------------------------------------- #
+
+def is_picture_name(name: str) -> bool:
+    return Path(name).suffix.lower() in PICTURE_EXTENSIONS and not name.startswith(".")
+
+
+def _result_folder(name: str) -> Optional[str]:
+    """Tipo que indica una carpeta ``stacked/`` o ``processed/``."""
+    low = name.lower()
+    if low == st.STACKED_DIR:
+        return KIND_STACKED
+    return KIND_PROCESSED if low in (st.PROCESSED_DIR, "procesados") else None       # i18n: ok
+
+
+def result_kind(hdr: dict, path: Path, root: Path, kind: Optional[str], dirs: Sequence[str]) -> Optional[str]:
+    """``KIND_STACKED`` / ``KIND_PROCESSED`` si el FITS es un resultado y no una toma; ``None`` si lo es (o es
+    calibración, que sigue su camino). ``kind``: lo que dicen IMAGETYP, carpetas y nombre."""
+    imagetyp = str(hdr.get("IMAGETYP") or hdr.get("FRAME") or "")
+    if sd.CALIB_TYPES.search(imagetyp) or _MASTER_CALIB.search(path.stem) \
+            or any(_word_kind(d) in CALIB_FRAME_KINDS for d in dirs):
+        return None
+    det = sd.score_headers([hdr], path, root)
+    if det.kind == sd.KIND_STACK:
+        return KIND_STACKED
+    if det.kind == sd.KIND_PROCESSED:
+        return KIND_PROCESSED
+    if kind is None and not imagetyp:
+        # sin tipo ninguno: una carpeta de resultados o datos en coma flotante (las cámaras guardan enteros)
+        named = next((k for k in map(_result_folder, reversed(list(dirs))) if k), None)
+        return named or (KIND_PROCESSED if hdr.get("BITPIX") in (-32, -64) else None)
+    return None
+
+
+def _fill_result_objects(pending: list, items: list) -> None:
+    """Objeto de los resultados que no lo traen en el nombre. ``pending``: ``[(toma, carpetas, OBJECT)]``.
+    Por orden: las lights de la misma carpeta o de más arriba (hasta la raíz escaneada) si son de un solo objeto,
+    una carpeta de catálogo, ``OBJECT`` y la carpeta que contiene a ``stacked/`` / ``processed/``."""
+    lights = [i for i in items if i.kind == KIND_LIGHT and i.obj]
+    for item, dirs, header_object in pending:
+        folder, found = item.path.parent, None
+        while True:
+            objs = {i.obj for i in lights if folder == i.path.parent or folder in i.path.parents}
+            if objs:
+                found = objs.pop() if len(objs) == 1 else None
+                break
+            if folder == item.root or folder == folder.parent:
+                break
+            folder = folder.parent
+        found = found or object_from_folders(dirs) or normalize_object(header_object)
+        if not found:
+            found = next((normalize_object(dirs[i - 1]) for i in range(len(dirs) - 1, 0, -1)
+                          if _result_folder(dirs[i]) and _object_dir(dirs[i - 1])), None)
+        item.obj = found
 
 
 # --------------------------------------------------------------------------- #
@@ -553,8 +634,8 @@ def calib_folder(item: ImportItem, library_filter: Optional[str] = None) -> str:
 
 def group_key(item: ImportItem) -> tuple:
     """Clave de selección en el diálogo: (Light, objeto) o (tipo, carpeta del lote)."""
-    if item.kind == KIND_LIGHT:
-        return (KIND_LIGHT, item.obj)
+    if item.kind == KIND_LIGHT or item.kind in RESULT_KINDS:
+        return (item.kind, item.obj)
     return (item.kind, calib_folder(item))
 
 
@@ -565,6 +646,7 @@ class ScanResult:
     unclassified: list = field(default_factory=list)    # rutas sin tipo (ni carpeta, ni nombre, ni IMAGETYP)
     unsafe: list = field(default_factory=list)          # rutas rechazadas (enlace simbólico que escapa, '..')
     xisf: list = field(default_factory=list)            # XISF (PixInsight): formato no soportado, no se importan
+    previews: list = field(default_factory=list)        # vistas previas de una toma: no se importan
     creators: Counter = field(default_factory=Counter)
 
     def extend(self, other: "ScanResult") -> None:
@@ -573,6 +655,7 @@ class ScanResult:
         self.unclassified += other.unclassified
         self.unsafe += other.unsafe
         self.xisf += other.xisf
+        self.previews += other.previews
         self.creators.update(other.creators)
 
 
@@ -590,7 +673,7 @@ def is_fits_name(name: str) -> bool:
 
 def list_fits(root: Path, unsafe: Optional[list] = None, cancelled: CancelCb = _never,
               found_cb: Optional[Callable[[int, str], None]] = None,
-              xisf: Optional[list] = None) -> list[Path]:
+              xisf: Optional[list] = None, pictures: Optional[list] = None) -> list[Path]:
     """FITS bajo ``root`` sin seguir enlaces ni entrar en carpetas ignoradas/ocultas; los enlaces que escapan se anotan.
     ``found_cb(n, carpeta)`` avisa del avance (discos grandes) y ``cancelled`` corta el recorrido."""
     root = Path(root)
@@ -598,6 +681,8 @@ def list_fits(root: Path, unsafe: Optional[list] = None, cancelled: CancelCb = _
     if root.is_file():
         if xisf is not None and root.suffix.lower() == ".xisf":
             xisf.append(root)
+        if pictures is not None and is_picture_name(root.name):
+            pictures.append(root)
         return [root] if is_fits_name(root.name) else []
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         if cancelled():
@@ -619,6 +704,12 @@ def list_fits(root: Path, unsafe: Optional[list] = None, cancelled: CancelCb = _
             if not is_fits_name(n):
                 if xisf is not None and n.lower().endswith(".xisf") and not n.startswith("._"):
                     xisf.append(Path(dirpath) / n)
+                if pictures is not None and is_picture_name(n):
+                    full = Path(dirpath) / n
+                    if not full.is_symlink():
+                        pictures.append(full)
+                    elif unsafe is not None and not _inside(full, root):
+                        unsafe.append(full)
                 continue
             full = Path(dirpath) / n
             if full.is_symlink():
@@ -630,13 +721,16 @@ def list_fits(root: Path, unsafe: Optional[list] = None, cancelled: CancelCb = _
 
 
 def scan_paths(paths: Iterable, *, tz: Optional[tzinfo] = None, progress: Callable = None,
-               cancelled: CancelCb = _never, guess_from_name: bool = True) -> ScanResult:
-    """Lee los encabezados de todos los FITS bajo ``paths`` (carpetas y/o archivos) y los clasifica.
+               cancelled: CancelCb = _never, guess_from_name: bool = True, pictures: bool = True) -> ScanResult:
+    """Lee los encabezados de todos los FITS bajo ``paths`` (carpetas y/o archivos) y los clasifica; con
+    ``pictures``, las imágenes (PNG, TIFF, JPG) entran como procesadas.
 
     Objeto de las lights: carpetas → (``guess_from_name``) nombre del archivo → ``OBJECT`` del encabezado.
     ``progress(hechos, total, nombre)``: con ``total == 0`` es la fase de búsqueda (``hechos`` = FITS encontrados)."""
     result = ScanResult()
     files: list[tuple[Path, Path]] = []
+    images: list[tuple[Path, Path]] = []
+    pending: list = []                              # resultados sin objeto en el nombre
     for p in paths:
         if ".." in Path(str(p)).parts:
             result.unsafe.append(Path(p))
@@ -644,7 +738,9 @@ def scan_paths(paths: Iterable, *, tz: Optional[tzinfo] = None, progress: Callab
         p = Path(os.path.abspath(p))
         root = p if p.is_dir() else p.parent
         cb = (lambda n, d: progress(n, 0, d)) if progress else None
-        files += [(f, root) for f in list_fits(p, result.unsafe, cancelled, cb, result.xisf)]
+        found: Optional[list] = [] if pictures else None
+        files += [(f, root) for f in list_fits(p, result.unsafe, cancelled, cb, result.xisf, found)]
+        images += [(f, root) for f in found or []]
     total = len(files)
     for n, (f, root) in enumerate(files, 1):
         if cancelled():
@@ -675,6 +771,9 @@ def scan_paths(paths: Iterable, *, tz: Optional[tzinfo] = None, progress: Callab
         # muchas cámaras escriben IMAGETYP «Dark» (o «Flat») también en los darks de flats: ahí mandan carpeta y nombre
         if path_kind == KIND_DARKFLAT and kind in (KIND_DARK, KIND_FLAT):
             kind = KIND_DARKFLAT
+        done = result_kind(hdr, f, root, kind, ctx)
+        if done:
+            kind, obj = done, object_from_filename(f.name, catalog_only=True)
         if kind is None:
             result.unclassified.append(f)
             continue
@@ -690,7 +789,7 @@ def scan_paths(paths: Iterable, *, tz: Optional[tzinfo] = None, progress: Callab
         if creator:
             result.creators[creator] += 1
         result.items.append(ImportItem(
-            path=f, size=size, kind=kind, obj=obj if kind == KIND_LIGHT else None,
+            path=f, size=size, kind=kind, obj=obj if kind == KIND_LIGHT or done else None,
             night=night_of(hdr.get("DATE-OBS"), f.name, f.stat().st_mtime, tz),
             filter=str(hdr.get("FILTER") or "").strip() or ("" if kind in (KIND_DARK, KIND_BIAS) else named.filter),
             exp=named.exp if exp is None else exp, gain=named.gain if gain is None else gain,
@@ -698,13 +797,41 @@ def scan_paths(paths: Iterable, *, tz: Optional[tzinfo] = None, progress: Callab
             instrume=str(hdr.get("INSTRUME") or "").strip(),
             bayer=str(hdr.get("BAYERPAT") or hdr.get("COLORTYP") or "").strip(),
             focal=_positive(hdr.get("FOCALLEN", hdr.get("FOCAL")))))
+        if done and obj is None:
+            pending.append((result.items[-1], ctx, hdr.get("OBJECT")))
+    _add_pictures(result, images, pending, tz, cancelled)
+    _fill_result_objects(pending, result.items)
     return result
+
+
+def _add_pictures(result: ScanResult, images: list, pending: list, tz, cancelled: CancelCb) -> None:
+    """Imágenes como procesadas, salvo las vistas previas de una toma (mismo nombre base y mucho más pequeñas)."""
+    captures = {i.path.stem.lower(): (i.name, i.size) for i in result.items if i.kind not in RESULT_KINDS}
+    for f, root in images:
+        if cancelled():
+            break
+        try:
+            info = f.stat()
+        except OSError as exc:
+            result.unreadable.append((f, str(exc)))
+            continue
+        if sd.match_preview(f, info.st_size, captures) \
+                or (_THUMBNAIL.search(f.stem) and info.st_size <= sd.PREVIEW_MAX_BYTES):
+            result.previews.append(f)
+            continue
+        ctx = list(Path(os.path.abspath(f.parent)).parts[1:])
+        obj = object_from_filename(f.name, catalog_only=True)
+        item = ImportItem(path=f, size=info.st_size, kind=KIND_PROCESSED, obj=obj,
+                          night=night_of(None, f.name, info.st_mtime, tz), root=root)
+        result.items.append(item)
+        if obj is None:
+            pending.append((item, ctx, None))
 
 
 def scan_source(src: SourceInfo, *, tz: Optional[tzinfo] = None, progress: Callable = None,
                 cancelled: CancelCb = _never) -> ScanResult:
     return scan_paths(src.scan_dirs, tz=tz, progress=progress, cancelled=cancelled,
-                      guess_from_name=src.kind == SRC_GENERIC)
+                      guess_from_name=src.kind == SRC_GENERIC, pictures=False)     # en un USB serían vistas previas
 
 
 def creator_mismatch(src: SourceInfo, creators: Counter) -> Optional[str]:
@@ -733,7 +860,7 @@ class Group:
 
     @property
     def selectable(self) -> bool:
-        return not (self.kind == KIND_LIGHT and self.title is None)
+        return not ((self.kind == KIND_LIGHT or self.kind in RESULT_KINDS) and self.title is None)
 
 
 def summarize(items: Iterable[ImportItem]) -> list[Group]:
@@ -830,11 +957,20 @@ class PlanWarning:
                           "{n} path rejected for safety (symbolic link outside the source or '..').",
                           "{n} paths rejected for safety (symbolic links outside the source or '..').")
         if self.code == "no_object":
-            return plural(p["n"], "{n} light sin nombre de objeto: no se importa (renombra su carpeta o archivo).",
-                          "{n} lights sin nombre de objeto: no se importan (renombra su carpeta o archivo).",
-                          "{n} light without an object name: not imported (rename its folder or file).",
-                          "{n} lights without an object name: not imported (rename their folder or file).")
+            return plural(p["n"], "{n} archivo sin nombre de objeto: no se importa (renombra su carpeta o archivo).",
+                          "{n} archivos sin nombre de objeto: no se importan (renombra su carpeta o archivo).",
+                          "{n} file without an object name: not imported (rename its folder or file).",
+                          "{n} files without an object name: not imported (rename their folder or file).")
         return self.code
+
+
+@dataclass
+class ResultGroup:
+    """Resultados (apilados / procesadas) de un objeto: necesitan una sesión."""
+    obj: str
+    files: int = 0
+    options: list = field(default_factory=list)          # sesiones posibles (Path), las del objeto primero
+    choice: Optional[Path] = None
 
 
 @dataclass
@@ -849,6 +985,7 @@ class ImportPlan:
     no_object: int = 0
     trains: list = field(default_factory=list)        # TrainGroup: tubo y reductor a confirmar
     segments: list = field(default_factory=list)      # sessions.Segment que reciben algo
+    results: list = field(default_factory=list)       # ResultGroup: sesión de los apilados / procesadas
     target: Optional[Path] = None                     # «Importar a esta sesión»: destino fijo
     sessions: list = field(default_factory=list)      # catalog.Session que ya existían (de esas cámaras)
 
@@ -987,14 +1124,18 @@ def _master_months(items: list, gap: int = ss.GAP_DAYS) -> dict:
 
 def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Optional[ScanResult] = None,
                source: Optional[SourceInfo] = None, trains: Optional[dict] = None,
-               choices: Optional[dict] = None, sessions: Optional[list] = None, target=None) -> ImportPlan:
+               choices: Optional[dict] = None, sessions: Optional[list] = None, target=None,
+               result_choices: Optional[dict] = None) -> ImportPlan:
     """Plan de importación de ``items`` (ya filtrados por el usuario) a la librería ``base``. No escribe nada.
 
     ``trains`` = ``{TrainGroup.key: (tubo, reductor | None)}`` confirmados; lo que no venga se resuelve con lo
     recordado o con la única combinación que case por focal. ``choices`` = ``{sid: sessions.NEW | ruta}``.
 
     ``target`` (``catalog.Session``): todo va a esa sesión; no se pregunta equipo ni sesión. Los darks y bias siguen
-    yendo a la calibración maestra de la cámara."""
+    yendo a la calibración maestra de la cámara.
+
+    Los resultados (apilados / procesadas) no traen cámara ni fecha fiables: van a la sesión de las lights de su objeto
+    (de esta importación o ya en la librería); si no es una sola, se elige en ``result_choices`` = ``{objeto: ruta}``."""
     from .catalog import Catalog, find_sessions
     base = Path(base)
     plan = ImportPlan(base=base, move=move)
@@ -1010,7 +1151,7 @@ def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Opt
     base_real = Path(os.path.realpath(base))
     usable, inside = [], 0
     for it in items:
-        if it.kind == KIND_LIGHT and not it.obj:
+        if (it.kind == KIND_LIGHT or it.kind in RESULT_KINDS) and not it.obj:
             plan.no_object += 1
         elif _inside(it.path, base_real):
             inside += 1
@@ -1018,6 +1159,8 @@ def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Opt
             usable.append(it)
 
     catalog = Catalog(base)
+    from .aliases import object_id
+    aliases = catalog.aliases()
     if target is not None:
         usable = _for_session(plan, usable, target)
     plan.trains, group_of = ([], {}) if target is not None else _train_groups(usable)
@@ -1041,7 +1184,8 @@ def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Opt
     if target is not None:
         plan.target, plan.sessions = target.path, [target]
     else:
-        plan.sessions = sessions if sessions is not None else find_sessions(base, {i.camera for i in usable})
+        cameras = None if any(i.kind in RESULT_KINDS for i in usable) else {i.camera for i in usable}
+        plan.sessions = sessions if sessions is not None else find_sessions(base, cameras)
     lights, calib, keys = [], [], {}
     for it in usable:
         group = group_of.get(id(it))
@@ -1055,7 +1199,7 @@ def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Opt
     indexes: dict = {}                            # cámara → nombres que ya hay
     planned: dict = {}                            # destino (minúsculas) → toma, para repetidos dentro de la fuente
     labels: dict = {}
-    for it in usable:
+    for it in (i for i in usable if i.kind not in RESULT_KINDS):
         camera = it.camera
         if target is not None and not it.instrume:
             camera = target.camera                # sin INSTRUME no se puede saber: la de la sesión
@@ -1067,14 +1211,16 @@ def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Opt
                 continue                          # falta elegir el telescopio
             session = target.path if target is not None else plan.session_dir(where[keys[id(it)]])
             if it.kind == KIND_LIGHT:
-                objdir = resolve_object_dir(session, it.obj)
+                ident = object_id(it.obj, aliases)
+                objdir = resolve_object_dir(session, ident, aliases.get(ident))
                 dest_dir = objdir / LIGHT_DIR / filter_folder(it.filter)
-                labels[objdir] = it.obj
+                labels[objdir] = objdir.name if ident in aliases else it.obj
             else:
                 dest_dir = session / (st.FLATS_DIR if it.kind == KIND_FLAT else st.DARKFLATS_DIR)
         if camera not in indexes:
             indexes[camera] = _names_index(base / camera) if (base / camera).is_dir() else {}
         plan.entries.append(_decide(it, dest_dir, indexes[camera], planned))
+    _plan_results(plan, [i for i in usable if i.kind in RESULT_KINDS], result_choices or {}, indexes, planned)
     for objdir, obj in sorted(labels.items()):
         label = obj if list(labels.values()).count(obj) == 1 else f"{obj} · {objdir.parent.name}"
         plan.objects[label] = objdir
@@ -1106,6 +1252,52 @@ def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Opt
     return plan
 
 
+def _plan_results(plan: ImportPlan, items: list, choices: dict, indexes: dict, planned: dict) -> None:
+    """Apilados y procesadas → ``<sesión>/<OBJETO>/stacked|processed/``."""
+    from .aliases import object_id
+    from .catalog import Catalog
+    base = plan.base
+    aliases = Catalog(base).aliases()
+    lights: dict = {}                          # objeto → sesiones que reciben (o ya tienen) sus lights de esta vez
+    for e in plan.entries:
+        if e.item.kind == KIND_LIGHT:
+            session = base.joinpath(*e.dest.relative_to(base).parts[:3])
+            lights.setdefault(object_id(e.item.obj, aliases), set()).add(session)
+    by_obj: dict = {}
+    for it in items:
+        by_obj.setdefault(it.obj, []).append(it)
+    for obj, lot in sorted(by_obj.items()):
+        if plan.target is not None:
+            session = plan.target
+        else:
+            ident = object_id(obj, aliases)
+            own = sorted(lights.get(ident, set()))
+            has = [s.path for s in plan.sessions if any(object_id(n, aliases) == ident for n in s.objects)]
+            new = [plan.session_dir(seg) for seg in plan.segments if seg.path is None]
+            group = ResultGroup(obj, len(lot), list(dict.fromkeys(own + has + new + [s.path for s in plan.sessions])))
+            plan.results.append(group)
+            picked = next((o for o in group.options if str(o) == str(choices.get(obj))), None)
+            sure = own if own else has                       # solo se propone si no hay duda
+            group.choice = picked or (sure[0] if len(sure) == 1 else None)
+            if group.choice is None:
+                plan.blockers.append(
+                    tr("Elige la sesión de los apilados / procesadas de {o}.",
+                       "Choose the session for the stacks / processed images of {o}.", o=obj) if group.options else
+                    tr("No hay ninguna sesión donde guardar los apilados / procesadas de {o}: importa antes (o a la vez) "
+                       "sus lights.", "There is no session to keep the stacks / processed images of {o}: import its "
+                       "lights first (or at the same time).", o=obj))
+                continue
+            session = group.choice
+        camera = session.relative_to(base).parts[0]
+        if camera not in indexes:
+            indexes[camera] = _names_index(base / camera) if (base / camera).is_dir() else {}
+        ident = object_id(obj, aliases)
+        objdir = resolve_object_dir(session, ident, aliases.get(ident))
+        for it in lot:
+            folder = st.STACKED_DIR if it.kind == KIND_STACKED else st.PROCESSED_DIR
+            plan.entries.append(_decide(it, objdir / folder, indexes[camera], planned))
+
+
 def _for_session(plan: ImportPlan, items: list, target) -> list:
     """Comprueba que las tomas encajan en la sesión elegida: otra cámara bloquea; otra focal o noches lejanas
     solo avisan."""
@@ -1128,6 +1320,12 @@ def _for_session(plan: ImportPlan, items: list, target) -> list:
         plan.warnings.append(PlanWarning("session_nights", {
             "nights": ", ".join(far[:6]) + ("…" if len(far) > 6 else ""), "days": ss.GAP_DAYS}))
     return items
+
+
+def foreign_cameras(items: Iterable[ImportItem], camera: str) -> dict:
+    """``{cámara: nº de archivos}`` de las lights y flats que no pueden ir a una sesión de ``camera``."""
+    return dict(Counter(i.camera for i in items if i.kind in (KIND_LIGHT, KIND_FLAT, KIND_DARKFLAT)
+                        and i.instrume and i.camera.lower() != camera.lower()))
 
 
 def _same_file(item: ImportItem, other: Path) -> bool:
@@ -1191,7 +1389,7 @@ def calibration_warnings(plan: ImportPlan) -> list[PlanWarning]:
         seen = set()
         for e in plan.entries:
             it = e.item
-            if it.kind == KIND_LIGHT or not it.naxis or it.naxis in light_sizes:
+            if it.kind == KIND_LIGHT or it.kind in RESULT_KINDS or not it.naxis or it.naxis in light_sizes:
                 continue
             g = group_key(it)
             if g in seen:
@@ -1240,6 +1438,7 @@ class ImportReport:
     elapsed: float = 0.0
     objects: dict = field(default_factory=dict)    # objeto → carpeta del objeto (solo con archivos nuevos)
     new_paths: list = field(default_factory=list)
+    removed_paths: list = field(default_factory=list)  # orígenes borrados (mover); pueden estar en la librería
 
     def lines(self) -> list[str]:
         out = [plural(self.copied, "{n} archivo copiado", "{n} archivos copiados",
@@ -1297,8 +1496,11 @@ def _copy_verified(src: Path, dest: Path, size: int, cancelled: CancelCb, on_byt
         if copied != size or part.stat().st_size != size:
             raise OSError(tr("el tamaño copiado ({a}) no coincide con el del origen ({b})",
                              "copied size ({a}) does not match the source ({b})", a=copied, b=size))
-        if read_header(part) is None:
-            raise OSError(tr("el encabezado FITS de la copia no se puede leer", "the copy's FITS header cannot be read"))
+        if is_fits_name(dest.name):
+            if read_header(part) is None:
+                raise OSError(tr("el encabezado FITS de la copia no se puede leer", "the copy's FITS header cannot be read"))
+        elif not filecmp.cmp(src, part, shallow=False):          # una imagen no tiene encabezado que comprobar
+            raise OSError(tr("la copia no coincide con el original", "the copy does not match the original"))
         final = dest
         k = 0
         while final.exists():
@@ -1406,6 +1608,9 @@ def execute_plan(plan: ImportPlan, progress: ProgressCb = _noop, cancelled: Canc
                         for sub in st.OBJECT_SUBDIRS:
                             (objdir / sub).mkdir(exist_ok=True)
                         rep.objects[next((k for k, v in plan.objects.items() if v == objdir), it.obj)] = objdir
+                    elif it.kind in RESULT_KINDS:
+                        for sub in st.OBJECT_SUBDIRS:              # <objeto>/stacked|processed/x
+                            (final.parents[1] / sub).mkdir(exist_ok=True)
                 if journal is not None and verified:
                     journal.add(src, it.root, final, it.size, created, it.kind, it.obj)
                 if plan.move:
@@ -1413,6 +1618,7 @@ def execute_plan(plan: ImportPlan, progress: ProgressCb = _noop, cancelled: Canc
                         try:
                             os.remove(src)
                             rep.deleted += 1
+                            rep.removed_paths.append(src)
                             deleted_dirs.add(src.parent)
                         except OSError as exc:
                             rep.kept += 1
@@ -1446,14 +1652,21 @@ def execute_plan(plan: ImportPlan, progress: ProgressCb = _noop, cancelled: Canc
 
 
 def _update_catalog(plan: ImportPlan, rep: ImportReport) -> None:
-    """Recuerda el tubo/reductor confirmados y pone al día el índice de la librería (nunca es imprescindible)."""
+    """Recuerda el tubo/reductor confirmados y pone al día el índice de la librería (nunca es imprescindible).
+
+    Solo se releen las sesiones tocadas; la librería entera, únicamente si todavía no había índice."""
     import sqlite3
-    from .catalog import Catalog
+    from .catalog import Catalog, session_folder
     catalog = Catalog(plan.base)
+    indexed = catalog.exists
     try:
         for g in plan.trains:
             if g.choice:
                 catalog.remember(g.camera, g.focal, *g.choice)
-        catalog.refresh()
+        if indexed:
+            touched = {session_folder(plan.base, p) for p in rep.new_paths + rep.removed_paths}
+            catalog.update_sessions(sorted(touched - {None}))
+        else:
+            catalog.refresh()
     except (OSError, sqlite3.Error) as exc:
         rep.errors.append((str(catalog.path), str(exc)))

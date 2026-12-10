@@ -276,6 +276,8 @@ MiLibreria/
 - `library.db` guarda el índice de la librería y tus equipos. El índice se rehace reescaneando; los nombres de los
   equipos no, por eso se respalda (ver abajo). El estado de cada toma vive en el `fits_organizer_session.json` de su
   objeto. Si venías de una versión anterior, el `library.db` de la raíz se mueve solo a `_catalogo/`.
+- **Después de importar** solo se leen los objetos y sesiones que han recibido archivos, y el árbol sigue a la vista
+  mientras tanto. **Actualizar** (F5) sí relee la librería entera, también sin vaciar el árbol.
 - **Respaldos del catálogo**: tras importar, organizar o borrar, y al cerrar la app, si el catálogo cambió y pasó al
   menos una hora desde la última copia. Se guardan en `_catalogo/backups/` y en `backups/<nombre de la librería>/` junto
   a la app: las 10 más recientes y, además, la última de cada uno de los últimos 7 días. Si el disco de la librería no
@@ -313,6 +315,11 @@ MiLibreria/
 - **Clic derecho → Importar a esta sesión…**: sobre una sesión o cualquier carpeta dentro de ella (objeto, filtro,
   Flats…). Es el mismo Importar, pero todo va a esa sesión, sin preguntar telescopio ni sesión (los darks y bias siguen
   yendo a la calibración de la cámara). Las tomas de otra cámara se bloquean; otra focal o noches lejanas solo avisan.
+- **Alias de objeto** (clic derecho sobre un objeto → **Cambiar nombre (alias)…**, o `F2`): renombra su carpeta, en
+  todas las sesiones donde esté, con confirmación (`IC1805` → `Corazon`). El alias se recuerda: las próximas tomas de ese
+  objeto van a la carpeta con el alias, y se puede buscar por el alias o por el ID. Para volver al original, escribe el ID.
+  No se renombra nada si el nombre no vale o ya existe una carpeta así.
+- En las carpetas **processed**, la cifra del árbol es el número de archivos que contienen.
 - **🔍 Analizar Lights** (o doble clic en un objeto o filtro) abre el **Analizador** de **un** objeto: visor Blink y
   análisis. Se abre al 80 % de la ventana principal, que queda bloqueada hasta cerrarlo. `F5` vuelve a leer la librería.
 - **Organizar actúa sobre la carpeta elegida hacia abajo**: una cámara o una sesión abarca todos sus objetos
@@ -323,17 +330,29 @@ MiLibreria/
 **📥 Importar** (Ctrl+I) trae las tomas desde el USB del ASIAIR / Stellavita, o desde cualquier carpeta, a la librería
 elegida.
 
+- **Sesión de destino**: antes de elegir los archivos puedes dejar **Detectar sesión automáticamente** (por defecto),
+  elegir una de las 3 sesiones más recientes o cualquier otra en **Otra sesión…** (cámara / fecha / objetos). Si algún
+  archivo es de otra cámara que la sesión elegida, se muestra un error y no se puede continuar: elige otra sesión o pulsa
+  **Usar importación sugerida** (detección automática, cada cámara a lo suyo).
+- La pantalla recuerda las reglas para importar bien: por tandas (una noche o sesión cada vez), sin mezclar cámaras y
+  revisando el resumen.
+
 - **Automático**: la app lista solo las **unidades externas** (USB, tarjeta SD, FireWire; en macOS también lo que el
   sistema declare como no interno). Los discos internos, las unidades de red y las imágenes de disco no se recorren.
   Reconoce por contenido un **ASIAIR** o un **Stellavita**; cualquier otra unidad externa con FITS también aparece.
   El tipo sale de `IMAGETYP` (o del nombre) y el objeto de la carpeta, la secuencia o el nombre del archivo; `IC342`,
   `IC_342` e `IC 342` son el mismo. Las lights sin objeto se importan si escribes el nombre (doble clic en la fila).
-- **Manual**: arrastra carpetas o FITS a la zona grande, o haz clic para elegir una carpeta (se abre en la última que
+- **Manual**: arrastra carpetas, FITS o imágenes a la zona grande, o haz clic para elegir una carpeta (se abre en la última que
   elegiste).
 - **N.I.N.A.**: se leen sus encabezados (el objeto sale de `OBJECT`), sus plantillas de carpetas
   (`<objeto>/<fecha>/LIGHT/<filtro>/`) y, cuando el encabezado no lo dice, el tipo, filtro, exposición, ganancia y
   temperatura del nombre del archivo.
-- Solo se importan FITS (`.fits`, `.fit`, `.fts`). Los `.xisf` de PixInsight no se admiten: se avisa y se dejan donde están.
+- Las tomas son FITS (`.fits`, `.fit`, `.fts`). Los `.xisf` de PixInsight no se admiten: se avisa y se dejan donde están.
+- **Apilados y procesadas** (modo Manual): los FITS apilados van a `<objeto>/stacked/`; los FITS calibrados o
+  registrados y las imágenes (`.png`, `.tif`, `.tiff`, `.jpg`, `.jpeg`) a `<objeto>/processed/`. No se analizan ni
+  cuentan como tomas. Van a la sesión de las lights de su objeto; si el objeto está en varias sesiones, la eliges en el
+  resumen. Las vistas previas de una toma (el JPG pequeño del ASIAIR) no se importan, y en modo Automático no se leen
+  imágenes.
 - **Telescopio y reductor**: la app los propone por `FOCALLEN` entre los que ya tienes guardados, y los confirmas en el
   resumen. Si no hay ninguno que case, hay varios posibles o falta `FOCALLEN`, tienes que elegirlo o crear uno nuevo
   (nombre y focal, o nombre y factor). Para un telescopio nuevo puedes buscarlo en el catálogo como
@@ -535,6 +554,9 @@ combinadas, claves de integración, HISTORY, software de procesado, EXPTIME tota
 botón **🚫 Ignorados: N** de la barra de estado muestra la lista con el motivo de cada uno, y ahí puedes forzar
 **Tratar como toma** o **Ignorar** por archivo.
 
+En el listado de la Biblioteca, los apilados, masters y procesados salen en cursiva y en otro color, con su tipo en la
+columna **Filtro**, y no cuentan como tomas.
+
 ## Notas técnicas
 
 - OSC: debayer *superpixel* (2×2 → 1 píxel RGB, mitad de resolución), rápido y sin artefactos. Respeta
@@ -589,6 +611,7 @@ python tests/test_rejection_json.py .     # motor de rechazo con métricas reale
 python tests/test_i18n.py .               # ningún texto en español sin traducir; motivos en los dos idiomas
 python tests/test_nina.py .               # nombres, plantillas de carpetas y encabezados de N.I.N.A.
 python tests/test_search_catalog.py .     # búsqueda, carpeta de los diálogos y catálogo de telescopios (offscreen)
+python tests/test_import_results.py .     # apilados → stacked/, procesadas → processed/ (offscreen)
 python tests/test_import.py .             # núcleo de importación con carpetas sintéticas ASIAIR / Stellavita, sin Qt
 python tests/test_import_undo.py .        # registro de importación y deshacer (copiar y mover), sin Qt
 ```

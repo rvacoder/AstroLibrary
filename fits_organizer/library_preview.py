@@ -23,7 +23,7 @@ from .fits_processor import prepare_display_image, read_frame_info
 from .i18n import tr
 from .importer import human_size
 
-PICTURE_SUFFIXES = (".jpg", ".jpeg", ".png", ".bmp", ".gif")
+PICTURE_SUFFIXES = (".jpg", ".jpeg", ".png", ".bmp", ".gif", ".tif", ".tiff")
 
 
 def _to_qimage(img: np.ndarray) -> QImage:

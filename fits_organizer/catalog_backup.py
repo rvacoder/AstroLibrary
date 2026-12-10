@@ -43,7 +43,7 @@ notices: list = []                 # [(RESTORED | REBUILT, detalle)] pendientes 
 _NAME_RE = re.compile(r"^library_(\d{4}-\d{2}-\d{2}_\d{4})\.db$")
 _STAMP = "%Y-%m-%d_%H%M"
 _TABLES = {"telescopes", "reducers", "sessions"}      # i18n: ok
-_EQUIPMENT = ("cameras", "telescopes", "reducers", "trains")
+_EQUIPMENT = ("cameras", "telescopes", "reducers", "trains", "aliases")
 
 
 @dataclass
