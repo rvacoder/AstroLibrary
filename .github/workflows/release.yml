@@ -32,6 +32,12 @@ jobs:
       - name: Construir con PyInstaller
         run: python -m PyInstaller packaging/fits_organizer.spec --noconfirm --clean
 
+      - name: Licencias junto al ejecutable
+        shell: pwsh
+        run: |
+          Copy-Item LICENSE "dist/Astro Library/LICENSE.txt"
+          Copy-Item third_party_licenses "dist/Astro Library/third_party_licenses" -Recurse
+
       - name: Comprimir
         shell: pwsh
         run: |

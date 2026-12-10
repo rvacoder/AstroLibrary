@@ -1,0 +1,28 @@
+sep 1.4.1 - https://github.com/sep-developers/sep
+
+License
+-------
+
+The license for all parts of the code derived from Source Extractor is
+LGPLv3. The license for code derived from photutils (`src/overlap.h`)
+is BSD 3-clause. Finally, the license for the Python wrapper
+(`sep.pyx`) is MIT. The license for the library as a whole is
+therefore LGPLv3. The license for each file is explicitly stated at
+the top of the file and the full text of each license can be found in
+`licenses`.
+
+LGPL v3: see LGPL-3.0.txt and GPL-3.0.txt in this folder. The BSD and MIT texts of the parts mentioned above are
+in the "licenses" folder of the source repository.
+
+* Emmanuel Bertin (bertin@iap.fr) : original SExtractor code
+* Kyle Barbary (@kbarbary) : Conversion of SExtractor code to library
+* Kyle Boone (@kboone) : Bugfix, matched filter
+* Thomas Robitaille (@astrofrog) : Exact aperture overlap code
+* Matt Craig (@mwcraig) : Windows & OS X support
+* Curtis McCully (@cmccully): Parameter uncertainties
+* Evert Rol (@evertrol): setup.py fixes
+* Joe Lyman (@lyalpha): Make deblending limit settable
+* Michael Wuertenberger (@mworion): PyPI wheels
+* Ingvar Stepanyan (@rreverser): Build system, public API and thread safety fixes.
+* Gabe Brammer (@gbrammer): Fix memory addressing with large arrays.
+* Peter Watson (@PJ-Watson): Add extraction from existing segmentation map.
