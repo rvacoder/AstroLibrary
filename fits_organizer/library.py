@@ -37,6 +37,7 @@ from . import structure as st
 from .filter_names import canonical_filter_name
 from .fits_processor import read_frame_info
 from .i18n import tr
+from .name_parser import parse_name
 
 ACCEPTED, REJECTED, UNANALYZED = "accepted", "rejected", "unanalyzed"
 CALIB_KINDS = (im.KIND_DARK, im.KIND_DARKFLAT, im.KIND_FLAT, im.KIND_BIAS)
@@ -92,6 +93,7 @@ class LibraryObject:
     year: str = ""
     session: str = ""                                # nombre de la carpeta Session_…
     prepared: bool = False                           # hay tomas en all/ (preparado para APP)
+    columns: dict = field(default_factory=dict)      # (ruta, fecha, tamaño) → FrameColumns, ya leído al escanear
 
 
 @dataclass
@@ -189,9 +191,14 @@ def scan_object(folder: Path, progress: ProgressCb = _noop, cancelled: CancelCb 
             continue
         name = canonical_filter_name(f.folder_filter or f.filter_raw, settings)
         try:
-            mtime = f.path.stat().st_mtime
+            info = f.path.stat()
+            mtime = info.st_mtime
         except OSError:
             mtime = None
+        else:
+            if not f.error:
+                obj.columns[(str(f.path), mtime, info.st_size)] = _columns(
+                    f.path, f.filter_raw, f.exptime, f.width, f.height, f.bayer_pattern, settings)
         night = im.night_of(f.date_obs, f.name, mtime)
         seconds, state = float(f.exptime or 0.0), _state_of(f)
         obj.total.add(seconds, state, night)
@@ -436,6 +443,11 @@ def _camera_node(camera: Path, objects: dict) -> Node:
     return node
 
 
+def search_key(text: str) -> str:
+    """Clave de búsqueda de objetos: sin mayúsculas, espacios, guiones ni ``_`` (``M 41`` = ``m41``)."""
+    return "".join(c for c in str(text).casefold() if c not in " _-	")
+
+
 def build_tree(scan: "LibraryScan") -> list[Node]:
     """Directorios de la librería: cámara / año / sesión / objeto / filtro. Solo lee."""
     objects = {o.path: o for o in scan.objects}
@@ -486,6 +498,22 @@ def _number(value) -> Optional[float]:
         return None
 
 
+def _columns(path: Path, raw, exptime: Optional[float], width: int, height: int, bayer,
+             settings: Optional["eq.FilterSettings"]) -> FrameColumns:
+    """Columnas del listado a partir de lo que dice el encabezado. Sin FILTER: la carpeta ``light/<FILTRO>/``,
+    el nombre del archivo o «OSC» si hay matriz de Bayer."""
+    if raw not in (None, ""):
+        name = canonical_filter_name(str(raw), settings)
+    elif path.parent.parent.name.lower() in _WRAPPER_DIRS:
+        name = path.parent.name
+    else:
+        found = parse_name(path.name).filter
+        name = canonical_filter_name(found, settings) if found else ("OSC" if bayer else "")
+    if exptime is None:
+        exptime = parse_name(path.name).exp
+    return FrameColumns(name, exptime, width, height)
+
+
 def frame_columns(path: Path, settings: Optional["eq.FilterSettings"] = None) -> FrameColumns:
     """Filtro, exposición y resolución de un FITS leyendo solo sus encabezados."""
     path = Path(path)
@@ -494,21 +522,14 @@ def frame_columns(path: Path, settings: Optional["eq.FilterSettings"] = None) ->
         info = read_frame_info(path)
         if info.error:
             return FrameColumns()
-        name = canonical_filter_name(info.filter_raw, settings) if info.filter_raw else ""
-        return FrameColumns(name or ("OSC" if info.bayer_pattern else ""), info.exptime, info.width, info.height)
+        return _columns(path, info.filter_raw, info.exptime, info.width, info.height, info.bayer_pattern, settings)
 
     def first(*keys):
         return next((header[k] for k in keys if header.get(k) not in (None, "")), None)
 
-    raw = first("FILTER", "FILTNAME", "FILTER1")
-    if raw is not None:
-        name = canonical_filter_name(str(raw), settings)
-    elif path.parent.parent.name.lower() in _WRAPPER_DIRS:     # light/<FILTRO>/ sin FILTER en el encabezado
-        name = path.parent.name
-    else:
-        name = "OSC" if first("BAYERPAT", "COLORTYP", "CFAPAT") else ""
-    return FrameColumns(name, _number(first("EXPTIME", "EXPOSURE", "EXP_TIME")),
-                        int(_number(header.get("NAXIS1")) or 0), int(_number(header.get("NAXIS2")) or 0))
+    return _columns(path, first("FILTER", "FILTNAME", "FILTER1"), _number(first("EXPTIME", "EXPOSURE", "EXP_TIME")),
+                    int(_number(header.get("NAXIS1")) or 0), int(_number(header.get("NAXIS2")) or 0),
+                    first("BAYERPAT", "COLORTYP", "CFAPAT"), settings)
 
 
 def _session_states(obj_path: Path) -> tuple[dict, dict, "eq.FilterSettings"]:

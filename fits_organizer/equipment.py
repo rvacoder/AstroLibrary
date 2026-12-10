@@ -35,6 +35,7 @@ from .i18n import join_and, tr
 DATA_DIR = RESOURCE_DIR / "data"
 FILTERS_PATH = DATA_DIR / "filters.json"
 CAMERAS_PATH = DATA_DIR / "cameras.json"
+TELESCOPES_PATH = DATA_DIR / "telescopes.json"
 USER_FILTERS_PATH = USER_DIR / "data" / "user_filters.json"
 
 # Asignación especial: "Omitir / usar valores genéricos" (el filtro no aporta datos)
@@ -268,6 +269,15 @@ class EquipmentDB:
         if e is not None:
             return e, tr("alias contenido", "contained alias")
         return None, tr("sin coincidencia", "no match")
+
+
+def telescope_catalog(path: Path = TELESCOPES_PATH) -> list[tuple[str, Optional[float]]]:
+    """``[(«Marca – Modelo», focal en mm | None)]`` de ``data/telescopes.json``; lista vacía si falta o está mal."""
+    try:
+        rows = json.loads(Path(path).read_text(encoding="utf-8"))["telescopes"]
+        return [(f"{r['brand']} – {r['model']}", r.get("focal_mm")) for r in rows]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
 
 
 _DB: Optional[EquipmentDB] = None

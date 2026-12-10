@@ -285,7 +285,8 @@ MyLibrary/
     inside a filter folder count as frames of that filter. Each session has a **Flats** folder when it holds files; it is
     listed before the targets, as is a processed folder (`processed` / `Procesados`) kept in the session. **Flats**
     (light blue), **stacked** (violet blue) and **processed** (light purple) have their own colors. **Expand all** and
-    **Collapse all** are above the tree.
+    **Collapse all** are above the tree, with a box to **search objects** (`Ctrl+F` / `⌘F`): the tree keeps the targets
+    whose name contains what you type, ignoring case and spaces (`M41` = `M 41`).
   - **Files** (center): everything inside the selected folder and its subfolders, with filter, exposure, size, resolution
     and date (the status is in the tooltip), and a summary line (frames, total integration, accepted / rejected / not
     analyzed, nights). Columns are as wide as their content.
@@ -297,7 +298,7 @@ MyLibrary/
   drive, Recycle Bin turned off or too small), nothing is deleted. The session file of the target is updated; a file you
   recover from the Trash comes back as not analyzed.
 - **Right-click → Open location** shows the file or folder in Explorer / Finder (on Linux it opens the folder).
-- **🔍 Review frames** (or a double-click on a target or filter) opens the **Analyzer** for **one** target: Blink viewer
+- **🔍 Analyze Lights** (or a double-click on a target or filter) opens the **Analyzer** for **one** target: Blink viewer
   and analysis. It opens at 80 % of the main window, which stays locked until you close it. `F5` reads the library again.
 - **Organizing works from the selected folder down**: a camera or session covers all its targets (`Ctrl`/`⌘` or
   `Shift` + click selects several).
@@ -312,10 +313,17 @@ library.
   an **ASIAIR** or a **Stellavita**; any other external drive with FITS files is listed too. The kind comes from
   `IMAGETYP` (or the name) and the target from the folder, the sequence or the file name; `IC342`, `IC_342` and `IC 342`
   are the same. Lights with no object are imported if you type the name (double-click the row).
-- **Manual**: drop folders or FITS files on the big area, or click it to choose a folder.
+- **Manual**: drop folders or FITS files on the big area, or click it to choose a folder (it opens in the last one you
+  chose).
+- **N.I.N.A.**: its headers are read (the target comes from `OBJECT`), as are its folder templates
+  (`<target>/<date>/LIGHT/<filter>/`) and, when the header lacks them, the type, filter, exposure, gain and temperature
+  in the file name.
+- Only FITS files are imported (`.fits`, `.fit`, `.fts`). PixInsight `.xisf` files are not supported: you get a warning
+  and they are left where they are.
 - **Telescope and reducer**: the app proposes them from `FOCALLEN` among the ones you have saved, and you confirm them in
   the summary. If none matches, several could, or `FOCALLEN` is missing, you have to pick one or create a new one (name
-  and focal length, or name and factor). The choice is remembered. In the summary you can also change which session some
+  and focal length, or name and factor). For a new telescope you can search the catalog as **Brand – Model** (or type
+  any other name) and confirm its focal length. The choice is remembered. In the summary you can also change which session some
   nights go to.
 - **Where it goes**: lights to `<session>/<Target>/light/<FILTER>/`; flats and dark flats to the session (if none is
   close, to the most recent earlier one of the same train, with a warning); darks and bias to
@@ -325,13 +333,13 @@ library.
   gets a `_1` suffix.
 - A **summary** is always shown before doing anything, and the import is blocked if there is not enough space. It can be
   cancelled without leaving partial files. Each import is recorded in `<library>/_Importaciones/`.
-- Importing does not analyze or ask what to analyze: do it afterwards, one target at a time, with **Review frames**.
+- Importing does not analyze or ask what to analyze: do it afterwards, one target at a time, with **Analyze Lights**.
 
 ![Import: choose what to import](screenshots/en/import_select.png)
 ![Import: summary](screenshots/en/import_summary.png)
 
-### 1. Review frames
-Select a target and press **🔍 Review frames** to open the Analyzer. The headers of every frame are read: `FILTER`, `BAYERPAT`, `EXPTIME`,
+### 1. Analyze Lights
+Select a target and press **🔍 Analyze Lights** to open the Analyzer. The headers of every frame are read: `FILTER`, `BAYERPAT`, `EXPTIME`,
 `CCD-TEMP`/`SET-TEMP` and, for the equipment, `INSTRUME`, `FOCALLEN`, `XPIXSZ`, `XBINNING`, `GAIN`, `EGAIN`, `PIERSIDE`
 and `APTDIA`. A frame without `FILTER` (or with `None` / `No Filter`) is treated as **OSC**. **← Library** goes back to
 the main screen. You can also start the app with a target folder as an argument to go straight to it.
@@ -553,7 +561,7 @@ code comments are in Spanish.
 | `analysis_cache.py` | Per-folder session JSON (save, restore, migrate) |
 | `stack_detect.py` · `ignored_dialog.py` | Detection of stacks, masters and non-FITS files, and its dialog |
 | `workers.py` | Threads, multiprocess analysis and Blink preloading |
-| `data/` | `filters.json`, `cameras.json` and their documentation (`README_data.md`) |
+| `data/` | `filters.json`, `cameras.json`, `telescopes.json` and their documentation (`README_data.md`) |
 | `assets/` | App icon (`.ico` for Windows, `.png` window icon on macOS/Linux, `.icns` for the Desktop `.app`) |
 | `packaging/` | PyInstaller spec, entry point and `build_windows.bat` for the Windows executable |
 | `tools/` | Auxiliary scripts: `make_icns.py` (regenerates the `.icns`), `scan_doubles.py` (read-only diagnostics) |
@@ -565,6 +573,8 @@ code comments are in Spanish.
 python -m pytest tests/test_libreria.py   # library, sessions, library.db, all/ and undo import (needs pytest)
 python tests/test_rejection_json.py .     # rejection engine with real metrics, no Qt or FITS
 python tests/test_i18n.py .               # no untranslated Spanish text; reasons in both languages
+python tests/test_nina.py .               # N.I.N.A. file names, folder templates and headers
+python tests/test_search_catalog.py .     # object search, dialog folders, telescope catalog (offscreen)
 python tests/test_import.py .             # import core with synthetic ASIAIR / Stellavita folders, no Qt
 python tests/test_import_undo.py .        # import record and undo (copy and move), no Qt
 ```

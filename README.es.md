@@ -286,7 +286,8 @@ MiLibreria/
     tú; las que estén dentro de un filtro cuentan como tomas de ese filtro. Cada sesión tiene su carpeta **Flats** si
     hay archivos; va antes que los objetos, igual que una carpeta de procesados (`processed` / `Procesados`) guardada en
     la sesión. **Flats** (azul claro), **stacked** (azul violáceo) y **processed** (morado claro) tienen color propio.
-    Encima del árbol están **Expandir todo** y **Contraer todo**.
+    Encima del árbol están **Expandir todo** y **Contraer todo**, y una caja para **buscar objetos** (`Ctrl+F` / `⌘F`):
+    deja en el árbol los objetos cuyo nombre contiene lo escrito, sin distinguir mayúsculas ni espacios (`M41` = `M 41`).
   - **Archivos** (centro): todo lo que hay en la carpeta elegida y sus subcarpetas, con filtro, duración, tamaño,
     resolución y fecha (el estado sale en el tooltip), y una línea de resumen (tomas, integración total, aceptadas /
     rechazadas / sin analizar, noches). Cada columna ocupa lo que su contenido.
@@ -298,7 +299,7 @@ MiLibreria/
   unidad extraíble, Papelera desactivada o demasiado pequeña), no se borra nada. El JSON de sesión del objeto se
   actualiza; un archivo que recuperes de la Papelera vuelve como sin analizar.
 - **Clic derecho → Abrir ubicación** muestra el archivo o carpeta en el Explorador / Finder (en Linux abre la carpeta).
-- **🔍 Revisar tomas** (o doble clic en un objeto o filtro) abre el **Analizador** de **un** objeto: visor Blink y
+- **🔍 Analizar Lights** (o doble clic en un objeto o filtro) abre el **Analizador** de **un** objeto: visor Blink y
   análisis. Se abre al 80 % de la ventana principal, que queda bloqueada hasta cerrarlo. `F5` vuelve a leer la librería.
 - **Organizar actúa sobre la carpeta elegida hacia abajo**: una cámara o una sesión abarca todos sus objetos
   (`Ctrl`/`⌘` o `Mayús` + clic para elegir varias).
@@ -313,10 +314,16 @@ elegida.
   Reconoce por contenido un **ASIAIR** o un **Stellavita**; cualquier otra unidad externa con FITS también aparece.
   El tipo sale de `IMAGETYP` (o del nombre) y el objeto de la carpeta, la secuencia o el nombre del archivo; `IC342`,
   `IC_342` e `IC 342` son el mismo. Las lights sin objeto se importan si escribes el nombre (doble clic en la fila).
-- **Manual**: arrastra carpetas o FITS a la zona grande, o haz clic para elegir una carpeta.
+- **Manual**: arrastra carpetas o FITS a la zona grande, o haz clic para elegir una carpeta (se abre en la última que
+  elegiste).
+- **N.I.N.A.**: se leen sus encabezados (el objeto sale de `OBJECT`), sus plantillas de carpetas
+  (`<objeto>/<fecha>/LIGHT/<filtro>/`) y, cuando el encabezado no lo dice, el tipo, filtro, exposición, ganancia y
+  temperatura del nombre del archivo.
+- Solo se importan FITS (`.fits`, `.fit`, `.fts`). Los `.xisf` de PixInsight no se admiten: se avisa y se dejan donde están.
 - **Telescopio y reductor**: la app los propone por `FOCALLEN` entre los que ya tienes guardados, y los confirmas en el
   resumen. Si no hay ninguno que case, hay varios posibles o falta `FOCALLEN`, tienes que elegirlo o crear uno nuevo
-  (nombre y focal, o nombre y factor). La elección se recuerda. En el resumen también puedes cambiar a qué sesión van
+  (nombre y focal, o nombre y factor). Para un telescopio nuevo puedes buscarlo en el catálogo como
+  **Marca – Modelo** (o escribir otro nombre) y confirmar su focal. La elección se recuerda. En el resumen también puedes cambiar a qué sesión van
   unas noches.
 - **Destino**: lights en `<sesión>/<Objeto>/light/<FILTRO>/`; flats y dark flats en la sesión (si no hay ninguna cercana,
   en la anterior más reciente del mismo tren, con aviso); darks y bias en `00_CALIBRACION_MAESTRA/<AAAA-MM>/`.
@@ -325,13 +332,13 @@ elegida.
   otro, recibe el sufijo `_1`.
 - Siempre se muestra un **resumen** antes de hacer nada y se bloquea si no hay espacio. Se puede cancelar sin dejar
   archivos a medias. Cada importación se anota en `<librería>/_Importaciones/`.
-- Importar no analiza ni pregunta qué analizar: se hace después, un objeto cada vez, con **Revisar tomas**.
+- Importar no analiza ni pregunta qué analizar: se hace después, un objeto cada vez, con **Analizar Lights**.
 
 ![Importar: qué importar](screenshots/en/import_select.png)
 ![Importar: resumen](screenshots/en/import_summary.png)
 
-### 1. Revisar tomas
-Selecciona un objeto y pulsa **🔍 Revisar tomas** para abrir el Analizador. Se lee el header de cada toma: `FILTER`, `BAYERPAT`, `EXPTIME`,
+### 1. Analizar Lights
+Selecciona un objeto y pulsa **🔍 Analizar Lights** para abrir el Analizador. Se lee el header de cada toma: `FILTER`, `BAYERPAT`, `EXPTIME`,
 `CCD-TEMP`/`SET-TEMP` y, del equipo, `INSTRUME`, `FOCALLEN`, `XPIXSZ`, `XBINNING`, `GAIN`, `EGAIN`, `PIERSIDE` y
 `APTDIA`. Una toma sin `FILTER` (o con `None` / `No Filter`) se trata como **OSC**. **← Biblioteca** vuelve a la
 pantalla principal. También puedes arrancar la app con la carpeta de un objeto como argumento para ir directo.
@@ -551,7 +558,7 @@ de la tabla están en la raíz. El núcleo no depende de Qt; la interfaz está e
 | `analysis_cache.py` | JSON de sesión por carpeta (guardar, restaurar, migrar) |
 | `stack_detect.py` · `ignored_dialog.py` | Detección de apilados, masters y no-FITS, y su diálogo |
 | `workers.py` | Hilos, multiproceso del análisis y precarga del Blink |
-| `data/` | `filters.json`, `cameras.json` y su documentación (`README_data.md`) |
+| `data/` | `filters.json`, `cameras.json`, `telescopes.json` y su documentación (`README_data.md`) |
 | `assets/` | Icono de la app (`.ico` Windows, `.png` ventana en macOS/Linux, `.icns` para la `.app` del Escritorio) |
 | `packaging/` | Spec de PyInstaller, punto de entrada y `build_windows.bat` del ejecutable de Windows |
 | `tools/` | Scripts auxiliares: `make_icns.py` (regenera el `.icns`), `scan_doubles.py` (diagnóstico de solo lectura) |
@@ -563,6 +570,8 @@ de la tabla están en la raíz. El núcleo no depende de Qt; la interfaz está e
 python -m pytest tests/test_libreria.py   # librería, sesiones, library.db, all/ y Deimportar (requiere pytest)
 python tests/test_rejection_json.py .     # motor de rechazo con métricas reales, sin Qt ni FITS
 python tests/test_i18n.py .               # ningún texto en español sin traducir; motivos en los dos idiomas
+python tests/test_nina.py .               # nombres, plantillas de carpetas y encabezados de N.I.N.A.
+python tests/test_search_catalog.py .     # búsqueda, carpeta de los diálogos y catálogo de telescopios (offscreen)
 python tests/test_import.py .             # núcleo de importación con carpetas sintéticas ASIAIR / Stellavita, sin Qt
 python tests/test_import_undo.py .        # registro de importación y deshacer (copiar y mover), sin Qt
 ```

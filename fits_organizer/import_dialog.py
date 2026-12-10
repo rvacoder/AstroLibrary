@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from PySide6.QtCore import QThread, Qt, Signal
-from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
+from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QCompleter, QDialog, QDialogButtonBox,
                                QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGridLayout,
                                QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox,
                                QProgressBar, QPushButton, QRadioButton, QStackedWidget, QTextBrowser,
@@ -29,8 +29,10 @@ from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComb
 from . import importer as im
 from . import sessions as ss
 from .catalog import Catalog, find_sessions
+from .equipment import telescope_catalog
 from .i18n import plural, tr
 from .import_log import ImportJournal
+from .structure import folder_dialog_start
 
 PAGE_SELECT, PAGE_SUMMARY, PAGE_PROGRESS, PAGE_REPORT = range(4)
 KEY_ROLE = Qt.UserRole
@@ -125,15 +127,18 @@ def _eta_text(seconds: Optional[float]) -> str:
 
 
 class EquipmentDialog(QDialog):
-    """Nuevo telescopio (nombre y focal) o nuevo reductor (nombre y factor)."""
+    """Nuevo telescopio (del catálogo «Marca – Modelo» o escrito a mano, con su focal) o nuevo reductor (nombre y
+    factor). ``value``: la focal que traen las tomas (FOCALLEN) o el factor que se deduce de ella."""
 
     def __init__(self, parent, reducer: bool, value: float = 0.0):
         super().__init__(parent)
         self.setWindowTitle(tr("Nuevo reductor / corrector", "New reducer / flattener") if reducer
                             else tr("Nuevo telescopio / objetivo", "New telescope / lens"))
         lay = QFormLayout(self)
+        self._detected = 0.0 if reducer else float(value or 0)
+        self.catalog = None
         self.name = QLineEdit()
-        self.name.setPlaceholderText("0.8x" if reducer else "Askar103APO")
+        self.name.setPlaceholderText("0.8x" if reducer else tr("Marca – Modelo", "Brand – Model"))
         self.value = QDoubleSpinBox()
         if reducer:
             self.value.setRange(0.2, 5.0)
@@ -141,20 +146,53 @@ class EquipmentDialog(QDialog):
             self.value.setSingleStep(0.01)
             self.value.setValue(value or 0.8)
         else:
-            self.value.setRange(5, 20000)
+            # 0 = vacío: sin FOCALLEN ni dato del catálogo, la focal la escribe el usuario
+            self.value.setRange(0, 20000)
+            self.value.setSpecialValueText(tr("(escríbela)", "(type it)"))
             self.value.setDecimals(0)
             self.value.setSuffix(" mm")
-            self.value.setValue(value or 500)
+            self.value.setValue(self._detected)
+            self.catalog = QComboBox()
+            self.catalog.setEditable(True)
+            self.catalog.setInsertPolicy(QComboBox.NoInsert)
+            self.catalog.addItem("", None)
+            for label, focal in telescope_catalog():
+                self.catalog.addItem(label, focal)
+            completer = self.catalog.completer()
+            completer.setCompletionMode(QCompleter.PopupCompletion)
+            completer.setFilterMode(Qt.MatchContains)
+            completer.setCaseSensitivity(Qt.CaseInsensitive)
+            self.catalog.lineEdit().setPlaceholderText(tr("Busca por marca o modelo", "Search by brand or model"))
+            self.catalog.currentIndexChanged.connect(self._from_catalog)
+            lay.addRow(tr("Catálogo", "Catalog"), self.catalog)
         lay.addRow(tr("Nombre", "Name"), self.name)
         lay.addRow(tr("Factor", "Factor") if reducer else tr("Focal nativa", "Native focal length"), self.value)
+        if self._detected:
+            hint = QLabel(tr("Las tomas indican {f:g} mm (FOCALLEN). Confirma la focal nativa del tubo.",
+                             "The frames say {f:g} mm (FOCALLEN). Confirm the native focal length of the telescope.",
+                             f=self._detected))
+            hint.setObjectName("muted")
+            hint.setWordWrap(True)
+            lay.addRow(hint)
         buttons = QDialogButtonBox()
-        ok = buttons.addButton(tr("Guardar", "Save"), QDialogButtonBox.AcceptRole)
+        self.btn_ok = buttons.addButton(tr("Guardar", "Save"), QDialogButtonBox.AcceptRole)
         buttons.addButton(tr("Cancelar", "Cancel"), QDialogButtonBox.RejectRole)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
-        self.name.textChanged.connect(lambda text: ok.setEnabled(bool(text.strip())))
-        ok.setEnabled(False)
+        self.name.textChanged.connect(self._update_ok)
+        self.value.valueChanged.connect(self._update_ok)
+        self._update_ok()
         lay.addRow(buttons)
+
+    def _from_catalog(self, index: int) -> None:
+        label, focal = self.catalog.itemText(index), self.catalog.itemData(index)
+        if index <= 0:
+            return
+        self.name.setText(label)
+        self.value.setValue(focal or self._detected)
+
+    def _update_ok(self, *_args) -> None:
+        self.btn_ok.setEnabled(bool(self.name.text().strip()) and self.value.value() > 0)
 
 
 class ImportDialog(QDialog):
@@ -165,7 +203,8 @@ class ImportDialog(QDialog):
         self.resize(1020, 760)
         self.setSizeGripEnabled(True)
         self._save = save_settings
-        self._start_dir = start_dir
+        # el selector de origen abre en la última carpeta elegida como origen; sin ella, en la librería
+        self._start_dir = settings.get("import_source") or start_dir
         self._drives = drives_provider or im.detect_drives
         self._worker: Optional[_Worker] = None
         self._scan: Optional[im.ScanResult] = None
@@ -422,8 +461,10 @@ class ImportDialog(QDialog):
 
     def _pick_source_folder(self) -> None:
         folder = QFileDialog.getExistingDirectory(self, tr("Carpeta con las tomas nuevas", "Folder with the new frames"),
-                                                  self._start_dir)
+                                                  folder_dialog_start(self._start_dir))
         if folder:
+            self._start_dir = folder
+            self._save(import_source=folder)
             self.load_paths([folder])
 
     def _start_scan(self, fn: Callable, src: Optional[im.SourceInfo]) -> None:
@@ -518,8 +559,8 @@ class ImportDialog(QDialog):
     def _describe_scan(self, r: im.ScanResult) -> None:
         parts = [plural(len(r.items), "{n} archivo FITS reconocido", "{n} archivos FITS reconocidos",
                         "{n} FITS file recognized", "{n} FITS files recognized")]
-        if r.unreadable or r.unclassified or r.unsafe:
-            parts.append(plural(len(r.unreadable) + len(r.unclassified) + len(r.unsafe), "{n} omitido", "{n} omitidos",
+        if r.unreadable or r.unclassified or r.unsafe or r.xisf:
+            parts.append(plural(len(r.unreadable) + len(r.unclassified) + len(r.unsafe) + len(r.xisf), "{n} omitido", "{n} omitidos",
                                 "{n} skipped", "{n} skipped"))
         if self._source is not None:
             bad = im.creator_mismatch(self._source, r.creators)
@@ -810,8 +851,8 @@ class ImportDialog(QDialog):
             h.append("<p><b>" + e(tr("Objetos:", "Objects:")) + "</b></p><ul>")
             h += [f"<li>{e(name)} — {e(Path(path).relative_to(self._plan.base).as_posix())}</li>"
                   for name, path in sorted(rep.objects.items())]
-            h.append("</ul><p>" + e(tr("Para analizar un objeto, selecciónalo en la Biblioteca y pulsa «Revisar tomas».",
-                                       "To analyze an object, select it in the Library and press “Review frames”.")) + "</p>")
+            h.append("</ul><p>" + e(tr("Para analizar un objeto, selecciónalo en la Biblioteca y pulsa «Analizar Lights».",
+                                       "To analyze an object, select it in the Library and press “Analyze Lights”.")) + "</p>")
         self.report_view.setHtml("".join(h))
         self.pages.setCurrentIndex(PAGE_REPORT)
 

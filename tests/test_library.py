@@ -141,7 +141,7 @@ for lang in ("es", "en"):
     check(top == ["_Calibracion", "IC342", "M31", "NGC7000", "notas", "rota", "vacia"], f"[{lang}] árbol {top}")
     check(win.item_for(base / "_Calibracion").childCount() == 4, f"[{lang}] calibración en el árbol")
     check(not win.btn_review.isEnabled() and not win.btn_organize.isEnabled(), f"[{lang}] sin selección, nada activo")
-    check(win.btn_review.text().endswith("Revisar tomas" if lang == "es" else "Review frames"), f"[{lang}] texto del botón")
+    check(win.btn_review.text().endswith("Analizar Lights" if lang == "es" else "Analyze Lights"), f"[{lang}] texto del botón")
     check(win.btn_import.objectName() == "primary" and win.btn_undo_import.isHidden(), f"[{lang}] Importar azul, sin Deimportar")
     ha = win.item_for(m31 / "organized" / "Ha")
     ha.setSelected(True)
@@ -174,7 +174,7 @@ for lang in ("es", "en"):
     win.btn_review.click()
     check(win.review is not None and wait(lambda: win.review.root == target and win.review.model.frames
                                           and not win.review._busy),
-          f"[{lang}] Revisar tomas abre la ventana con el objeto")
+          f"[{lang}] Analizar Lights abre la ventana con el objeto")
     review = win.review
     check(review.windowTitle() == ("Analizador" if lang == "es" else "Analyzer"), f"[{lang}] título del Analizador")
     check(review.isModal() and review.parent() is win, f"[{lang}] modal sobre la principal")

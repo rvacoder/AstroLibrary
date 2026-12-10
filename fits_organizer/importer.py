@@ -42,6 +42,7 @@ from . import structure as st
 from .drive_types import external_drives
 from .fits_processor import FITS_EXTENSIONS
 from .i18n import plural, tr
+from .name_parser import parse_name, strip_meta
 
 KIND_LIGHT, KIND_DARK, KIND_FLAT, KIND_BIAS = "Light", "Dark", "Flat", "Bias"
 KIND_DARKFLAT = "DarkFlat"
@@ -251,7 +252,7 @@ def resolve_object_dir(base: Path, obj: str) -> Path:
 # Noche de captura
 # --------------------------------------------------------------------------- #
 
-_NAME_TIME = re.compile(r"(?<!\d)(\d{4})-?(\d{2})-?(\d{2})[T_\- ]?(\d{2}):?(\d{2}):?(\d{2})(?!\d)")
+_NAME_TIME = re.compile(r"(?<!\d)(\d{4})-?(\d{2})-?(\d{2})[T_\- ]?(\d{2})[:\-]?(\d{2})(?:[:\-]?(\d{2}))?(?!\d)")
 
 
 def parse_date_obs(value) -> Optional[datetime]:
@@ -280,7 +281,7 @@ def night_of(date_obs, filename: str = "", mtime: Optional[float] = None, tz: Op
         m = _NAME_TIME.search(filename or "")
         if m:
             try:
-                local = datetime(*(int(x) for x in m.groups()))
+                local = datetime(*(int(x or 0) for x in m.groups()))
             except ValueError:
                 local = None
             if local is not None and not 1990 <= local.year <= 2100:
@@ -296,6 +297,15 @@ def night_of(date_obs, filename: str = "", mtime: Optional[float] = None, tz: Op
 
 _FILE_OBJ = re.compile(r"^(?:Light|Lights)_(?P<o>.+?)_(?:\d{8}_\d{6}|\d+(?:\.\d+)?s_)", re.IGNORECASE)
 _FILE_KIND = re.compile(r"^(light|dark[\s_\-]*flat|flat[\s_\-]*dark|dark|flat|bias|offset)s?[_\-\s]", re.IGNORECASE)
+
+
+_DATE_DIR = re.compile(r"^\d{4}-?\d{2}-?\d{2}")
+
+
+def _object_dir(name: str) -> bool:
+    """¿Puede ser un objeto? No lo son las carpetas genéricas, las de fecha ni las de filtro."""
+    low = name.lower()
+    return low not in GENERIC_DIRS and low not in _FILTER_TOKENS and not _DATE_DIR.match(name)
 
 
 def classify_path(dirs: Sequence[str], filename: str) -> tuple[Optional[str], Optional[str]]:
@@ -316,12 +326,15 @@ def classify_path(dirs: Sequence[str], filename: str) -> tuple[Optional[str], Op
     if idx is not None:
         kind = _word_kind(low[idx])
         if kind == KIND_LIGHT:
-            if idx + 1 < len(dirs):                                        # ASIAIR: Light/<Objeto>/
+            if idx + 1 < len(dirs) and _object_dir(dirs[idx + 1]):         # ASIAIR: Light/<Objeto>/
                 obj = dirs[idx + 1]
             elif idx >= 1 and (low[idx - 2:idx - 1] == ["sequence"]       # Stellavita: sequence/<Objeto>/Light/
                                or not {"plan", "autorun"} & set(low)):
-                obj = dirs[idx - 1]
-            if obj is not None and obj.lower() in GENERIC_DIRS:
+                before = idx - 1
+                while before > 0 and _DATE_DIR.match(dirs[before]):        # N.I.N.A.: <Objeto>/<fecha>/LIGHT/
+                    before -= 1
+                obj = dirs[before]
+            if obj is not None and not _object_dir(obj):
                 obj = None
     else:
         if named_kind:
@@ -344,10 +357,10 @@ _TECH_TOKEN = re.compile(
     r"\d+x\d+|#?\d+|exp\d+|t\d+|e\d+|iso\d+|f\d+(?:\.\d+)?|[a-z]?\d{6})$", re.IGNORECASE)
 _FILTER_TOKENS = {"l", "r", "g", "b", "lum", "luminance", "red", "green", "blue", "ha", "halpha", "oiii", "o3", "sii",
                   "s2", "nii", "lrgb", "rgb", "sho", "hoo", "uv", "ir", "uvir", "cut", "lpro", "lextreme", "lenhance",
-                  "duoband", "dualband", "nofilter", "nofilt", "clear", "ultimate", "antrgb", "uhc", "cls"}
+                  "duoband", "dualband", "nofilter", "nofilt", "clear", "ultimate", "antrgb", "uhc", "cls", "antquad", "lquad", "optq"}
 _NAME_STOP = _KIND_WORDS.keys() | {"img", "image", "images", "frame", "frames", "capture", "captures", "dsc", "dscn", "file",
                                    "untitled", "test", "sample", "seq", "sequence", "master", "stack", "stacked", "raw",
-                                   "fit", "fits", "fts", "target", "session", "light", "autosave", "new", "obs", "object"}
+                                   "fit", "fits", "fts", "target", "session", "light", "autosave", "new", "obs", "object", "mono", "osc"}
 
 
 def object_from_filename(filename: str, catalog_only: bool = False) -> Optional[str]:
@@ -357,7 +370,7 @@ def object_from_filename(filename: str, catalog_only: bool = False) -> Optional[
     2) si no hay, los trozos iniciales hasta el primero «técnico» (exposición, fecha, ganancia, filtro, contador).
     ``None`` si no se deduce nada razonable.
     """
-    stem = strip_angle(Path(filename).stem)
+    stem = strip_meta(strip_angle(Path(filename).stem))
     tokens = [t for t in _NAME_SPLIT.split(stem) if t]
     while tokens and tokens[0].lower() in _NAME_STOP:
         tokens.pop(0)
@@ -551,6 +564,7 @@ class ScanResult:
     unreadable: list = field(default_factory=list)     # (ruta, motivo) sin encabezado FITS legible
     unclassified: list = field(default_factory=list)    # rutas sin tipo (ni carpeta, ni nombre, ni IMAGETYP)
     unsafe: list = field(default_factory=list)          # rutas rechazadas (enlace simbólico que escapa, '..')
+    xisf: list = field(default_factory=list)            # XISF (PixInsight): formato no soportado, no se importan
     creators: Counter = field(default_factory=Counter)
 
     def extend(self, other: "ScanResult") -> None:
@@ -558,6 +572,7 @@ class ScanResult:
         self.unreadable += other.unreadable
         self.unclassified += other.unclassified
         self.unsafe += other.unsafe
+        self.xisf += other.xisf
         self.creators.update(other.creators)
 
 
@@ -574,12 +589,15 @@ def is_fits_name(name: str) -> bool:
 
 
 def list_fits(root: Path, unsafe: Optional[list] = None, cancelled: CancelCb = _never,
-              found_cb: Optional[Callable[[int, str], None]] = None) -> list[Path]:
+              found_cb: Optional[Callable[[int, str], None]] = None,
+              xisf: Optional[list] = None) -> list[Path]:
     """FITS bajo ``root`` sin seguir enlaces ni entrar en carpetas ignoradas/ocultas; los enlaces que escapan se anotan.
     ``found_cb(n, carpeta)`` avisa del avance (discos grandes) y ``cancelled`` corta el recorrido."""
     root = Path(root)
     found: list[Path] = []
     if root.is_file():
+        if xisf is not None and root.suffix.lower() == ".xisf":
+            xisf.append(root)
         return [root] if is_fits_name(root.name) else []
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         if cancelled():
@@ -599,6 +617,8 @@ def list_fits(root: Path, unsafe: Optional[list] = None, cancelled: CancelCb = _
         dirnames[:] = keep
         for n in sorted(filenames):
             if not is_fits_name(n):
+                if xisf is not None and n.lower().endswith(".xisf") and not n.startswith("._"):
+                    xisf.append(Path(dirpath) / n)
                 continue
             full = Path(dirpath) / n
             if full.is_symlink():
@@ -624,7 +644,7 @@ def scan_paths(paths: Iterable, *, tz: Optional[tzinfo] = None, progress: Callab
         p = Path(os.path.abspath(p))
         root = p if p.is_dir() else p.parent
         cb = (lambda n, d: progress(n, 0, d)) if progress else None
-        files += [(f, root) for f in list_fits(p, result.unsafe, cancelled, cb)]
+        files += [(f, root) for f in list_fits(p, result.unsafe, cancelled, cb, result.xisf)]
     total = len(files)
     for n, (f, root) in enumerate(files, 1):
         if cancelled():
@@ -642,7 +662,16 @@ def scan_paths(paths: Iterable, *, tz: Optional[tzinfo] = None, progress: Callab
             continue
         ctx = [d for d in Path(os.path.abspath(f.parent)).parts[1:]]
         path_kind, obj = classify_path(ctx, f.name)
-        kind = kind_from_imagetyp(hdr.get("IMAGETYP") or hdr.get("FRAME")) or path_kind
+        named = parse_name(f.name)                     # respaldo cuando el encabezado no lo dice
+        imagetyp = hdr.get("IMAGETYP") or hdr.get("FRAME")
+        kind = kind_from_imagetyp(imagetyp) or path_kind
+        if kind is None and not imagetyp:              # N.I.N.A.: tipo a mitad del nombre, o «M16_Ha_600sec»
+            kind = named.kind or (KIND_LIGHT if named.exp is not None
+                                  and object_from_filename(f.name, catalog_only=True) else None)
+        # N.I.N.A. escribe en OBJECT el nombre del objetivo: es más fiable que su plantilla de carpetas y nombres
+        nina = "n.i.n.a" in str(hdr.get("SWCREATE") or "").lower()
+        if kind == KIND_LIGHT and nina:
+            obj = normalize_object(hdr.get("OBJECT")) or obj
         # muchas cámaras escriben IMAGETYP «Dark» (o «Flat») también en los darks de flats: ahí mandan carpeta y nombre
         if path_kind == KIND_DARKFLAT and kind in (KIND_DARK, KIND_FLAT):
             kind = KIND_DARKFLAT
@@ -656,14 +685,16 @@ def scan_paths(paths: Iterable, *, tz: Optional[tzinfo] = None, progress: Callab
         naxis = (int(hdr["NAXIS1"]), int(hdr["NAXIS2"])) if isinstance(hdr.get("NAXIS1"), int) \
             and isinstance(hdr.get("NAXIS2"), int) else None
         creator = str(hdr.get("CREATOR") or "").strip()
+        exp, gain, temp = _num(hdr.get("EXPTIME", hdr.get("EXPOSURE"))), _num(hdr.get("GAIN")), \
+            _num(hdr.get("CCD-TEMP"))
         if creator:
             result.creators[creator] += 1
         result.items.append(ImportItem(
             path=f, size=size, kind=kind, obj=obj if kind == KIND_LIGHT else None,
             night=night_of(hdr.get("DATE-OBS"), f.name, f.stat().st_mtime, tz),
-            filter=str(hdr.get("FILTER") or "").strip(),
-            exp=_num(hdr.get("EXPTIME", hdr.get("EXPOSURE"))), gain=_num(hdr.get("GAIN")),
-            temp=_num(hdr.get("CCD-TEMP")), naxis=naxis, creator=creator, root=root,
+            filter=str(hdr.get("FILTER") or "").strip() or ("" if kind in (KIND_DARK, KIND_BIAS) else named.filter),
+            exp=named.exp if exp is None else exp, gain=named.gain if gain is None else gain,
+            temp=named.temp if temp is None else temp, naxis=naxis, creator=creator, root=root,
             instrume=str(hdr.get("INSTRUME") or "").strip(),
             bayer=str(hdr.get("BAYERPAT") or hdr.get("COLORTYP") or "").strip(),
             focal=_positive(hdr.get("FOCALLEN", hdr.get("FOCAL")))))
@@ -780,6 +811,11 @@ class PlanWarning:
                           "{n} archivos sin tipo (ni carpeta, ni nombre, ni IMAGETYP): se omiten.",
                           "{n} file of unknown type (no folder, name or IMAGETYP): skipped.",
                           "{n} files of unknown type (no folder, name or IMAGETYP): skipped.")
+        if self.code == "xisf":
+            return plural(p["n"], "{n} archivo .xisf: formato no soportado, no se importa.",
+                          "{n} archivos .xisf: formato no soportado, no se importan.",
+                          "{n} .xisf file: unsupported format, not imported.",
+                          "{n} .xisf files: unsupported format, not imported.")
         if self.code == "unsafe":
             return plural(p["n"], "{n} ruta rechazada por seguridad (enlace simbólico fuera del origen o '..').",
                           "{n} rutas rechazadas por seguridad (enlace simbólico fuera del origen o '..').",
@@ -1039,7 +1075,8 @@ def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Opt
     if plan.no_object:
         plan.warnings.append(PlanWarning("no_object", {"n": plan.no_object}))
     if scan is not None:
-        for code, lst in (("unreadable", scan.unreadable), ("unclassified", scan.unclassified), ("unsafe", scan.unsafe)):
+        for code, lst in (("unreadable", scan.unreadable), ("unclassified", scan.unclassified), ("unsafe", scan.unsafe),
+                          ("xisf", scan.xisf)):
             if lst:
                 plan.warnings.append(PlanWarning(code, {"n": len(lst)}))
         if source is not None:

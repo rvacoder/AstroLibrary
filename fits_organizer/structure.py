@@ -81,3 +81,20 @@ def is_camera_dir(path: Path) -> bool:
     except OSError:
         return False
     return False
+
+
+def folder_dialog_start(folder) -> str:
+    """Carpeta en la que se abre un diálogo de carpeta: **dentro** de la elegida o recordada.
+
+    Si ya no existe (disco desconectado, renombrada), el ancestro existente más cercano; si no hay ninguno, la
+    carpeta de usuario.
+    """
+    if folder:
+        p = Path(folder)
+        for cand in (p, *p.parents):
+            try:
+                if cand.is_dir():
+                    return str(cand)
+            except OSError:
+                continue
+    return str(Path.home())

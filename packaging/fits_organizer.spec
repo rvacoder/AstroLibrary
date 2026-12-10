@@ -11,6 +11,7 @@ ROOT = Path(SPECPATH).parent
 
 datas = [(str(ROOT / "data" / "filters.json"), "data"),
          (str(ROOT / "data" / "cameras.json"), "data"),
+         (str(ROOT / "data" / "telescopes.json"), "data"),
          (str(ROOT / "assets" / "fits_organizer.ico"), "assets"),
          (str(ROOT / "assets" / "fits_organizer.png"), "assets")]
 binaries = []

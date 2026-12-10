@@ -10,7 +10,7 @@ filtro) · archivos de la carpeta elegida · vista previa de la imagen (plegable
 * Aquí vive la **organización de archivos**: Importar, ORGANIZE FILES, PREPARE FOR APP / RESTORE FROM ALL y
   Deimportar (modo pruebas). Actúa sobre la carpeta elegida **hacia abajo**; siempre con resumen y confirmación
   antes de mover (``library_ops.py``, sin Qt); devolver de ``all/`` no la pide.
-* **Revisar tomas** abre el Analizador (``main.MainWindow``: visor Blink y análisis) con **un** objeto como Carpeta
+* **Analizar Lights** abre el Analizador (``main.MainWindow``: visor Blink y análisis) con **un** objeto como Carpeta
   Raíz, modal y al 80 % del tamaño de esta ventana; al cerrarlo se actualizan las cifras de ese objeto.
 * Flats, darkflats y la calibración se ven (árbol, listado y vista previa) y no se organizan ni analizan.
 
@@ -26,7 +26,7 @@ from typing import Callable, Optional
 
 from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QAction, QBrush, QColor, QImageReader, QKeySequence, QPalette
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel,
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
                                QMainWindow, QMenu, QMessageBox, QProgressBar, QProgressDialog, QPushButton, QSplitter,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
@@ -37,6 +37,7 @@ from . import library as lib
 from . import library_delete as ld
 from . import library_ops as ops
 from . import main as M
+from . import structure as st
 from .filter_names import canonical_filter_name
 from .i18n import plural, tr
 from .import_dialog import ImportDialog
@@ -50,7 +51,7 @@ OBJ_ROLE = Qt.UserRole + 2               # árbol: carpeta del objeto al que per
 SORT_ROLE = Qt.UserRole + 3
 COL_NAME, COL_FRAMES = 0, 1
 FILE_NAME, FILE_FILTER, FILE_EXP, FILE_SIZE, FILE_RES, FILE_DATE = range(6)
-HEADER_BATCH = 100                       # encabezados leídos entre dos refrescos del listado
+HEADER_BATCH = 50                        # encabezados leídos entre dos refrescos del listado
 CENTER_MIN = 320                         # ancho mínimo del listado al ajustarlo a sus columnas
 PREVIEW_MIN = 300                        # lo que se reserva a la vista previa si las columnas no caben
 # Carpetas especiales del árbol: (color en tema oscuro, color en tema claro, negrita)
@@ -162,6 +163,7 @@ class LibraryWindow(QMainWindow):
         self.review: Optional["M.MainWindow"] = None     # ventana de revisión abierta
         self.offer_restore = True                        # preguntar una vez si hay tomas en all/
         self._items: dict = {}                           # carpeta → fila del árbol
+        self._before_search: Optional[dict] = None       # carpetas abiertas antes de empezar a buscar
         self._remembered: tuple = (set(), {})            # selección y carpetas abiertas al volver a escanear
         self.preview_open = bool(settings.get("library_preview", True))
         self._worker: Optional[TaskWorker] = None        # escaneo (en la barra inferior)
@@ -239,6 +241,10 @@ class LibraryWindow(QMainWindow):
         left_head.addWidget(self.btn_collapse)
         left_head.addStretch(1)
         left_lay.addLayout(left_head)
+        self.search = QLineEdit()
+        self.search.setClearButtonEnabled(True)
+        self.search.setPlaceholderText(tr("Buscar objeto… (M41, NGC 7000)", "Search object… (M41, NGC 7000)"))
+        left_lay.addWidget(self.search)
         left_lay.addWidget(self.tree, 1)
 
         center = QWidget()
@@ -266,8 +272,15 @@ class LibraryWindow(QMainWindow):
         self.files.sortByColumn(FILE_NAME, Qt.AscendingOrder)
         columns = self.files.header()
         columns.setStretchLastSection(False)
-        columns.setSectionResizeMode(QHeaderView.ResizeToContents)
+        # Nunca ResizeToContents: recalcularía los anchos con cada celda que llega (minutos con miles de archivos)
+        columns.setSectionResizeMode(QHeaderView.Interactive)
         center_lay.addWidget(self.files, 1)
+        self.read_progress = QProgressBar()
+        self.read_progress.setFormat(tr("Leyendo propiedades de las imágenes… %v de %m",
+                                        "Reading image properties… %v of %m"))
+        self.read_progress.setAlignment(Qt.AlignCenter)
+        self.read_progress.setVisible(False)
+        center_lay.addWidget(self.read_progress)
 
         self.preview = PreviewPanel()
         self.preview.setVisible(self.preview_open)
@@ -304,7 +317,7 @@ class LibraryWindow(QMainWindow):
         self.selection_label = M.ElidedLabel("")
         self.selection_label.setObjectName("muted")
         self.selection_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.btn_review = QPushButton("🔍 " + tr("Revisar tomas", "Review frames"))
+        self.btn_review = QPushButton("🔍 " + tr("Analizar Lights", "Analyze Lights"))
         self.btn_review.setObjectName("primary")
         self.btn_review.setToolTip(tr("Abre el Analizador (visor Blink y análisis) con el objeto seleccionado (uno solo)",
                                       "Opens the Analyzer (Blink viewer and analysis) with the selected object (only one)"))
@@ -328,6 +341,16 @@ class LibraryWindow(QMainWindow):
         self.tree.itemDoubleClicked.connect(self._on_tree_double_click)
         self.files.currentItemChanged.connect(lambda *_a: self._show_preview())
         self.btn_preview.toggled.connect(self._toggle_preview)
+        self.search.textChanged.connect(self._on_search)
+        find = QAction(self)
+        find.setShortcut(QKeySequence.Find)
+        find.triggered.connect(lambda: (self.search.setFocus(), self.search.selectAll()))
+        self.addAction(find)
+        clear = QAction(self.search)
+        clear.setShortcut(QKeySequence(Qt.Key_Escape))
+        clear.setShortcutContext(Qt.WidgetShortcut)
+        clear.triggered.connect(self.search.clear)
+        self.search.addAction(clear)
         self.btn_expand.clicked.connect(self.tree.expandAll)
         self.btn_collapse.clicked.connect(self.tree.collapseAll)
         self.splitter.splitterMoved.connect(self._on_splitter_moved)
@@ -390,10 +413,49 @@ class LibraryWindow(QMainWindow):
                     scope.append(path)
             elif item.data(COL_NAME, KIND_ROLE) in GROUP_NODES:
                 for key, obj in objects.items():
-                    if Path(path) in obj.path.parents:
+                    if Path(path) in obj.path.parents and not self._hidden(key):
                         chosen.setdefault(key, [])
                         whole.add(key)
         return {key: ([] if key in whole else chosen[key]) for key in objects if key in chosen}
+
+    def _hidden(self, path: str) -> bool:
+        """¿La búsqueda ha ocultado esa fila?"""
+        item = self._items.get(path)
+        return item is not None and item.isHidden()
+
+    # ------------------------------------------------------------ búsqueda #
+    def _apply_search(self) -> None:
+        """Deja visibles los objetos cuyo nombre contiene lo escrito (con sus subcarpetas y las carpetas de encima)."""
+        key = lib.search_key(self.search.text())
+
+        def visit(item: QTreeWidgetItem, inside: bool) -> bool:
+            match = inside or (item.data(COL_NAME, KIND_ROLE) == lib.NODE_OBJECT
+                               and key in lib.search_key(Path(item.data(COL_NAME, PATH_ROLE)).name))
+            below = [visit(item.child(i), match) for i in range(item.childCount())]
+            visible = not key or match or any(below)
+            item.setHidden(not visible)
+            if key and any(below) and not match:
+                item.setExpanded(True)
+            if not visible:
+                item.setSelected(False)                  # nada se organiza ni se borra sin verse
+            return visible
+
+        root = self.tree.invisibleRootItem()
+        for i in range(root.childCount()):
+            visit(root.child(i), False)
+
+    def _on_search(self, text: str) -> None:
+        if lib.search_key(text):
+            if self._before_search is None:
+                self._before_search = self._tree_state()[1]
+        elif self._before_search is not None:
+            for path, item in self._items.items():
+                item.setExpanded(self._before_search.get(path, item.isExpanded()))
+            self._before_search = None
+        self.tree.blockSignals(True)
+        self._apply_search()
+        self.tree.blockSignals(False)
+        self._on_tree_selection()
 
     def selected_paths(self) -> list[str]:
         """Carpetas de los objetos a los que afecta la selección."""
@@ -434,8 +496,8 @@ class LibraryWindow(QMainWindow):
         if single is not None:
             self.selection_label.setText(self._objects()[single].name)
         elif len(scopes) > 1:
-            self.selection_label.setText(tr("{n} objetos (revisar y preparar: solo uno)",
-                                            "{n} objects (review and prepare: only one)", n=len(scopes)))
+            self.selection_label.setText(tr("{n} objetos (analizar y preparar: solo uno)",
+                                            "{n} objects (analyze and prepare: only one)", n=len(scopes)))
         elif kinds & {lib.NODE_FLATS, lib.NODE_CALIB}:
             self.selection_label.setText(tr("Flats y calibración: solo lectura, no se analizan",
                                             "Flats and calibration: read only, they are not analyzed"))
@@ -511,6 +573,9 @@ class LibraryWindow(QMainWindow):
         current = self.files.currentItem()
         keep = current.data(FILE_NAME, PATH_ROLE) if current else None
         rows = lib.list_files(folders, self.base, list(self._objects())) if folders and self.base else []
+        hidden = [Path(p) for p in self._objects() if self._hidden(p)]       # lo que la búsqueda no muestra
+        if hidden:
+            rows = [r for r in rows if not any(h in r.path.parents for h in hidden)]
         self._header_ticket += 1
         self.files.blockSignals(True)
         self.files.setSortingEnabled(False)
@@ -547,11 +612,20 @@ class LibraryWindow(QMainWindow):
         self.summary_label.setText(text)
         self.summary_label.setToolTip(text)
         self._show_preview()
+        self._size_columns()
         self.reading_headers = bool(pending)
+        self.read_progress.setRange(0, max(len(pending), 1))
+        self.read_progress.setValue(0)
+        self.read_progress.setVisible(self.reading_headers)
         if pending:
             self._header_pool.start(_ReadHeaders(self._header_ticket, pending, self._header_signals,
                                                  lambda: self._header_ticket))
         self._fit_files()
+
+    def _size_columns(self) -> None:
+        """Anchos según el contenido, una vez (al llenar el listado y al terminar de leer)."""
+        for col in range(self.files.columnCount()):
+            self.files.resizeColumnToContents(col)
 
     @staticmethod
     def _set_columns(item: QTreeWidgetItem, data: "lib.FrameColumns") -> None:
@@ -566,20 +640,28 @@ class LibraryWindow(QMainWindow):
     def _on_headers(self, ticket: int, batch: list, last: bool) -> None:
         if ticket != self._header_ticket:
             return
-        self.files.setSortingEnabled(False)
+        # reordenar solo si se ordena por una columna que está llegando
+        resort = self.files.sortColumn() in (FILE_FILTER, FILE_EXP, FILE_RES)
+        if resort:
+            self.files.setSortingEnabled(False)
         for path, key, data in batch:
             self._columns[key] = data
             if path in self._rows:
                 self._set_columns(self._rows[path], data)
-        self.files.setSortingEnabled(True)
+        if resort:
+            self.files.setSortingEnabled(True)
+        self.read_progress.setValue(self.read_progress.value() + len(batch))
         if last:
             self.reading_headers = False
-        self._fit_files()
+            self.read_progress.setVisible(False)
+            self._size_columns()
+            self._fit_files()
 
     def _release_files(self) -> None:
         """Que no quede ningún archivo abierto (antes de moverlo o borrarlo, y al cerrar)."""
         self._header_ticket += 1
         self.reading_headers = False
+        self.read_progress.setVisible(False)
         self._header_pool.clear()
         self._header_pool.waitForDone(10000)
         self.preview.release()
@@ -606,7 +688,8 @@ class LibraryWindow(QMainWindow):
     def choose_base(self) -> None:
         if self._busy():
             return
-        start = str(self.base) if self.base else str(Path.home())
+        settings = M.load_settings()
+        start = st.folder_dialog_start(self.base or settings.get("library_base") or settings.get("import_base"))
         folder = QFileDialog.getExistingDirectory(
             self, tr("Seleccionar librería (carpeta raíz)", "Select library (root folder)"), start)
         if folder:
@@ -677,8 +760,15 @@ class LibraryWindow(QMainWindow):
         self.notes.setText(tr("No se pudo escanear la carpeta: {e}", "Could not scan the folder: {e}",
                               e=text.strip().splitlines()[-1]))
 
+    def _remember_columns(self, objects: list) -> None:
+        """Lo que el escaneo (en su hilo) ya leyó de cada toma no se vuelve a leer al elegir su carpeta."""
+        for obj in objects:
+            if obj is not None:
+                self._columns.update(obj.columns)
+
     def _on_scan(self, scan: lib.LibraryScan) -> None:
         self.scan = scan
+        self._remember_columns(scan.objects)
         self._finish_scan()
         self._fill(scan)
         if self.offer_restore and not scan.cancelled:
@@ -690,6 +780,7 @@ class LibraryWindow(QMainWindow):
         if self.scan is None:
             return
         updated = dict(results)
+        self._remember_columns(list(updated.values()))
         self.scan.objects = [obj for obj in (updated.get(o.path, o) for o in self.scan.objects) if obj is not None]
         self._fill(self.scan)
 
@@ -761,6 +852,8 @@ class LibraryWindow(QMainWindow):
         # Con un solo objeto queda seleccionado
         if not self.tree.selectedItems() and len(scan.objects) == 1 and self.object_items():
             self.object_items()[0].setSelected(True)
+        if lib.search_key(self.search.text()):
+            self._apply_search()
         self.tree.blockSignals(False)
 
         notes = []

@@ -98,3 +98,7 @@ Askar ColorMagic, STC Astro-Duo/Multispectra, Chroma, Antlia LRGB/V-Pro, IDAS LP
 Se crea al pulsar **Nuevo…** en el diálogo de confirmación de filtros. Mismo esquema que `filters.json`
 (`id` `user_<nombre>`, `aliases`, `type`, `channel`, `bands[{line, cwl_nm, fwhm_nm}]`, `total_bandwidth_nm`, `notes`,
 `verification: "usuario"`). Sus alias se buscan antes que los de `filters.json`. `filters.json` nunca se modifica.
+
+## telescopes.json
+
+Catálogo para nombrar telescopios y objetivos como «Marca – Modelo» al importar. Cada entrada: `brand`, `model`, `smart` (telescopio inteligente) y `focal_mm` (`null` si no hay dato verificado: la confirma el usuario). Hoy solo trae focal el ZWO Seestar S50 (de `cameras.json`).

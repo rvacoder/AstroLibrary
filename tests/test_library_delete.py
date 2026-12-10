@@ -231,7 +231,8 @@ for lang in ("es", "en"):
     check((first.text(1), first.text(2), first.text(4)) == ("Ha", "300 s", "120 × 80"),
           f"[{lang}] fila {[first.text(i) for i in range(6)]}")
     h = win.files.header()
-    check(all(h.sectionResizeMode(i) == QHeaderView.ResizeToContents for i in range(6))
+    app.processEvents()
+    check(all(h.sectionSize(i) >= win.files.sizeHintForColumn(i) for i in range(6))
           and not h.stretchLastSection(), f"[{lang}] columnas al contenido")
     app.processEvents()
     sizes = win.splitter.sizes()

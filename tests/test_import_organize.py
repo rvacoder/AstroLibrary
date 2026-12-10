@@ -1,4 +1,4 @@
-"""Al analizar un objeto («Revisar tomas») las tomas se colocan solas en light/<FILTRO>/ y rejected/; si estaba
+"""Al analizar un objeto («Analizar Lights») las tomas se colocan solas en light/<FILTRO>/ y rejected/; si estaba
 preparado para APP (all/), antes vuelven a su filtro. También barra superior de la Biblioteca. Offscreen, FITS sintéticos
 en una carpeta temporal; los ajustes de la app se redirigen a una carpeta temporal (no toca los reales).
 

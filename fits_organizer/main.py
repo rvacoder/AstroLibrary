@@ -68,7 +68,7 @@ def reanalyze_text() -> str:
 # de los objetos analizados: el nivel de rechazo, el perfil del filtro, la óptica, los estados y las marcas
 # viven en el JSON de sesión de cada Carpeta Raíz (analysis_cache.SESSION_FILENAME).
 SETTINGS_PATH = USER_DIR / "fits_organizer_settings.json"
-APP_SETTINGS_KEYS = ("last_root", "language", "import_base", "import_action", "import_remember", "last_import_base", "library_base", "test_mode")   # language: "es" / "en" (sin clave = idioma del sistema)
+APP_SETTINGS_KEYS = ("last_root", "language", "import_base", "import_action", "import_remember", "last_import_base", "import_source", "library_base", "test_mode")   # language: "es" / "en" (sin clave = idioma del sistema)
 # Claves de sesión que versiones anteriores guardaban aquí. migrate_app_settings las aparta en
 # "legacy_session": solo se usan para dar configuración a un fits_analysis.json antiguo (que se analizó con
 # ellas) al migrarlo. Nunca se aplican a una carpeta sin JSON. Se pueden borrar a mano.
@@ -112,24 +112,6 @@ def save_settings(**values) -> None:
 def test_mode() -> bool:
     """Modo pruebas (``"test_mode": true`` en ``fits_organizer_settings.json``): muestra «Deimportar»."""
     return load_settings().get("test_mode") is True
-
-
-def dialog_start_dir(last_root: Optional[str]) -> str:
-    """Carpeta inicial del diálogo: la carpeta padre de la última raíz abierta.
-
-    Si ya no existe, sube hasta el ancestro existente más cercano; si no hay
-    ninguno, la carpeta de usuario.
-    """
-    if last_root:
-        p = Path(last_root)
-        start = p.parent if p.parent != p else p
-        for cand in (start, *start.parents):
-            try:
-                if cand.is_dir():
-                    return str(cand)
-            except OSError:
-                continue
-    return str(Path.home())
 
 
 class ElidedLabel(QLabel):
@@ -724,6 +706,7 @@ class FramesTable(QTableView):
         hh = self.horizontalHeader()
         hh.setStretchLastSection(False)
         hh.setMinimumSectionSize(24)
+        hh.setResizeContentsPrecision(100)     # con cientos de tomas, medir todas las filas congelaba la apertura
         hh.setSectionResizeMode(QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(COL_NAME, QHeaderView.Interactive)
         hh.setHighlightSections(False)
