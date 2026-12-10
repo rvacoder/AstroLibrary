@@ -7,7 +7,7 @@ filtro) · archivos de la carpeta elegida · vista previa de la imagen (plegable
 * Como en un explorador: **Supr** o clic derecho envían archivos y carpetas a la **Papelera** (``library_delete.py``,
   siempre con confirmación) y «Abrir ubicación» los muestra en el Explorador / Finder.
 
-* Aquí vive la **organización de archivos**: Importar, PREPARE FOR APP / RESTORE FROM ALL y ORGANIZE FILES (este
+* Aquí vive la **organización de archivos**: Importar, PREPARE FOR STACKING / RESTORE FROM ALL y ORGANIZE FILES (este
   en Configuración → Mantenimiento). Actúa sobre la carpeta elegida **hacia abajo**; siempre con resumen y confirmación
   antes de mover (``library_ops.py``, sin Qt); devolver de ``all/`` no la pide.
 * **Analizar Lights** abre el Analizador (``main.MainWindow``: visor Blink y análisis) con **un** objeto como Carpeta
@@ -75,6 +75,25 @@ FOLDER_STYLES = {
     "rejected": (M.BAD_TEXT, M.BAD_TEXT, True, True),   # el rojo de «Rechazada» del Analizador
 }
 PROCESSED_NAMES = ("processed", "procesados")           # i18n: ok
+
+
+def prepare_text() -> str:
+    return tr("PREPARAR PARA APILAR", "PREPARE FOR STACKING")
+
+
+def restore_text() -> str:
+    return tr("RESTAURAR DESDE ALL", "RESTORE FROM ALL")
+
+
+def stacking_note() -> str:
+    """Por qué existe «Preparar para apilar»."""
+    return tr("Astro Pixel Processor (APP), DeepSkyStacker (DSS) y Siril, al importar desde su interfaz, no buscan "
+              "en subcarpetas. Por eso mover los Lights a la carpeta all/ facilita importarlos y apilarlos sin ir "
+              "filtro por filtro. PixInsight (WeightedBatchPreprocessing) sí escanea subcarpetas y no lo necesita.",
+              "Astro Pixel Processor (APP), DeepSkyStacker (DSS) and Siril do not scan subfolders when you import "
+              "from their interface. Moving your Lights to the all/ folder therefore makes it easy to import and "
+              "stack them without going filter by filter. PixInsight (WeightedBatchPreprocessing) does scan "
+              "subfolders and does not need it.")
 
 
 def set_colors(colors: dict) -> None:
@@ -361,14 +380,13 @@ class LibraryWindow(QMainWindow):
         self.progress.setTextVisible(False)
         self.progress_label = M.ElidedLabel("")
         self.progress_label.setObjectName("muted")
-        self.btn_cancel = QPushButton(tr("Cancelar", "Cancel"))
         scan_row.addWidget(self.progress, 1)
         scan_row.addWidget(self.progress_label, 1)
-        scan_row.addWidget(self.btn_cancel)
         lay.addLayout(scan_row)
 
         foot = QHBoxLayout()
-        self.btn_toggle = QPushButton("PREPARE FOR APP")
+        self.btn_toggle = QPushButton(prepare_text())
+        self._toggle_restores = False                    # el botón ahora devuelve desde all/
         self.btn_toggle.setObjectName("toggle")
         self.selection_label = M.ElidedLabel("")
         self.selection_label.setObjectName("muted")
@@ -387,7 +405,6 @@ class LibraryWindow(QMainWindow):
         self.btn_import.clicked.connect(self.open_import)
         self.btn_rescan.clicked.connect(self.rescan)
         self.btn_settings.clicked.connect(lambda _=False: self.open_settings())
-        self.btn_cancel.clicked.connect(self._cancel_scan)
         self.btn_toggle.clicked.connect(lambda: self.start_action(TOGGLE))
         self.btn_review.clicked.connect(self.review_selected)
         self.tree.itemSelectionChanged.connect(self._on_tree_selection)
@@ -423,7 +440,7 @@ class LibraryWindow(QMainWindow):
         rename.setShortcutContext(Qt.WidgetShortcut)
         rename.triggered.connect(lambda _=False: self.rename_object(self.single_object()))
         self.tree.addAction(rename)
-        for w in (self.progress, self.progress_label, self.btn_cancel):
+        for w in (self.progress, self.progress_label):
             w.setVisible(False)
 
     def _build_menu(self) -> None:
@@ -547,15 +564,16 @@ class LibraryWindow(QMainWindow):
         if single is not None:
             obj, scope = self._objects()[single], scopes.get(single)
             prepared = fo.prepared_in(obj.path, scope) if scope else obj.prepared
-        self.btn_toggle.setText("RESTORE FROM ALL" if prepared else "PREPARE FOR APP")
+        self._toggle_restores = prepared
+        self.btn_toggle.setText(restore_text() if prepared else prepare_text())
         self.btn_toggle.setEnabled(idle and single is not None)
         if single is None:
             tip = tr("Elige un objeto o una de sus carpetas", "Select one object or one of its folders")
         elif prepared:
             tip = tr("Devuelve las tomas de all/ a light/<FILTRO>/", "Moves the frames in all/ back to light/<FILTER>/")
         else:
-            tip = tr("Para Astro Pixel Processor: mueve las aceptadas de light/<FILTRO>/ a all/, de forma temporal",
-                     "For Astro Pixel Processor: temporarily moves the accepted frames from light/<FILTER>/ to all/")
+            tip = tr("Para apilar: mueve las aceptadas de light/<FILTRO>/ a all/, de forma temporal",
+                     "For stacking: temporarily moves the accepted frames from light/<FILTER>/ to all/")
         self.btn_toggle.setToolTip(tip)
         kinds = {item.data(COL_NAME, KIND_ROLE) for item in self.tree.selectedItems()}
         if single is not None:
@@ -861,7 +879,7 @@ class LibraryWindow(QMainWindow):
         worker.progress.connect(self._on_progress)
         worker.result.connect(on_result)
         worker.error.connect(self._on_scan_error)
-        for w in (self.progress, self.progress_label, self.btn_cancel):
+        for w in (self.progress, self.progress_label):
             w.setVisible(True)
         self._update_buttons()
         worker.start()
@@ -871,13 +889,9 @@ class LibraryWindow(QMainWindow):
             self._worker.wait()
             self._worker.deleteLater()
             self._worker = None
-        for w in (self.progress, self.progress_label, self.btn_cancel):
+        for w in (self.progress, self.progress_label):
             w.setVisible(False)
         self._update_buttons()
-
-    def _cancel_scan(self) -> None:
-        if self._worker is not None:
-            self._worker.cancel()
 
     def _on_progress(self, done: int, total: int, text: str) -> None:
         self.progress.setRange(0, max(total, 1))
@@ -905,16 +919,15 @@ class LibraryWindow(QMainWindow):
         self._start_scan(TaskWorker(lib.update_scan, self.scan, paths, parent=self), self._on_scan)
 
     def _on_scan(self, scan: lib.LibraryScan) -> None:
-        if scan.cancelled and self.scan is not None and scan is not self.scan \
-                and len(scan.objects) < len(self.scan.objects):
-            self._finish_scan()                       # actualización cancelada: se queda lo que había
+        if scan.cancelled:                            # solo al cerrar la app: nada que pintar
+            self._finish_scan()
             return
         self.scan = scan
         self._remember_columns(scan.objects)
         self._finish_scan()
         self._fill(scan)
         self._after_scan()
-        if self.offer_restore and not scan.cancelled:
+        if self.offer_restore:
             self.offer_restore = False
             QTimer.singleShot(0, self._offer_restore)
 
@@ -947,7 +960,7 @@ class LibraryWindow(QMainWindow):
                 tip.append(tr("ID del objeto: {i}", "Object ID: {i}", i=ident))
             if obj.prepared:
                 name += "  ⚠ all/"
-                tip.append(tr("tomas en all/ (preparado para APP)", "frames in all/ (prepared for APP)"))
+                tip.append(tr("tomas en all/ (preparado para apilar)", "frames in all/ (prepared for stacking)"))
             if not obj.has_session:
                 tip.append(tr("sin sesión de análisis", "no analysis session"))
             if obj.session_error:
@@ -1029,9 +1042,7 @@ class LibraryWindow(QMainWindow):
         self.tree.blockSignals(False)
 
         notes = []
-        if scan.cancelled:
-            notes.append(tr("Escaneo cancelado: la lista está incompleta.", "Scan cancelled: the list is incomplete."))
-        elif not scan.objects:
+        if not scan.objects:
             notes.append(tr("La librería está vacía: usa «Importar».", "The library is empty: use “Import”.")
                          if not scan.other_folders else
                          tr("No hay objetos con tomas en esta carpeta.", "There are no objects with frames in this folder."))
@@ -1199,11 +1210,11 @@ class LibraryWindow(QMainWindow):
             return
         if self.base is None:
             self.choose_base()
-            if self.base is None or self._busy():
-                if self.base is None:
-                    return
-                self._cancel_scan()
-                self._finish_scan()
+            if self.base is None:
+                return
+            if self._busy():                      # primero termina de leerse la librería recién elegida
+                QTimer.singleShot(100, lambda: self.open_import(session, dropped))
+                return
         settings = dict(M.load_settings(), library_base=str(self.base))
         dlg = ImportDialog(self, settings, M.save_settings, str(self.base), session=session)
         if dropped:
@@ -1225,16 +1236,16 @@ class LibraryWindow(QMainWindow):
 
     # ---------------------------------------------------------------- all/ #
     def _offer_restore(self) -> None:
-        """Al abrir: si quedaron objetos en ``all/`` (preparados para APP o un cierre a medias) ofrece devolverlos."""
+        """Al abrir: si quedaron objetos en ``all/`` (preparados para apilar o un cierre a medias) ofrece devolverlos."""
         prepared = [o for o in (self.scan.objects if self.scan else []) if o.prepared]
         if not prepared or self._busy():
             return
         box = QMessageBox(QMessageBox.Warning, M.APP_NAME,
                           tr("Hay tomas en all/", "There are frames in all/"), parent=self)
         box.setInformativeText(
-            tr("Estos objetos están preparados para APP (sus tomas están en all/):\n{l}\n\n"
+            tr("Estos objetos están preparados para apilar (sus tomas están en all/):\n{l}\n\n"
                "¿Devolverlas a light/<FILTRO>/? Si aún estás apilando en APP, déjalas.",
-               "These objects are prepared for APP (their frames are in all/):\n{l}\n\n"
+               "These objects are prepared for stacking (their frames are in all/):\n{l}\n\n"
                "Move them back to light/<FILTER>/? If you are still stacking in APP, leave them.",
                l="\n".join(f"· {o.name}  ({o.session or o.path.name})" for o in prepared[:12])))
         restore = box.addButton(tr("Devolver a su filtro", "Move back to filters"), QMessageBox.AcceptRole)
@@ -1293,7 +1304,7 @@ class LibraryWindow(QMainWindow):
         worker.start()
 
     def start_action(self, kind: str) -> None:
-        """ORGANIZE FILES / PREPARE FOR APP sobre la carpeta elegida hacia abajo: primero se leen los objetos (sin
+        """ORGANIZE FILES / PREPARE FOR STACKING sobre la carpeta elegida hacia abajo: primero se leen los objetos (sin
         mover nada), se muestra el resumen y solo al confirmar se mueve."""
         scopes = self.selected_scopes()
         paths = list(scopes)
@@ -1301,7 +1312,7 @@ class LibraryWindow(QMainWindow):
             return
         mode = fo.MODE_ORGANIZED
         if kind == TOGGLE:
-            if self.btn_toggle.text() == "RESTORE FROM ALL":
+            if self._toggle_restores:
                 self._restore(paths, scopes)
                 return
             mode = fo.MODE_ALL
@@ -1367,6 +1378,8 @@ class LibraryWindow(QMainWindow):
             shown.append(tr("… y {n} objetos más (ver detalles)", "… and {n} more objects (see details)",
                             n=len(texts) - len(shown)))
             box.setDetailedText("\n\n".join(texts))
+        if kind == TOGGLE:
+            shown = [stacking_note()] + shown
         box.setInformativeText("\n\n".join(shown + [footer]))
         ok = box.addButton(tr("Mover", "Move"), QMessageBox.AcceptRole)
         cancel = box.addButton(tr("Cancelar", "Cancel"), QMessageBox.RejectRole)

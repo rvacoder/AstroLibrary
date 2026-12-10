@@ -2737,7 +2737,7 @@ class MainWindow(QMainWindow):
                                         n=len(marked)))
 
     # ------------------------------------------------------ organización #
-    # Analizar coloca las tomas. El resto (organizar sin analizar, PREPARE FOR APP) está en la Biblioteca.
+    # Analizar coloca las tomas. El resto (organizar sin analizar, PREPARE FOR STACKING) está en la Biblioteca.
     def _misplaced_frames(self) -> list:
         """Tomas del objeto si alguna no está en la carpeta de su estado; lista vacía si no hay nada que mover."""
         if self.root is None or _nested_objects(self.root):

@@ -1,5 +1,5 @@
 """Al analizar un objeto («Analizar Lights») las tomas se colocan solas en light/<FILTRO>/ y rejected/; si estaba
-preparado para APP (all/), antes vuelven a su filtro. También barra superior de la Biblioteca. Offscreen, FITS sintéticos
+preparado para apilar (all/), antes vuelven a su filtro. También barra superior de la Biblioteca. Offscreen, FITS sintéticos
 en una carpeta temporal; los ajustes de la app se redirigen a una carpeta temporal (no toca los reales).
 
 Uso: QT_QPA_PLATFORM=offscreen python tests/test_import_organize.py <carpeta_app>
@@ -56,7 +56,7 @@ def run() -> None:
           "arriba, sin Seleccionar librería ni selector de idioma")
     check(win.btn_import.objectName() == "primary", "Importar en azul")
 
-    # preparar para APP y entrar a revisar: vuelven a su filtro
+    # preparar para apilar y entrar a revisar: vuelven a su filtro
     state = ops.load_object(obj)
     fo.apply_layout(state.subs, obj, fo.MODE_ALL)
     check(len(list((obj / "all").glob("*.fits"))) == 3, "preparado: 3 en all/")

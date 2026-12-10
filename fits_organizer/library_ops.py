@@ -15,7 +15,7 @@ Qué mueve cada acción (``file_organizer.apply_layout``):
   veredicto (sin métricas ni marca manual) cuenta como aceptada y solo se ordena por filtro. Con análisis o marcas,
   además se separan las rechazadas. Un FITS ilegible va a ``rejected/``. Lleva también las vistas previas JPG/PNG a
   ``previews/``.
-* **PREPARE FOR APP**: aceptadas → ``all/`` (temporal, anotando de dónde salió cada una); rechazadas → ``rejected/``.
+* **PREPARE FOR STACKING**: aceptadas → ``all/`` (temporal, anotando de dónde salió cada una); rechazadas → ``rejected/``.
 * **RESTORE FROM ALL** (``restore_objects``): lo de ``all/`` vuelve a ``light/<FILTRO>/``.
 Todas actúan sobre la carpeta elegida **hacia abajo** (``scopes``): el objeto entero o solo una de sus
 subcarpetas (un filtro, una carpeta extra). Las rechazadas se envían a la Papelera desde el Analizador.
@@ -179,7 +179,7 @@ def mark_frames(root: Path, paths: list, useful: Optional[bool], legacy: Optiona
                 progress: ProgressCb = _noop, cancelled: CancelCb = _never) -> RunReport:
     """Aceptar (``True``) o rechazar (``False``) a mano las tomas ``paths`` de un objeto, o quitarles la marca
     (``None``), igual que en el Analizador, y **colocarlas al momento**: rechazadas → ``rejected/``; aceptadas →
-    ``light/<FILTRO>/`` (o ``all/`` si el objeto está preparado para APP). Solo mueve las tomas marcadas y las que
+    ``light/<FILTRO>/`` (o ``all/`` si el objeto está preparado para apilar). Solo mueve las tomas marcadas y las que
     cambien de estado al quitar la marca; el resto del objeto se queda donde esté. Nunca sobrescribe."""
     report = RunReport()
     state = load_object(root, legacy, progress, cancelled)
@@ -321,7 +321,7 @@ def move_objects(states: list, mode: str, previews: bool = False, progress: Prog
         except OSError as exc:
             report.errors.append(f"{state.name}: {exc}")
             continue
-        # moviendo solo una parte, lo que siga en all/ manda: el objeto sigue preparado para APP
+        # moviendo solo una parte, lo que siga en all/ manda: el objeto sigue preparado para apilar
         state.mode = fo.MODE_ALL if state.scope and fo.is_prepared(state.root) else mode
         _save(state, report)
         report.objects += 1

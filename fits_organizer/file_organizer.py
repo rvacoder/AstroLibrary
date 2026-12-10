@@ -6,7 +6,7 @@ Gestión de la estructura de carpetas dentro de la Carpeta Raíz (la carpeta de 
 
     <objeto>/
         light/<FILTRO>/       tomas aceptadas agrupadas por filtro
-        all/                  temporal: aceptadas juntas para APP, con registro para devolverlas (``restore_all``)
+        all/                  temporal: aceptadas juntas para apilar, con registro para devolverlas (``restore_all``)
         rejected/             tomas rechazadas
         stacked/ processed/   resultados del usuario: no se leen ni se tocan
 
@@ -485,7 +485,7 @@ def apply_layout(frames: list[FrameInfo], root: Path, mode: str,
     * Aceptadas   -> ``light/<FILTRO>/`` (mode=organized) o ``all/`` (mode=all, anotando antes en ``ALL_JOURNAL``)
     * No aceptadas -> ``rejected/``
 
-    Se usa para organizar, PREPARE FOR APP (mode=all) y al terminar un análisis.
+    Se usa para organizar, PREPARE FOR STACKING (mode=all) y al terminar un análisis.
     """
     root = Path(root)
     ensure_structure(root)
@@ -537,7 +537,7 @@ def apply_layout(frames: list[FrameInfo], root: Path, mode: str,
 
 
 # --------------------------------------------------------------------------- #
-# all/ temporal y reversible (para APP)
+# all/ temporal y reversible (para apilar)
 # --------------------------------------------------------------------------- #
 
 def read_all_journal(root: Path) -> list:
@@ -633,7 +633,7 @@ def _loose_in_all(root: Path) -> list[Path]:
 
 
 def is_prepared(root: Path) -> bool:
-    """¿Quedan tomas en ``all/`` (preparado para APP, o un cierre a medias)?"""
+    """¿Quedan tomas en ``all/`` (preparado para apilar, o un cierre a medias)?"""
     root = Path(root)
     if any((root / e["to"]).is_file() for e in read_all_journal(root)):
         return True

@@ -31,8 +31,8 @@ estadística de la propia sesión, te deja revisarlas en un visor tipo **Blink**
 `light/<FILTRO>/` o a `rejected/`. **Nunca borra ni sobrescribe nada**: lo rechazado puede ir a la Papelera del
 sistema, que es recuperable.
 
-> La interfaz está en **español e inglés** (Archivo → Configuración → Apariencia). Los botones de movimiento
-> (ORGANIZE FILES, PREPARE FOR APP, RESTORE FROM ALL) son los mismos en los dos idiomas.
+> La interfaz está en **español e inglés** (Archivo → Configuración → Apariencia). **ORGANIZE FILES**
+> se llama igual en los dos idiomas.
 > *This README is also available in [English](README.md).*
 
 ## Índice
@@ -262,7 +262,7 @@ MiLibreria/
             └── NGC5139/
                 ├── fits_organizer_session.json   ← lo que la app sabe de este objeto
                 ├── light/<FILTRO>/               ← tomas aceptadas por filtro
-                ├── all/                          ← solo mientras está preparado para APP
+                ├── all/                          ← solo mientras está preparado para apilar
                 ├── rejected/
                 ├── stacked/                      ← tus masters (.fits / .xisf)
                 └── processed/                    ← tus TIFF / JPG / PNG
@@ -443,8 +443,12 @@ Desde la Biblioteca, sobre la carpeta elegida hacia abajo y con un resumen previ
 | Botón | Qué hace |
 |---|---|
 | **ORGANIZE FILES** (en Archivo → Configuración → Mantenimiento) | Ordena sin necesidad de analizar: `light/<FILTRO>/` (y `rejected/` si hay análisis o marcas ✋) |
-| **PREPARE FOR APP** | Mueve las aceptadas de `light/<FILTRO>/` a `all/`, todas juntas, para el *Astro Pixel Processor*. Solo para un objeto o una de sus carpetas |
-| **RESTORE FROM ALL** | Devuelve las tomas de `all/` a donde estaban |
+| **PREPARAR PARA APILAR** | Mueve las aceptadas de `light/<FILTRO>/` a `all/`, todas juntas, para apilarlas. Solo para un objeto o una de sus carpetas |
+| **RESTAURAR DESDE ALL** | Devuelve las tomas de `all/` a donde estaban |
+
+Para qué sirve `all/`: *Astro Pixel Processor*, *DeepSkyStacker* y *Siril* no buscan en subcarpetas al importar desde
+su interfaz; con los Lights en una sola carpeta se importan y apilan sin ir filtro por filtro. *PixInsight*
+(WeightedBatchPreprocessing) sí escanea subcarpetas y no lo necesita. La confirmación lo explica.
 
 Las tomas de una carpeta creada por ti (por ejemplo `light/Ha/mejores/`) se quedan ahí al organizar.
 

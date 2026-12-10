@@ -195,7 +195,7 @@ check(dest_existing.stat().st_size == size_before and plan3.entries[0].dest.exis
 plan3b = im.build_plan([victim], base, move=False)
 check(plan3b.entries[0].action == im.A_SKIP, "el sufijado ya existente se reconoce y no se duplica")
 
-# --- Preparado para APP (all/) también cuenta como repetido
+# --- Preparado para apilar (all/) también cuenta como repetido
 o = [e for e in plan.entries if e.item.obj == "C60"][1]
 all_dir = o.dest.parent.parent.parent / "all"
 os.replace(o.dest, all_dir / o.dest.name)

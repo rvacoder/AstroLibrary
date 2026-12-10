@@ -1,5 +1,5 @@
 """Organizar desde la Biblioteca (library_ops.py + LibraryWindow.start_action): varios objetos, sin y con análisis,
-PREPARE FOR APP / RESTORE FROM ALL, Papelera (simulada) y confirmación. FITS sintéticos en una carpeta temporal; los
+PREPARE FOR STACKING / RESTORE FROM ALL, Papelera (simulada) y confirmación. FITS sintéticos en una carpeta temporal; los
 ajustes de la app se redirigen allí.
 
 Uso: QT_QPA_PLATFORM=offscreen python tests/test_library_ops.py <carpeta_app> [carpeta_capturas]
@@ -86,7 +86,7 @@ def main() -> None:
     rep = ops.move_objects(states, fo.MODE_ALL)
     check(not rep.errors and (m31 / "rejected" / "Light_M31_1.fits").is_file()
           and len(list((m31 / "all").glob("*.fits"))) == 2 and len(list((ngc / "all").glob("*.fits"))) == 2,
-          "PREPARE FOR APP: aceptadas a all/, la rechazada a rejected/")
+          "PREPARE FOR STACKING: aceptadas a all/, la rechazada a rejected/")
     rep = ops.move_objects(ops.load_objects([m31, ngc]), fo.MODE_ORGANIZED)
     check(not rep.errors and (m31 / "light" / "Ha" / "Light_M31_0.fits").is_file(), "vuelta a light/<filtro>")
 
@@ -177,19 +177,26 @@ def main() -> None:
     select("M31", "NGC1499")
     check(not win.btn_toggle.isEnabled(), "dos objetos: preparar no")
     select("M31")
-    check(win.btn_toggle.isEnabled() and win.btn_toggle.text() == "PREPARE FOR APP", "botón reversible (organizado)")
+    check(win.btn_toggle.isEnabled() and win.btn_toggle.text() == "PREPARAR PARA APILAR", "botón reversible (organizado)")
     before = files(base)
     win.btn_toggle.click()
     check(idle(win) and files(base) == before and len(texts) == 1, "cancelar la confirmación no mueve nada")
     check("1 objetos" in texts[-1] and "M31" in texts[-1], "resumen por objeto")
+    check(all(w in texts[-1] for w in ("Astro Pixel Processor (APP)", "DeepSkyStacker (DSS)", "Siril",
+                                       "no buscan en subcarpetas", "sí escanea subcarpetas")), "explica por qué mover a all/")
+    check(not hasattr(win, "btn_cancel"), "el escaneo no se cancela")
     answer["ok"] = True
     win.btn_toggle.click()
     check(idle(win) and len(list((m31 / "all").glob("*.fits"))) == 2, "confirmado: a all/")
-    check(win.btn_toggle.text() == "RESTORE FROM ALL" and win.selected_paths() == [str(m31)], "botón RESTORE y selección")
+    check(win.btn_toggle.text() == "RESTAURAR DESDE ALL" and win.selected_paths() == [str(m31)], "botón RESTORE y selección")
     n_texts = len(texts)
     win.btn_toggle.click()
     check(idle(win) and not list((m31 / "all").glob("*.fits")) and len(texts) == n_texts,
           "RESTORE FROM ALL devuelve a su filtro sin preguntar")
+    i18n.set_language("en")
+    check(L.prepare_text() == "PREPARE FOR STACKING" and L.restore_text() == "RESTORE FROM ALL"
+          and "do not scan subfolders" in L.stacking_note(), "en inglés, como antes")
+    i18n.set_language("es")
     ops.move_objects(ops.load_objects([ngc]), fo.MODE_ALL)
     select("M31", "NGC1499")
     win._settings_dialog().btn_organize.click()

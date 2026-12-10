@@ -94,7 +94,7 @@ class LibraryObject:
     camera: str = ""                                 # vacíos en la disposición anterior
     year: str = ""
     session: str = ""                                # nombre de la carpeta Session_…
-    prepared: bool = False                           # hay tomas en all/ (preparado para APP)
+    prepared: bool = False                           # hay tomas en all/ (preparado para apilar)
     columns: dict = field(default_factory=dict)      # (ruta, fecha, tamaño) → FrameColumns, ya leído al escanear
 
 

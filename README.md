@@ -32,8 +32,8 @@ your equipment and on the statistics of the session itself, lets you review them
 you decide, moves them to `light/<FILTER>/` or to `rejected/`. **It never deletes or overwrites anything**:
 rejected frames can go to the system Trash, where they can be recovered.
 
-> The interface is available in **English and Spanish** (File → Settings → Appearance). The move buttons
-> (ORGANIZE FILES, PREPARE FOR APP, RESTORE FROM ALL) are the same in both languages.
+> The interface is available in **English and Spanish** (File → Settings → Appearance). **ORGANIZE FILES**
+> is named the same in both languages.
 > *Este README también está en [español](README.es.md).*
 
 ## Contents
@@ -262,7 +262,7 @@ MyLibrary/
             └── NGC5139/
                 ├── fits_organizer_session.json   ← what the app knows about this target
                 ├── light/<FILTER>/               ← accepted frames by filter
-                ├── all/                          ← only while prepared for APP
+                ├── all/                          ← only while prepared for stacking
                 ├── rejected/
                 ├── stacked/                      ← your masters (.fits / .xisf)
                 └── processed/                    ← your TIFF / JPG / PNG
@@ -442,8 +442,12 @@ From the Library, on the selected folder and below, with a summary first:
 | Button | What it does |
 |---|---|
 | **ORGANIZE FILES** (in File → Settings → Maintenance) | Sorts without analysis: `light/<FILTER>/` (and `rejected/` if there is analysis or ✋ marks) |
-| **PREPARE FOR APP** | Moves the accepted frames from `light/<FILTER>/` to `all/`, all together, for *Astro Pixel Processor*. Only for one target or one of its folders |
+| **PREPARE FOR STACKING** | Moves the accepted frames from `light/<FILTER>/` to `all/`, all together, ready to stack. Only for one target or one of its folders |
 | **RESTORE FROM ALL** | Puts the frames in `all/` back where they came from |
+
+Why `all/`: *Astro Pixel Processor*, *DeepSkyStacker* and *Siril* do not scan subfolders when you import from their
+interface, so having the Lights in one folder lets you import and stack them without going filter by filter. *PixInsight*
+(WeightedBatchPreprocessing) does scan subfolders and does not need it. The same explanation appears in the confirmation.
 
 Frames in a folder of your own (for example `light/Ha/best/`) stay there when organizing.
 
