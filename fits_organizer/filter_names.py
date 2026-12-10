@@ -144,7 +144,7 @@ def refresh_filter_names(frames: Iterable) -> dict[str, str]:
     for f in frames:
         if (getattr(f, "error", None) or "").startswith(ERR_HEADER):
             continue
-        new = canonical_filter_name(getattr(f, "filter_raw", None))
+        new = canonical_filter_name(getattr(f, "folder_filter", None) or getattr(f, "filter_raw", None))
         if new != f.filter_name:
             changed[f.filter_name] = new
             f.filter_name = new

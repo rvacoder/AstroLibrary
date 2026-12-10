@@ -2,27 +2,30 @@
 library_window.py
 =================
 
-**Pantalla principal**: la Biblioteca. Árbol de la librería (cámara / año / sesión / objeto) y su calibración.
+**Pantalla principal**: la Biblioteca, en tres paneles: árbol de directorios (cámara / año / sesión / objeto /
+filtro) · archivos de la carpeta elegida · vista previa de la imagen (plegable).
 
-* Aquí vive la **organización de archivos** de los objetos seleccionados (uno o varios): Importar, ORGANIZE FILES,
-  PREPARE FOR APP / RESTORE FROM ALL, Rechazadas a la Papelera y Deimportar (modo pruebas). Siempre con resumen y
-  confirmación antes de mover (``library_ops.py``, sin Qt); devolver de ``all/`` no la pide.
-* **Revisar tomas** abre la ventana de revisión (``main.MainWindow``: visor Blink y análisis) con **un** objeto como
-  Carpeta Raíz; al cerrarla se vuelve aquí y se actualizan las cifras de ese objeto.
+* Aquí vive la **organización de archivos**: Importar, ORGANIZE FILES, PREPARE FOR APP / RESTORE FROM ALL y
+  Deimportar (modo pruebas). Actúa sobre la carpeta elegida **hacia abajo**; siempre con resumen y confirmación
+  antes de mover (``library_ops.py``, sin Qt); devolver de ``all/`` no la pide.
+* **Revisar tomas** abre el Analizador (``main.MainWindow``: visor Blink y análisis) con **un** objeto como Carpeta
+  Raíz, modal y al 80 % del tamaño de esta ventana; al cerrarlo se actualizan las cifras de ese objeto.
+* Flats, darkflats y la calibración se ven (árbol, listado y vista previa) pero son de solo lectura.
 
 La librería elegida se recuerda en ``fits_organizer_settings.json`` (``library_base``).
 """
 
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel,
-                               QMainWindow, QMessageBox, QProgressBar, QProgressDialog, QPushButton, QTreeWidget,
-                               QTreeWidgetItem, QVBoxLayout, QWidget)
+                               QMainWindow, QMessageBox, QProgressBar, QProgressDialog, QPushButton, QSplitter,
+                               QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from . import file_organizer as fo
 from . import i18n
@@ -30,15 +33,28 @@ from . import import_log as il
 from . import library as lib
 from . import library_ops as ops
 from . import main as M
+from .filter_names import canonical_filter_name
 from .i18n import plural, tr
 from .import_dialog import ImportDialog
 from .importer import human_size
+from .library_preview import PreviewPanel
 from .workers import TaskWorker
 
-PATH_ROLE = Qt.UserRole                  # carpeta del objeto (solo en filas de objeto y de filtro)
-COL_NAME, COL_FRAMES, COL_TIME, COL_OK, COL_BAD, COL_NEW, COL_NIGHTS = range(7)
-ORGANIZE, TOGGLE, TRASH = "organize", "toggle", "trash"
+PATH_ROLE = Qt.UserRole                  # árbol y listado: ruta de la carpeta o del archivo
+KIND_ROLE = Qt.UserRole + 1              # árbol: library.NODE_*
+OBJ_ROLE = Qt.UserRole + 2               # árbol: carpeta del objeto al que pertenece (None: agrupa o calibración)
+SORT_ROLE = Qt.UserRole + 3
+COL_NAME, COL_FRAMES = 0, 1
+FILE_NAME, FILE_FOLDER, FILE_STATE, FILE_SIZE, FILE_DATE = range(5)
+ORGANIZE, TOGGLE = "organize", "toggle"
 SUMMARY_MAX_OBJECTS = 8                  # más objetos: el detalle va en «Mostrar detalles»
+ANALYZER_SCALE = 0.8                     # tamaño del Analizador respecto a la pantalla principal
+GROUP_NODES = (lib.NODE_CAMERA, lib.NODE_YEAR, lib.NODE_SESSION)
+OPEN_NODES = (*GROUP_NODES, lib.NODE_OBJECT)
+
+
+def analyzer_title() -> str:
+    return tr("Analizador", "Analyzer")
 
 
 def _nights_text(nights) -> str:
@@ -46,6 +62,12 @@ def _nights_text(nights) -> str:
     if len(ordered) <= 2:
         return ", ".join(ordered)
     return f"{len(ordered)}: {ordered[0]} … {ordered[-1]}"
+
+
+def _state_text(state: str) -> str:
+    return {lib.ACCEPTED: tr("Aceptada", "Accepted"), lib.REJECTED: tr("Rechazada", "Rejected"),
+            lib.UNANALYZED: tr("Sin analizar", "Not analyzed"),
+            lib.ST_CALIB: tr("Calibración", "Calibration")}.get(state, "")
 
 
 def _scan_objects(paths: list, progress=None, cancelled=lambda: False) -> list:
@@ -65,11 +87,22 @@ def _scan_objects(paths: list, progress=None, cancelled=lambda: False) -> list:
     return out
 
 
+class _FileItem(QTreeWidgetItem):
+    """Fila del listado: ordena tamaño y fecha por su valor, no por el texto."""
+
+    def __lt__(self, other) -> bool:
+        col = self.treeWidget().sortColumn()
+        a, b = self.data(col, SORT_ROLE), other.data(col, SORT_ROLE)
+        if a is not None and b is not None:
+            return a < b
+        return self.text(col).lower() < other.text(col).lower()
+
+
 class LibraryWindow(QMainWindow):
     def __init__(self, base: Optional[str] = None):
         super().__init__()
         self.setWindowTitle(M.APP_NAME)
-        self.resize(1200, 760)
+        self.resize(1280, 760)
         settings = M.load_settings()
         if base is None:
             base = settings.get("library_base") or settings.get("import_base") or ""
@@ -77,8 +110,11 @@ class LibraryWindow(QMainWindow):
         self.scan: Optional[lib.LibraryScan] = None
         self.review: Optional["M.MainWindow"] = None     # ventana de revisión abierta
         self.offer_restore = True                        # preguntar una vez si hay tomas en all/
+        self._items: dict = {}                           # carpeta → fila del árbol
+        self._remembered: tuple = (set(), {})            # selección y carpetas abiertas al volver a escanear
+        self.preview_open = bool(settings.get("library_preview", True))
         self._worker: Optional[TaskWorker] = None        # escaneo (en la barra inferior)
-        self._task: Optional[TaskWorker] = None          # mover / papelera / deimportar (diálogo modal)
+        self._task: Optional[TaskWorker] = None          # mover / deimportar (diálogo modal)
         self._build_ui()
         self._build_menu()
         self._update_buttons()
@@ -124,21 +160,51 @@ class LibraryWindow(QMainWindow):
         lay.addLayout(head)
 
         self.tree = QTreeWidget()
-        self.tree.setColumnCount(7)
-        self.tree.setHeaderLabels([tr("Objeto / filtro", "Object / filter"), tr("Tomas", "Frames"),
-                                   tr("Integración", "Integration"), tr("Aceptadas", "Accepted"),
-                                   tr("Rechazadas", "Rejected"), tr("Sin analizar", "Not analyzed"),
-                                   tr("Noches", "Nights")])
+        self.tree.setColumnCount(2)
+        self.tree.setHeaderLabels([tr("Carpeta", "Folder"), tr("Tomas", "Frames")])
         self.tree.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.tree.setExpandsOnDoubleClick(False)
-        self.tree.setAlternatingRowColors(True)
         header = self.tree.header()
-        header.setStretchLastSection(True)
-        header.setSectionResizeMode(COL_NAME, QHeaderView.Interactive)
-        self.tree.setColumnWidth(COL_NAME, 330)
-        for col, width in ((COL_FRAMES, 80), (COL_TIME, 120), (COL_OK, 100), (COL_BAD, 100), (COL_NEW, 110)):
-            self.tree.setColumnWidth(col, width)
-        lay.addWidget(self.tree, 1)
+        header.setStretchLastSection(False)
+        header.setSectionResizeMode(COL_NAME, QHeaderView.Stretch)
+        header.setSectionResizeMode(COL_FRAMES, QHeaderView.ResizeToContents)
+
+        center = QWidget()
+        center_lay = QVBoxLayout(center)
+        center_lay.setContentsMargins(0, 0, 0, 0)
+        center_head = QHBoxLayout()
+        self.summary_label = M.ElidedLabel("", elide=Qt.ElideRight)
+        self.summary_label.setObjectName("muted")
+        self.btn_preview = QPushButton()
+        self.btn_preview.setCheckable(True)
+        self.btn_preview.setChecked(self.preview_open)
+        self.btn_preview.setToolTip(tr("Mostrar u ocultar el panel de vista previa", "Show or hide the preview panel"))
+        center_head.addWidget(self.summary_label, 1)
+        center_head.addWidget(self.btn_preview)
+        center_lay.addLayout(center_head)
+        self.files = QTreeWidget()
+        self.files.setColumnCount(5)
+        self.files.setHeaderLabels([tr("Archivo", "File"), tr("Subcarpeta", "Subfolder"), tr("Estado", "Status"),
+                                    tr("Tamaño", "Size"), tr("Fecha", "Date")])
+        self.files.setRootIsDecorated(False)
+        self.files.setUniformRowHeights(True)
+        self.files.setAlternatingRowColors(True)
+        self.files.setSortingEnabled(True)
+        self.files.sortByColumn(FILE_NAME, Qt.AscendingOrder)
+        for col, width in ((FILE_NAME, 280), (FILE_FOLDER, 120), (FILE_STATE, 100), (FILE_SIZE, 80)):
+            self.files.setColumnWidth(col, width)
+        center_lay.addWidget(self.files, 1)
+
+        self.preview = PreviewPanel()
+        self.preview.setVisible(self.preview_open)
+        self.splitter = QSplitter(Qt.Horizontal)
+        for index, (widget, stretch) in enumerate(((self.tree, 2), (center, 5), (self.preview, 3))):
+            self.splitter.addWidget(widget)
+            self.splitter.setStretchFactor(index, stretch)
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.setSizes([300, 600, 380])
+        lay.addWidget(self.splitter, 1)
+        self._update_preview_button()
 
         self.notes = QLabel()
         self.notes.setObjectName("muted")
@@ -161,18 +227,15 @@ class LibraryWindow(QMainWindow):
         self.btn_organize.setObjectName("primary")
         self.btn_toggle = QPushButton("PREPARE FOR APP")
         self.btn_toggle.setObjectName("toggle")
-        self.btn_trash = QPushButton()
-        self.btn_trash.setObjectName("danger")
         self.selection_label = M.ElidedLabel("")
         self.selection_label.setObjectName("muted")
         self.selection_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.btn_review = QPushButton("🔍 " + tr("Revisar tomas", "Review frames"))
         self.btn_review.setObjectName("primary")
-        self.btn_review.setToolTip(tr("Abre el visor Blink y el análisis del objeto seleccionado (uno solo)",
-                                      "Opens the Blink viewer and the analysis of the selected object (only one)"))
+        self.btn_review.setToolTip(tr("Abre el Analizador (visor Blink y análisis) con el objeto seleccionado (uno solo)",
+                                      "Opens the Analyzer (Blink viewer and analysis) with the selected object (only one)"))
         foot.addWidget(self.btn_organize)
         foot.addWidget(self.btn_toggle)
-        foot.addWidget(self.btn_trash)
         foot.addWidget(self.selection_label, 1)
         foot.addWidget(self.btn_review)
         lay.addLayout(foot)
@@ -186,10 +249,11 @@ class LibraryWindow(QMainWindow):
         self.btn_cancel.clicked.connect(self._cancel_scan)
         self.btn_organize.clicked.connect(lambda: self.start_action(ORGANIZE))
         self.btn_toggle.clicked.connect(lambda: self.start_action(TOGGLE))
-        self.btn_trash.clicked.connect(lambda: self.start_action(TRASH))
         self.btn_review.clicked.connect(self.review_selected)
-        self.tree.itemSelectionChanged.connect(self._update_buttons)
-        self.tree.itemDoubleClicked.connect(lambda *_a: self.review_selected())
+        self.tree.itemSelectionChanged.connect(self._on_tree_selection)
+        self.tree.itemDoubleClicked.connect(self._on_tree_double_click)
+        self.files.currentItemChanged.connect(lambda *_a: self._show_preview())
+        self.btn_preview.toggled.connect(self._toggle_preview)
         for w in (self.progress, self.progress_label, self.btn_cancel):
             w.setVisible(False)
 
@@ -217,45 +281,161 @@ class LibraryWindow(QMainWindow):
     def _objects(self) -> dict:
         return {str(o.path): o for o in (self.scan.objects if self.scan else [])}
 
+    def item_for(self, path) -> Optional[QTreeWidgetItem]:
+        """Fila del árbol de una carpeta."""
+        return self._items.get(str(path))
+
+    def selected_scopes(self) -> dict:
+        """``{objeto: [carpetas elegidas dentro]}`` de la selección; lista vacía = el objeto entero.
+        Cámara, año y sesión valen por todos sus objetos; flats y calibración no cuentan."""
+        objects = self._objects()
+        chosen: dict = {}
+        whole: set = set()
+        for item in self.tree.selectedItems():
+            path = item.data(COL_NAME, PATH_ROLE)
+            owner = item.data(COL_NAME, OBJ_ROLE)
+            if owner in objects:
+                scope = chosen.setdefault(owner, [])
+                if path == owner:
+                    whole.add(owner)
+                else:
+                    scope.append(path)
+            elif item.data(COL_NAME, KIND_ROLE) in GROUP_NODES:
+                for key, obj in objects.items():
+                    if Path(path) in obj.path.parents:
+                        chosen.setdefault(key, [])
+                        whole.add(key)
+        return {key: ([] if key in whole else chosen[key]) for key in objects if key in chosen}
+
     def selected_paths(self) -> list[str]:
-        """Carpetas de los objetos seleccionados (una fila de filtro cuenta como su objeto), en orden del árbol."""
-        chosen = {item.data(COL_NAME, PATH_ROLE) for item in self.tree.selectedItems()}
-        return [path for path in self._objects() if path in chosen]
+        """Carpetas de los objetos a los que afecta la selección."""
+        return list(self.selected_scopes())
+
+    def single_object(self) -> Optional[str]:
+        """El objeto elegido si todo lo seleccionado es ese objeto o sus subcarpetas."""
+        owners = {item.data(COL_NAME, OBJ_ROLE) for item in self.tree.selectedItems()}
+        owner = next(iter(owners)) if len(owners) == 1 else None
+        return owner if owner in self._objects() else None
 
     def _update_buttons(self) -> None:
         idle = not self._busy()
-        paths = self.selected_paths()
-        objects = [self._objects()[p] for p in paths]
+        scopes = self.selected_scopes()
+        single = self.single_object()
         self.btn_import.setEnabled(idle)
         self.btn_choose.setEnabled(idle)
         self.btn_rescan.setEnabled(idle and self.base is not None)
         self.btn_undo_import.setEnabled(idle)
         self.lang_combo.setEnabled(idle)
-        self.btn_review.setEnabled(idle and len(paths) == 1)
-        self.btn_organize.setEnabled(idle and bool(paths))
-        prepared = {o.prepared for o in objects}
-        self.btn_toggle.setText("RESTORE FROM ALL" if prepared == {True} else "PREPARE FOR APP")
-        self.btn_toggle.setEnabled(idle and len(prepared) == 1)
-        if prepared == {True}:
+        self.btn_review.setEnabled(idle and single is not None)
+        self.btn_organize.setEnabled(idle and bool(scopes))
+        prepared = False
+        if single is not None:
+            obj, scope = self._objects()[single], scopes.get(single)
+            prepared = fo.prepared_in(obj.path, scope) if scope else obj.prepared
+        self.btn_toggle.setText("RESTORE FROM ALL" if prepared else "PREPARE FOR APP")
+        self.btn_toggle.setEnabled(idle and single is not None)
+        if single is None:
+            tip = tr("Elige un objeto o una de sus carpetas", "Select one object or one of its folders")
+        elif prepared:
             tip = tr("Devuelve las tomas de all/ a light/<FILTRO>/", "Moves the frames in all/ back to light/<FILTER>/")
-        elif len(prepared) == 2:
-            tip = tr("Unos objetos están en all/ y otros no: selecciónalos por separado",
-                     "Some objects are in all/ and others are not: select them separately")
         else:
             tip = tr("Para Astro Pixel Processor: mueve las aceptadas de light/<FILTRO>/ a all/, de forma temporal",
                      "For Astro Pixel Processor: temporarily moves the accepted frames from light/<FILTER>/ to all/")
         self.btn_toggle.setToolTip(tip)
-        n_bad = sum(o.total.rejected for o in objects)
-        self.btn_trash.setEnabled(idle and n_bad > 0)
-        self.btn_trash.setText("🗑 " + tr("Enviar Rechazadas a la Papelera ({n})", "Send Rejected to Trash ({n})",
-                                          n=n_bad))
-        if len(paths) == 1:
-            self.selection_label.setText(objects[0].name)
-        elif paths:
-            self.selection_label.setText(tr("{n} objetos seleccionados (revisar: solo uno)",
-                                            "{n} objects selected (review: only one)", n=len(paths)))
+        kinds = {item.data(COL_NAME, KIND_ROLE) for item in self.tree.selectedItems()}
+        if single is not None:
+            self.selection_label.setText(self._objects()[single].name)
+        elif len(scopes) > 1:
+            self.selection_label.setText(tr("{n} objetos (revisar y preparar: solo uno)",
+                                            "{n} objects (review and prepare: only one)", n=len(scopes)))
+        elif kinds & {lib.NODE_FLATS, lib.NODE_CALIB}:
+            self.selection_label.setText(tr("Flats y calibración: solo lectura, no se analizan",
+                                            "Flats and calibration: read only, they are not analyzed"))
         else:
-            self.selection_label.setText(tr("Selecciona uno o varios objetos", "Select one or more objects"))
+            self.selection_label.setText(tr("Selecciona una carpeta", "Select a folder"))
+
+    # ----------------------------------------------- listado y vista previa #
+    def _on_tree_selection(self) -> None:
+        self._update_buttons()
+        self._fill_files()
+
+    def _on_tree_double_click(self, item: QTreeWidgetItem, _col: int) -> None:
+        if item.data(COL_NAME, OBJ_ROLE):
+            self.review_selected()
+        else:
+            item.setExpanded(not item.isExpanded())
+
+    def _summary(self, shown: int) -> str:
+        selected = self.tree.selectedItems()
+        if not selected:
+            return tr("Elige una carpeta del árbol", "Pick a folder in the tree")
+        objects = self._objects()
+        first = selected[0]
+        owner = first.data(COL_NAME, OBJ_ROLE)
+        stats = []
+        if len(selected) == 1 and first.data(COL_NAME, KIND_ROLE) == lib.NODE_FILTER and owner in objects:
+            found = objects[owner].filters.get(canonical_filter_name(first.text(COL_NAME)))
+            stats = [found] if found else []
+        elif all(i.data(COL_NAME, OBJ_ROLE) in (None, i.data(COL_NAME, PATH_ROLE)) for i in selected):
+            stats = [objects[p].total for p in self.selected_paths()]
+        parts = [plural(shown, "{n} archivo", "{n} archivos", "{n} file", "{n} files")]
+        if stats:
+            total = lib.Stats()
+            for one in stats:
+                for name in ("frames", "seconds", "accepted", "rejected", "unanalyzed"):
+                    setattr(total, name, getattr(total, name) + getattr(one, name))
+                total.nights |= one.nights
+            parts += [tr("{n} tomas", "{n} frames", n=total.frames), lib.format_duration(total.seconds),
+                      tr("{n} aceptadas", "{n} accepted", n=total.accepted),
+                      tr("{n} rechazadas", "{n} rejected", n=total.rejected),
+                      tr("{n} sin analizar", "{n} not analyzed", n=total.unanalyzed),
+                      tr("noches {l}", "nights {l}", l=_nights_text(total.nights))]
+        return "  ·  ".join(parts)
+
+    def _fill_files(self) -> None:
+        folders = [item.data(COL_NAME, PATH_ROLE) for item in self.tree.selectedItems()]
+        current = self.files.currentItem()
+        keep = current.data(FILE_NAME, PATH_ROLE) if current else None
+        rows = lib.list_files(folders, self.base, list(self._objects())) if folders and self.base else []
+        self.files.blockSignals(True)
+        self.files.setSortingEnabled(False)
+        self.files.clear()
+        chosen = None
+        for row in rows:
+            item = _FileItem([row.path.name, row.folder, _state_text(row.state), human_size(row.size),
+                              datetime.fromtimestamp(row.mtime).strftime("%Y-%m-%d %H:%M")])
+            item.setData(FILE_NAME, PATH_ROLE, str(row.path))
+            item.setData(FILE_SIZE, SORT_ROLE, row.size)
+            item.setData(FILE_DATE, SORT_ROLE, row.mtime)
+            item.setToolTip(FILE_NAME, str(row.path))
+            item.setTextAlignment(FILE_SIZE, Qt.AlignRight | Qt.AlignVCenter)
+            self.files.addTopLevelItem(item)
+            if str(row.path) == keep:
+                chosen = item
+        self.files.setSortingEnabled(True)
+        if chosen is not None:
+            self.files.setCurrentItem(chosen)
+        self.files.blockSignals(False)
+        text = self._summary(len(rows))
+        self.summary_label.setText(text)
+        self.summary_label.setToolTip(text)
+        self._show_preview()
+
+    def _show_preview(self) -> None:
+        item = self.files.currentItem()
+        path = Path(item.data(FILE_NAME, PATH_ROLE)) if item is not None and self.preview_open else None
+        if path != self.preview.path:
+            self.preview.show_file(path)
+
+    def _update_preview_button(self) -> None:
+        self.btn_preview.setText(tr("Vista previa", "Preview") + ("  ▸" if self.preview_open else "  ◂"))
+
+    def _toggle_preview(self, on: bool) -> None:
+        self.preview_open = on
+        self.preview.setVisible(on)
+        self._update_preview_button()
+        M.save_settings(library_preview=on)
+        self._show_preview()
 
     # -------------------------------------------------------------- escaneo #
     def choose_base(self) -> None:
@@ -275,8 +455,13 @@ class LibraryWindow(QMainWindow):
     def rescan(self) -> None:
         if self._busy():
             return
+        if self._items:
+            self._remembered = self._tree_state()
         self.scan = None
         self.tree.clear()
+        self._items = {}
+        self.preview.release()
+        self._fill_files()
         self.notes.setText("")
         if self.base is None:
             self.base_label.setText("")
@@ -344,125 +529,69 @@ class LibraryWindow(QMainWindow):
         self._fill(self.scan)
 
     # ----------------------------------------------------------------- árbol #
-    def _row(self, parent, name: str, stats: lib.Stats, path: Path) -> QTreeWidgetItem:
-        item = QTreeWidgetItem(parent, [
-            name, str(stats.frames), lib.format_duration(stats.seconds), str(stats.accepted), str(stats.rejected),
-            str(stats.unanalyzed), "   " + _nights_text(stats.nights)])
-        item.setData(COL_NAME, PATH_ROLE, str(path))
-        for col in (COL_FRAMES, COL_TIME, COL_OK, COL_BAD, COL_NEW):
-            item.setTextAlignment(col, Qt.AlignRight | Qt.AlignVCenter)
-        item.setToolTip(COL_NIGHTS, "\n".join(sorted(stats.nights)))
-        item.setToolTip(COL_OK, tr("Integración aceptada: {t}", "Accepted integration: {t}",
-                                   t=lib.format_duration(stats.accepted_seconds)))
-        return item
+    def _tree_state(self) -> tuple:
+        """``(carpetas seleccionadas, {carpeta: abierta})``."""
+        selected = {item.data(COL_NAME, PATH_ROLE) for item in self.tree.selectedItems()}
+        return selected, {path: item.isExpanded() for path, item in self._items.items()}
 
-    def _section(self, text: str) -> QTreeWidgetItem:
-        item = QTreeWidgetItem(self.tree, [text])
-        item.setFirstColumnSpanned(True)
-        font = item.font(COL_NAME)
-        font.setBold(True)
-        item.setFont(COL_NAME, font)
-        item.setExpanded(True)
-        item.setFlags(Qt.ItemIsEnabled)
-        return item
-
-    def _object_row(self, parent, obj: lib.LibraryObject, selected: set) -> None:
-        name = obj.name + ("  ⚠ all/" if obj.prepared else "")
-        row = self._row(parent, name, obj.total, obj.path)
-        extra = []
-        if obj.prepared:
-            extra.append(tr("tomas en all/ (preparado para APP)", "frames in all/ (prepared for APP)"))
-        if not obj.has_session:
-            extra.append(tr("sin sesión de análisis", "no analysis session"))
-        if obj.session_error:
-            extra.append(tr("JSON de sesión ilegible", "unreadable session JSON"))
-        if obj.calibration_inside:
-            extra.append(plural(obj.calibration_inside, "{n} toma de calibración dentro (no cuenta)",
-                                "{n} tomas de calibración dentro (no cuentan)",
-                                "{n} calibration frame inside (not counted)",
-                                "{n} calibration frames inside (not counted)"))
-        if obj.ignored:
-            extra.append(plural(obj.ignored, "{n} FITS ignorado", "{n} FITS ignorados",
-                                "{n} FITS ignored", "{n} FITS ignored"))
-        row.setToolTip(COL_NAME, "\n".join([str(obj.path)] + extra))
-        for filt in sorted(obj.filters, key=str.lower):
-            self._row(row, filt, obj.filters[filt], obj.path)
-        row.setExpanded(True)
-        row.setSelected(str(obj.path) in selected)
-
-    def _group(self, parent, text: str, tip: str = "") -> QTreeWidgetItem:
-        item = QTreeWidgetItem(parent, [text])
-        item.setFirstColumnSpanned(True)
-        item.setFlags(Qt.ItemIsEnabled)
-        item.setToolTip(COL_NAME, tip)
-        item.setExpanded(True)
-        return item
+    def _add_node(self, parent: QTreeWidgetItem, node: lib.Node, expanded: dict, objects: dict) -> None:
+        name = "📷 " + node.name if node.kind == lib.NODE_CAMERA else node.name
+        tip = [str(node.path)]
+        obj = objects.get(str(node.path)) if node.kind == lib.NODE_OBJECT else None
+        if obj is not None:
+            if obj.prepared:
+                name += "  ⚠ all/"
+                tip.append(tr("tomas en all/ (preparado para APP)", "frames in all/ (prepared for APP)"))
+            if not obj.has_session:
+                tip.append(tr("sin sesión de análisis", "no analysis session"))
+            if obj.session_error:
+                tip.append(tr("JSON de sesión ilegible", "unreadable session JSON"))
+            if obj.calibration_inside:
+                tip.append(plural(obj.calibration_inside, "{n} toma de calibración dentro (no cuenta)",
+                                  "{n} tomas de calibración dentro (no cuentan)",
+                                  "{n} calibration frame inside (not counted)",
+                                  "{n} calibration frames inside (not counted)"))
+            if obj.ignored:
+                tip.append(plural(obj.ignored, "{n} FITS ignorado", "{n} FITS ignorados",
+                                  "{n} FITS ignored", "{n} FITS ignored"))
+        if node.readonly:
+            tip.append(tr("solo lectura: no se organiza ni se analiza", "read only: not organized or analyzed"))
+        item = QTreeWidgetItem(parent, [name, str(node.files) if node.files else ""])
+        item.setData(COL_NAME, PATH_ROLE, str(node.path))
+        item.setData(COL_NAME, KIND_ROLE, node.kind)
+        item.setData(COL_NAME, OBJ_ROLE, str(node.obj) if node.obj else None)
+        item.setTextAlignment(COL_FRAMES, Qt.AlignRight | Qt.AlignVCenter)
+        item.setToolTip(COL_NAME, "\n".join(tip))
+        if node.kind == lib.NODE_OBJECT:
+            font = item.font(COL_NAME)
+            font.setBold(True)
+            item.setFont(COL_NAME, font)
+        self._items[str(node.path)] = item
+        for child in node.children:
+            self._add_node(item, child, expanded, objects)
+        item.setExpanded(expanded.get(str(node.path), node.kind in OPEN_NODES))
 
     def object_items(self) -> list:
-        """Filas de objeto del árbol (las que cuelgan de una sesión y las de la disposición anterior)."""
-        known = self._objects()
-        out: list = []
-
-        def walk(item) -> None:
-            if item.data(COL_NAME, PATH_ROLE) in known:
-                out.append(item)
-                return
-            for i in range(item.childCount()):
-                walk(item.child(i))
-
-        for i in range(self.tree.topLevelItemCount()):
-            walk(self.tree.topLevelItem(i))
-        return out
+        """Filas de objeto del árbol."""
+        return [self._items[p] for p in self._objects() if p in self._items]
 
     def _fill(self, scan: lib.LibraryScan) -> None:
-        selected = {item.data(COL_NAME, PATH_ROLE) for item in self.tree.selectedItems()}
+        selected, expanded = self._tree_state() if self._items else self._remembered
         self.tree.blockSignals(True)
         self.tree.clear()
-        objects = self._section(tr("Objetos ({n})", "Objects ({n})", n=len(scan.objects)))
-        in_session: dict = {}
-        for obj in scan.objects:
-            if obj.session:
-                in_session.setdefault(obj.path.parent, []).append(obj)
-        cameras: dict = {}
-        years: dict = {}
-        for session in scan.sessions:
-            camera = cameras.get(session.camera)
-            if camera is None:
-                camera = cameras[session.camera] = self._group(objects, "📷 " + session.camera)
-            year = years.get((session.camera, session.year))
-            if year is None:
-                year = years[(session.camera, session.year)] = self._group(camera, session.year)
-            text = session.name + "  ·  Flats " + str(session.flats)
-            if session.darkflats:
-                text += "  ·  DarkFlats " + str(session.darkflats)
-            node = self._group(year, text, str(session.path))
-            for obj in in_session.get(session.path, []):
-                self._object_row(node, obj, selected)
-        for obj in scan.objects:
-            if not obj.session:
-                self._object_row(objects, obj, selected)
-
-        total = sum(b.files for b in scan.calibration)
-        calib = self._section(tr("Calibración ({n} archivos)", "Calibration ({n} files)", n=total))
-        for kind in lib.CALIB_KINDS:
-            batches = [b for b in scan.calibration if b.kind == kind]
-            if not batches:
-                continue
-            group = QTreeWidgetItem(calib, [kind, str(sum(b.files for b in batches))])
-            group.setTextAlignment(COL_FRAMES, Qt.AlignRight | Qt.AlignVCenter)
-            group.setFlags(Qt.ItemIsEnabled)
-            for batch in batches:
-                row = QTreeWidgetItem(group, [batch.name, str(batch.files)])
-                row.setTextAlignment(COL_FRAMES, Qt.AlignRight | Qt.AlignVCenter)
-                row.setToolTip(COL_NAME, f"{batch.path}\n{human_size(batch.bytes)}")
-                row.setFlags(Qt.ItemIsEnabled)
-            group.setExpanded(True)
+        self._items = {}
+        objects = self._objects()
+        for node in lib.build_tree(scan):
+            self._add_node(self.tree.invisibleRootItem(), node, expanded, objects)
+        for path in selected:
+            # si la carpeta ya no está (quedó vacía al mover), se queda en la de encima
+            while path not in self._items and Path(path) != scan.base and str(Path(path).parent) != path:
+                path = str(Path(path).parent)
+            if path in self._items:
+                self._items[path].setSelected(True)
         # Con un solo objeto queda seleccionado
-        if len(scan.objects) == 1:
-            self.tree.blockSignals(False)
-            rows = self.object_items()
-            if rows:
-                rows[0].setSelected(True)
+        if not self.tree.selectedItems() and len(scan.objects) == 1 and self.object_items():
+            self.object_items()[0].setSelected(True)
         self.tree.blockSignals(False)
 
         notes = []
@@ -472,9 +601,6 @@ class LibraryWindow(QMainWindow):
             notes.append(tr("La librería está vacía: usa «Importar».", "The library is empty: use “Import”.")
                          if not scan.other_folders else
                          tr("No hay objetos con tomas en esta carpeta.", "There are no objects with frames in this folder."))
-        if scan.other_folders:
-            notes.append(tr("Carpetas sin tomas: {names}", "Folders without frames: {names}",
-                            names=", ".join(scan.other_folders)))
         if scan.loose_files:
             notes.append(plural(scan.loose_files, "{n} FITS suelto en la raíz (no se lista)",
                                 "{n} FITS sueltos en la raíz (no se listan)",
@@ -483,21 +609,28 @@ class LibraryWindow(QMainWindow):
         for name, text in scan.errors:
             notes.append(tr("No se pudo leer {name}: {e}", "Could not read {name}: {e}", name=name, e=text))
         self.notes.setText("  ·  ".join(notes))
+        self.notes.setVisible(bool(notes))
         self._update_buttons()
+        self._fill_files()
 
     # ------------------------------------------------------------- revisar #
     def review_selected(self) -> None:
-        paths = self.selected_paths()
-        if len(paths) == 1 and not self._busy():
-            self.open_review(Path(paths[0]))
+        path = self.single_object()
+        if path is not None and not self._busy():
+            self.open_review(Path(path))
 
     def _new_review(self, on_closed: Callable) -> "M.MainWindow":
-        win = M.MainWindow()
+        win = M.MainWindow(self)                      # modal: la pantalla principal queda bloqueada
         win.setWindowModality(Qt.ApplicationModal)
+        win.setWindowTitle(analyzer_title())
         win.closed.connect(on_closed)
         self.review = win
         self._update_buttons()
-        win.showMaximized()
+        size = self.size() * ANALYZER_SCALE
+        win.resize(size)
+        center = self.frameGeometry().center()
+        win.move(center.x() - size.width() // 2, center.y() - size.height() // 2)
+        win.show()
         return win
 
     def _review_gone(self) -> None:
@@ -509,6 +642,7 @@ class LibraryWindow(QMainWindow):
         """Ventana de revisión (Blink y análisis) con ``path`` como Carpeta Raíz; al cerrarla se refresca el objeto.
         Si quedaron tomas en ``all/``, antes vuelven a su filtro."""
         path = Path(path)
+        self.preview.release()
         restored = None
         if fo.is_prepared(path):
             restored = ops.restore_objects([path])
@@ -565,10 +699,10 @@ class LibraryWindow(QMainWindow):
         if box.clickedButton() is restore:
             self._restore([str(o.path) for o in prepared])
 
-    def _restore(self, paths: list) -> None:
+    def _restore(self, paths: list, scopes: Optional[dict] = None) -> None:
         verb = tr("Moviendo", "Moving")
-        self._run_task(TaskWorker(ops.restore_objects, paths, parent=self), f"{verb}…", verb,
-                       lambda rep, _c: self._on_action_done(TOGGLE, rep, paths))
+        self._run_task(TaskWorker(ops.restore_objects, paths, scopes, parent=self), f"{verb}…", verb,
+                       lambda rep, _c: self._on_action_done(rep, paths))
 
     # --------------------------------------------------- organizar archivos #
     def _run_task(self, worker: TaskWorker, title: str, verb: str, on_done: Callable) -> None:
@@ -581,6 +715,7 @@ class LibraryWindow(QMainWindow):
         dlg.setAutoReset(False)
         dlg.setMinimumWidth(460)
         result: list = []
+        self.preview.release()                       # que no quede ningún archivo abierto al moverlo
 
         def on_progress(done: int, total: int, msg: str) -> None:
             dlg.setLabelText(msg)
@@ -612,15 +747,16 @@ class LibraryWindow(QMainWindow):
         worker.start()
 
     def start_action(self, kind: str) -> None:
-        """ORGANIZE FILES / SEND TO SINGLE FOLDER / REORGANIZE / Papelera sobre los objetos seleccionados: primero
-        se leen (sin mover nada), se muestra el resumen y solo al confirmar se mueve."""
-        paths = self.selected_paths()
+        """ORGANIZE FILES / PREPARE FOR APP sobre la carpeta elegida hacia abajo: primero se leen los objetos (sin
+        mover nada), se muestra el resumen y solo al confirmar se mueve."""
+        scopes = self.selected_scopes()
+        paths = list(scopes)
         if self._busy() or not paths:
             return
         mode = fo.MODE_ORGANIZED
         if kind == TOGGLE:
             if self.btn_toggle.text() == "RESTORE FROM ALL":
-                self._restore(paths)
+                self._restore(paths, scopes)
                 return
             mode = fo.MODE_ALL
         legacy = M.load_settings().get(M.LEGACY_SESSION)
@@ -629,7 +765,7 @@ class LibraryWindow(QMainWindow):
             if not cancelled:
                 self._confirm(kind, mode, states)
 
-        self._run_task(TaskWorker(ops.load_objects, paths, legacy, parent=self),
+        self._run_task(TaskWorker(ops.load_objects, paths, legacy, scopes, parent=self),
                        tr("Leyendo los objetos…", "Reading the objects…"), tr("Leyendo", "Reading"), loaded)
 
     def _plan_text(self, kind: str, mode: str, state: ops.ObjectState, plan: ops.ObjectPlan) -> str:
@@ -637,30 +773,28 @@ class LibraryWindow(QMainWindow):
         if state.error:
             return f"{state.name}: ⚠ {state.error}"
         parts = []
-        if kind == TRASH:
-            parts.append(plural(plan.rejected, "{n} rechazada a la Papelera", "{n} rechazadas a la Papelera",
-                                "{n} rejected to the Trash", "{n} rejected to the Trash"))
+        if mode == fo.MODE_ALL:
+            parts.append(tr("{n} aceptadas → all/", "{n} accepted → all/", n=plan.accepted_moves))
         else:
-            if mode == fo.MODE_ALL:
-                parts.append(tr("{n} aceptadas → all/", "{n} accepted → all/", n=plan.accepted_moves))
-            else:
-                detail = ", ".join(f"{name} {n}" for name, n in plan.filters.items())
-                parts.append(tr("{n} aceptadas → light/<FILTRO>/", "{n} accepted → light/<FILTER>/",
-                                n=plan.accepted_moves) + (f" ({detail})" if detail else ""))
-            parts.append(tr("{n} rechazadas → rejected/", "{n} rejected → rejected/", n=plan.rejected_moves))
-            if plan.in_place:
-                parts.append(tr("{n} ya en su sitio", "{n} already in place", n=plan.in_place))
-        text = f"{state.name} · " + tr("nivel {l}", "level {l}", l=state.level) + "\n   " + " · ".join(parts)
-        if kind != TRASH:
-            if plan.unjudged:
-                text += "\n   " + tr("{n} sin analizar (sin veredicto): solo se ordenan",
-                                     "{n} not analyzed (no verdict): they are only sorted", n=plan.unjudged)
-            if plan.leave_rejected:
-                text += "\n   " + tr("{n} de las aceptadas están en rejected/ y salen de ahí",
-                                     "{n} of the accepted are in rejected/ and leave it", n=plan.leave_rejected)
-            if plan.previews:
-                text += "\n   " + tr("{n} vistas previas JPG/PNG → previews/", "{n} JPG/PNG previews → previews/",
-                                     n=plan.previews)
+            detail = ", ".join(f"{name} {n}" for name, n in plan.filters.items())
+            parts.append(tr("{n} aceptadas → light/<FILTRO>/", "{n} accepted → light/<FILTER>/",
+                            n=plan.accepted_moves) + (f" ({detail})" if detail else ""))
+        parts.append(tr("{n} rechazadas → rejected/", "{n} rejected → rejected/", n=plan.rejected_moves))
+        if plan.in_place:
+            parts.append(tr("{n} ya en su sitio", "{n} already in place", n=plan.in_place))
+        title = state.name
+        if state.scope:
+            title += " (" + ", ".join(Path(p).relative_to(state.root).as_posix() for p in state.scope) + ")"
+        text = f"{title} · " + tr("nivel {l}", "level {l}", l=state.level) + "\n   " + " · ".join(parts)
+        if plan.unjudged:
+            text += "\n   " + tr("{n} sin analizar (sin veredicto): solo se ordenan",
+                                 "{n} not analyzed (no verdict): they are only sorted", n=plan.unjudged)
+        if plan.leave_rejected:
+            text += "\n   " + tr("{n} de las aceptadas están en rejected/ y salen de ahí",
+                                 "{n} of the accepted are in rejected/ and leave it", n=plan.leave_rejected)
+        if plan.previews:
+            text += "\n   " + tr("{n} vistas previas JPG/PNG → previews/", "{n} JPG/PNG previews → previews/",
+                                 n=plan.previews)
         if plan.calibration:
             text += "\n   " + tr("{n} de calibración dentro de la carpeta no se tocan",
                                  "{n} calibration files inside the folder are left alone", n=plan.calibration)
@@ -671,57 +805,38 @@ class LibraryWindow(QMainWindow):
         plans = [(s, ops.plan_object(s, mode, previews)) for s in states]
         usable = [p for s, p in plans if not s.error]
         texts = [self._plan_text(kind, mode, s, p) for s, p in plans]
-        if kind == TRASH:
-            name = tr("Enviar Rechazadas a la Papelera", "Send Rejected to Trash")
-            total = sum(p.rejected for p in usable)
-            question = tr("¿Enviar {n} tomas rechazadas a la Papelera del sistema?",
-                          "Send {n} rejected frames to the system Trash?", n=total)
-            footer = tr("Se quitan de la sesión y se pueden recuperar desde la Papelera.",
-                        "They are removed from the session and can be recovered from the Trash.")
-            ok_text = M.trash_key_text()
-        else:
-            name = M.ORGANIZE_TEXT if kind == ORGANIZE else self.btn_toggle.text()
-            total = sum(p.moves for p in usable)
-            question = tr("¿Mover {n} archivos de {o} objetos?", "Move {n} files of {o} objects?",
-                          n=total, o=len(usable))
-            footer = tr("Solo se mueven archivos dentro de la carpeta de cada objeto; nunca se sobrescribe ni se borra.",
-                        "Files are only moved inside each object's folder; nothing is overwritten or deleted.")
-            ok_text = tr("Mover", "Move")
+        name = M.ORGANIZE_TEXT if kind == ORGANIZE else self.btn_toggle.text()
         title = f"{M.APP_NAME} · {name}"
-        if not usable or (kind == TRASH and not total):
+        if not usable:
             QMessageBox.information(self, title, "\n\n".join(texts) or tr("No hay nada que hacer.",
                                                                           "There is nothing to do."))
             return
-        box = QMessageBox(QMessageBox.Warning if kind == TRASH else QMessageBox.Question, title, question,
-                          parent=self)
+        question = tr("¿Mover {n} archivos de {o} objetos?", "Move {n} files of {o} objects?",
+                      n=sum(p.moves for p in usable), o=len(usable))
+        footer = tr("Solo se mueven archivos dentro de la carpeta de cada objeto; nunca se sobrescribe ni se borra.",
+                    "Files are only moved inside each object's folder; nothing is overwritten or deleted.")
+        box = QMessageBox(QMessageBox.Question, title, question, parent=self)
         shown = texts[:SUMMARY_MAX_OBJECTS]
         if len(texts) > len(shown):
             shown.append(tr("… y {n} objetos más (ver detalles)", "… and {n} more objects (see details)",
                             n=len(texts) - len(shown)))
             box.setDetailedText("\n\n".join(texts))
         box.setInformativeText("\n\n".join(shown + [footer]))
-        ok = box.addButton(ok_text, QMessageBox.DestructiveRole if kind == TRASH else QMessageBox.AcceptRole)
+        ok = box.addButton(tr("Mover", "Move"), QMessageBox.AcceptRole)
         cancel = box.addButton(tr("Cancelar", "Cancel"), QMessageBox.RejectRole)
         box.setDefaultButton(cancel)
         box.setEscapeButton(cancel)
         box.exec()
         if box.clickedButton() is not ok:
             return
-        if kind == TRASH:
-            worker = TaskWorker(ops.trash_rejected, states, parent=self)
-            verb = tr("Enviando a la Papelera", "Sending to Trash")
-        else:
-            worker = TaskWorker(ops.move_objects, states, mode, previews, parent=self)
-            verb = tr("Moviendo", "Moving")
+        verb = tr("Moviendo", "Moving")
         paths = [str(s.root) for s in states]
-        self._run_task(worker, f"{verb}…", verb, lambda rep, _c: self._on_action_done(kind, rep, paths))
+        self._run_task(TaskWorker(ops.move_objects, states, mode, previews, parent=self), f"{verb}…", verb,
+                       lambda rep, _c: self._on_action_done(rep, paths))
 
-    def _on_action_done(self, kind: str, rep: ops.RunReport, paths: list) -> None:
-        if kind == TRASH:
-            msg = tr("{n} tomas enviadas a la Papelera", "{n} frames sent to the Trash", n=rep.trashed)
-        else:
-            msg = tr("{n} archivos movidos en {o} objetos", "{n} files moved in {o} objects",
-                     n=rep.moved, o=rep.objects)
+    def _on_action_done(self, rep: ops.RunReport, paths: list) -> None:
+        msg = tr("{n} archivos movidos en {o} objetos", "{n} files moved in {o} objects",
+                 n=rep.moved, o=rep.objects)
         if rep.previews:
             msg += " · " + tr("{n} previews a {d}/", "{n} previews to {d}/", n=rep.previews, d=fo.PREVIEWS_DIR)
         if rep.cancelled:
@@ -806,6 +921,7 @@ class LibraryWindow(QMainWindow):
         if self._worker is not None:
             self._worker.cancel()
             self._finish_scan()
+        self.preview.release()
         super().closeEvent(event)
 
 

@@ -120,6 +120,7 @@ class FrameInfo:
     no_image: bool = False
 
     date_obs: str = ""                   # DATE-OBS tal cual (UTC); la Biblioteca saca de aquí la noche
+    folder_filter: Optional[str] = None  # carpeta extra dentro de un filtro: manda sobre FILTER (file_organizer)
 
     uid: int = field(default_factory=_next_uid)
 

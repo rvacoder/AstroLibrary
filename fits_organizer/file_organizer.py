@@ -34,6 +34,7 @@ from send2trash import send2trash
 
 from . import stack_detect as sd
 from .i18n import plural, tr
+from .filter_names import canonical_filter_name
 from .fits_processor import REASON_UNREADABLE, FrameInfo, is_fits_file, read_frame_info
 
 LIGHT_DIR = "light"
@@ -282,6 +283,7 @@ def load_project(root: Path, progress: ProgressCb = _noop_progress,
                                           size=size))
     if ignored_out is not None:
         ignored_out.extend(ignored)
+    apply_folder_filters(frames, root)
     progress(total, total, tr("Lectura completada", "Reading complete"))
     return frames
 
@@ -358,13 +360,49 @@ def _remove_empty_filter_dirs(root: Path) -> None:
                 pass
 
 
+def is_within(path: Path, folders) -> bool:
+    """¿``path`` es una de ``folders`` o está dentro de alguna? (sin distinguir mayúsculas en Windows)"""
+    text = os.path.normcase(str(path))
+    for folder in folders:
+        top = os.path.normcase(str(folder))
+        if text == top or text.startswith(top.rstrip("\\/") + os.sep):
+            return True
+    return False
+
+
 def target_dir_for(frame: FrameInfo, root: Path, mode: str) -> Path:
+    """Carpeta de la toma según su estado. Si ya está en ella **o en una subcarpeta creada por el usuario**
+    (``light/Ha/mejores/``), se queda donde está: ordenar no aplana esas carpetas."""
     root = Path(root)
     if not frame.useful:
-        return root / REJECTED_DIR
-    if mode == MODE_ALL:
-        return root / ALL_DIR
-    return root / LIGHT_DIR / frame.filter_name
+        folder = root / REJECTED_DIR
+    elif mode == MODE_ALL:
+        folder = root / ALL_DIR
+    else:
+        folder = root / LIGHT_DIR / frame.filter_name
+    return frame.path.parent if is_within(frame.path.parent, [folder]) else folder
+
+
+def folder_filter_of(rel: str) -> Optional[str]:
+    """Filtro que impone la carpeta: lo que está en una carpeta extra dentro de un filtro
+    (``light/<FILTRO>/<extra>/toma.fits``) cuenta como toma de ese filtro, diga lo que diga su encabezado."""
+    parts = Path(rel).parts
+    if len(parts) >= 4 and parts[0].lower() in (LIGHT_DIR, ORGANIZED_DIR):
+        return parts[1]
+    return None
+
+
+def apply_folder_filters(frames: Iterable[FrameInfo], root: Path) -> None:
+    """Pone ``folder_filter`` (y el nombre del filtro) a las tomas de carpetas extra; las que están en ``all/``
+    se miran por la carpeta de la que salieron."""
+    root = Path(root)
+    origins = {e["to"]: e["from"] for e in read_all_journal(root)}
+    for f in frames:
+        rel = rel_path(f.path, root)
+        name = folder_filter_of(origins.get(rel, rel))
+        if name:
+            f.folder_filter = name
+            f.filter_name = canonical_filter_name(name)
 
 
 def stale_filter_dirs(root: Path, frames: Iterable[FrameInfo]) -> dict[str, str]:
@@ -460,6 +498,8 @@ def apply_layout(frames: list[FrameInfo], root: Path, mode: str,
         except OSError as exc:                   # sin registro no se mueve nada a all/
             res.errors.append(f"{ALL_JOURNAL}: {exc}")
             return res
+    elif mode == MODE_ORGANIZED:
+        targets = _origins_in_all(frames, root)  # lo de all/ vuelve a la carpeta extra de la que salió
     total = len(frames)
     for i, f in enumerate(frames):
         if cancelled():
@@ -540,11 +580,33 @@ def _journal_moves(frames: list, root: Path) -> dict:
         taken.add(name.lower())
         targets[f.uid] = folder / name
         entries = [e for e in entries if e["to"] != f"{ALL_DIR}/{name}"]
-        entries.append({"name": f.path.name, "size": f.path.stat().st_size,
-                        "from": f"{LIGHT_DIR}/{f.filter_name}/{f.path.name}", "to": f"{ALL_DIR}/{name}"})
+        home = root / LIGHT_DIR / f.filter_name
+        origin = rel_path(f.path, root) if is_within(f.path.parent, [home]) \
+            else f"{LIGHT_DIR}/{f.filter_name}/{f.path.name}"
+        entries.append({"name": f.path.name, "size": f.path.stat().st_size, "from": origin, "to": f"{ALL_DIR}/{name}"})
     if targets:
         _write_all_journal(root, entries)
     return targets
+
+
+def _origins_in_all(frames: list, root: Path) -> dict:
+    """``{uid: destino}`` de las aceptadas que están en ``all/`` y salieron de dentro de su filtro."""
+    origins = {e["to"]: e["from"] for e in read_all_journal(root)}
+    targets: dict = {}
+    for f in frames:
+        origin = origins.get(rel_path(f.path, root)) if f.useful and origins else None
+        if origin and is_within(root / origin, [root / LIGHT_DIR / f.filter_name]) and not (root / origin).exists():
+            targets[f.uid] = root / origin
+    return targets
+
+
+def prepared_in(root: Path, folders: list) -> bool:
+    """¿Hay algo en ``all/`` que haya salido de ``folders`` o esté dentro de ellas?"""
+    root = Path(root)
+    for e in read_all_journal(root):
+        if (root / e["to"]).is_file() and (is_within(root / e["from"], folders) or is_within(root / e["to"], folders)):
+            return True
+    return any(is_within(p, folders) for p in _loose_in_all(root))
 
 
 def _trim_journal(root: Path) -> None:
@@ -576,11 +638,13 @@ def is_prepared(root: Path) -> bool:
     return False
 
 
-def restore_all(root: Path, progress: ProgressCb = _noop_progress, cancelled: CancelCb = _never) -> OperationResult:
+def restore_all(root: Path, progress: ProgressCb = _noop_progress, cancelled: CancelCb = _never,
+                scope: Optional[list] = None) -> OperationResult:
     """Devuelve las tomas de ``all/`` a su ``light/<FILTRO>/``. Se puede repetir si queda a medias.
 
     Las del registro se reconocen por nombre y tamaño; las que no estén anotadas van al filtro de su encabezado.
-    Apilados y masters que se hayan guardado en ``all/`` se quedan."""
+    Apilados y masters que se hayan guardado en ``all/`` se quedan. Con ``scope`` (carpetas) solo vuelve lo que
+    salió de ellas o está dentro de ellas."""
     root = Path(root)
     res = OperationResult()
     entries = read_all_journal(root)
@@ -594,6 +658,9 @@ def restore_all(root: Path, progress: ProgressCb = _noop_progress, cancelled: Ca
             break
         progress(i, len(entries), tr("Moviendo {name}", "Moving {name}", name=e["name"]))
         handled.add(source.name.lower())
+        if scope and not (is_within(origin, scope) or is_within(source, scope)):
+            left.append(e)
+            continue
         try:
             if source.is_file() and source.stat().st_size == e["size"]:
                 origin.parent.mkdir(parents=True, exist_ok=True)
@@ -612,7 +679,7 @@ def restore_all(root: Path, progress: ProgressCb = _noop_progress, cancelled: Ca
             res.errors.append(f"{e['name']}: {exc}")
     if not res.cancelled:
         for path in _loose_in_all(root):
-            if path.name.lower() in handled:
+            if path.name.lower() in handled or (scope and not is_within(path, scope)):
                 continue
             info = read_frame_info(path, root)
             if info.no_image or info.error or (info.detection is not None and info.detection.kind is not None):

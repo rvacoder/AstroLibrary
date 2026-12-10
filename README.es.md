@@ -281,11 +281,18 @@ MiLibreria/
 ![Biblioteca](screenshots/library.png)
 
 - **📂 Seleccionar librería** elige la carpeta raíz de la librería. La app la recuerda y al arrancar abre esa.
-- El árbol muestra cámara → año → sesión (con sus flats) → objeto → filtro. Cada objeto indica tomas, integración total
-  (suma de `EXPTIME`), aceptadas / rechazadas / sin analizar y noches. Debajo, la calibración maestra por cámara y mes.
-- **🔍 Revisar tomas** (o doble clic) abre **un** objeto: visor Blink y análisis. Al cerrar se vuelve a la Biblioteca.
-  `F5` vuelve a leer la librería.
-- Para organizar puedes seleccionar uno o varios objetos (`Ctrl`/`⌘` o `Mayús` + clic).
+- La ventana tiene tres paneles:
+  - **Árbol de carpetas** (izquierda): cámara → año → sesión → objeto → filtro. También se ven las carpetas que crees
+    tú; las que estén dentro de un filtro cuentan como tomas de ese filtro. Cada sesión tiene su carpeta **Flats** si
+    hay archivos.
+  - **Archivos** (centro): todo lo que hay en la carpeta elegida y sus subcarpetas, con estado, tamaño y fecha, y una
+    línea de resumen (tomas, integración total, aceptadas / rechazadas / sin analizar, noches).
+  - **Vista previa** (derecha, plegable con **Vista previa**): el FITS elegido (con auto stretch), JPG o PNG.
+- **Flats, darks, bias y darkflats son de solo lectura**: se ven y se previsualizan, pero no se analizan.
+- **🔍 Revisar tomas** (o doble clic en un objeto o filtro) abre el **Analizador** de **un** objeto: visor Blink y
+  análisis. Se abre al 80 % de la ventana principal, que queda bloqueada hasta cerrarlo. `F5` vuelve a leer la librería.
+- **Organizar actúa sobre la carpeta elegida hacia abajo**: una cámara o una sesión abarca todos sus objetos
+  (`Ctrl`/`⌘` o `Mayús` + clic para elegir varias).
 - Leer la librería no mueve ninguna toma (solo actualiza `library.db`).
 
 ### 0. Importar tomas nuevas
@@ -315,7 +322,7 @@ elegida.
 ![Importar: resumen](screenshots/en/import_summary.png)
 
 ### 1. Revisar tomas
-Selecciona un objeto y pulsa **🔍 Revisar tomas**. Se lee el header de cada toma: `FILTER`, `BAYERPAT`, `EXPTIME`,
+Selecciona un objeto y pulsa **🔍 Revisar tomas** para abrir el Analizador. Se lee el header de cada toma: `FILTER`, `BAYERPAT`, `EXPTIME`,
 `CCD-TEMP`/`SET-TEMP` y, del equipo, `INSTRUME`, `FOCALLEN`, `XPIXSZ`, `XBINNING`, `GAIN`, `EGAIN`, `PIERSIDE` y
 `APTDIA`. Una toma sin `FILTER` (o con `None` / `No Filter`) se trata como **OSC**. **← Biblioteca** vuelve a la
 pantalla principal. También puedes arrancar la app con la carpeta de un objeto como argumento para ir directo.
@@ -354,21 +361,26 @@ El clic derecho en la lista ofrece además «Mostrar en el Explorador/Finder», 
 ### 4. Organizar
 
 **Al analizar un objeto, sus tomas se colocan solas**: aceptadas en `light/<FILTRO>/` y rechazadas en `rejected/`. Si
-cambias marcas o el nivel, se recolocan al cerrar la ventana de revisión.
+cambias marcas o el nivel, se recolocan al cerrar el Analizador.
 
-Desde la Biblioteca, sobre los objetos seleccionados y con un resumen previo:
+Desde la Biblioteca, sobre la carpeta elegida hacia abajo y con un resumen previo:
 
 | Botón | Qué hace |
 |---|---|
 | **ORGANIZE FILES** | Ordena sin necesidad de analizar: `light/<FILTRO>/` (y `rejected/` si hay análisis o marcas ✋) |
-| **PREPARE FOR APP** | Mueve las aceptadas de `light/<FILTRO>/` a `all/`, todas juntas, para el *Astro Pixel Processor* |
-| **RESTORE FROM ALL** | Devuelve cada toma de `all/` a su filtro |
-| **🗑 Enviar Rechazadas a la Papelera** | Solo las rechazadas, a la papelera del sistema (recuperable) |
+| **PREPARE FOR APP** | Mueve las aceptadas de `light/<FILTRO>/` a `all/`, todas juntas, para el *Astro Pixel Processor*. Solo para un objeto o una de sus carpetas |
+| **RESTORE FROM ALL** | Devuelve las tomas de `all/` a donde estaban |
+
+Las tomas de una carpeta creada por ti (por ejemplo `light/Ha/mejores/`) se quedan ahí al organizar.
+
+**Enviar rechazadas a la Papelera** está en el Analizador: elige la vista **Rechazadas** y pulsa
+**🗑 Enviar Rechazadas a la Papelera** debajo del listado. Actúa solo sobre el objeto abierto, pide confirmación y los
+archivos se pueden recuperar desde la papelera del sistema.
 
 - `all/` es temporal: al entrar a revisar un objeto las tomas vuelven a su filtro, y al abrir la app se ofrece
   devolverlas. El movimiento se anota en el objeto, así que un cierre a medias se puede deshacer.
 - Se llevan a `previews/` las vistas JPG/PNG de las tomas. Un FITS ilegible cuenta como rechazado.
-- Los darks, flats o bias sueltos dentro de un objeto no se mueven. Nunca se sobrescribe: si el nombre existe, se añade
+- Los darks, flats o bias sueltos dentro de un objeto no se mueven (ni se analizan). Nunca se sobrescribe: si el nombre existe, se añade
   `_1`, `_2`…
 
 ### Aceptar o rechazar a mano (✋)
@@ -510,10 +522,11 @@ de la tabla están en la raíz. El núcleo no depende de Qt; la interfaz está e
 
 | Archivo | Contenido |
 |---|---|
-| `library.py` / `library_window.py` | Biblioteca (pantalla principal): escaneo de la librería, árbol y botones |
+| `library.py` / `library_window.py` | Biblioteca (pantalla principal): escaneo de la librería, árbol de carpetas, listado y botones |
+| `library_preview.py` | Panel de vista previa de la pantalla principal |
 | `structure.py` · `catalog.py` · `sessions.py` | Rutas de la librería, `library.db` (equipos y sesiones) y reparto de noches en sesiones |
-| `library_ops.py` | Organizar y Papelera sobre los objetos seleccionados (sin Qt) |
-| `main.py` | Ventana de revisión, tema oscuro, tabla de tomas, resumen por filtro, visor Blink |
+| `library_ops.py` | Organizar las carpetas elegidas (sin Qt) |
+| `main.py` | Ventana del Analizador, tema oscuro, tabla de tomas, resumen por filtro, visor Blink |
 | `i18n.py` | Idioma de la interfaz: `tr(es, en)`, plurales, idioma del sistema |
 | `fits_processor.py` | Lectura FITS, filtro / OSC, debayer, STF |
 | `batch_analyzer.py` | Métricas por toma con `sep` (también coma por zonas y estrellas dobles) |

@@ -16,10 +16,11 @@ Qué mueve cada acción (``file_organizer.apply_layout``):
   ``previews/``.
 * **PREPARE FOR APP**: aceptadas → ``all/`` (temporal, anotando de dónde salió cada una); rechazadas → ``rejected/``.
 * **RESTORE FROM ALL** (``restore_objects``): lo de ``all/`` vuelve a ``light/<FILTRO>/``.
-* **Rechazadas a la Papelera**: solo las tomas con veredicto Rechazada.
+Todas actúan sobre la carpeta elegida **hacia abajo** (``scopes``): el objeto entero o solo una de sus
+subcarpetas (un filtro, una carpeta extra). Las rechazadas se envían a la Papelera desde el Analizador.
 
-Los darks, flats y bias sueltos dentro de un objeto no son tomas del objeto: no se mueven ni van a la Papelera
-(tampoco cuentan en las cifras de la Biblioteca).
+Los darks, flats y bias sueltos dentro de un objeto no son tomas del objeto: no se mueven (tampoco cuentan en las
+cifras de la Biblioteca).
 """
 
 from __future__ import annotations
@@ -90,11 +91,15 @@ class ObjectState:
     mode: str = fo.MODE_NONE
     level: str = ""
     error: str = ""                                  # no se toca nada de este objeto
+    scope: list = field(default_factory=list)        # carpetas elegidas dentro del objeto; vacío = todo
+
+    def in_scope(self, path: Path) -> bool:
+        return not self.scope or fo.is_within(path, self.scope)
 
     @property
     def subs(self) -> list:
-        """Tomas del objeto (sin calibración suelta): lo único que se mueve o va a la Papelera."""
-        return [f for f in self.frames if not is_calibration(f)]
+        """Tomas del objeto (sin calibración suelta) dentro de la carpeta elegida: lo único que se mueve."""
+        return [f for f in self.frames if not is_calibration(f) and self.in_scope(f.path)]
 
 
 def _nested_objects(root: Path) -> list[str]:
@@ -150,8 +155,8 @@ def load_object(root: Path, legacy: Optional[dict] = None, progress: ProgressCb 
     return state
 
 
-def load_objects(roots: list, legacy: Optional[dict] = None, progress: ProgressCb = _noop,
-                 cancelled: CancelCb = _never) -> list[ObjectState]:
+def load_objects(roots: list, legacy: Optional[dict] = None, scopes: Optional[dict] = None,
+                 progress: ProgressCb = _noop, cancelled: CancelCb = _never) -> list[ObjectState]:
     states = []
     for root in roots:
         if cancelled():
@@ -165,6 +170,7 @@ def load_objects(roots: list, legacy: Optional[dict] = None, progress: ProgressC
             states.append(load_object(root, legacy, inner, cancelled))
         except Exception as exc:  # noqa: BLE001 - un objeto raro no detiene a los demás
             states.append(ObjectState(name, Path(root), error=f"{type(exc).__name__}: {exc}"))
+        states[-1].scope = [Path(p) for p in (scopes or {}).get(str(root)) or []]
     return states
 
 
@@ -182,7 +188,7 @@ class ObjectPlan:
     leave_rejected: int = 0           # aceptadas que salen de rejected/
     previews: int = 0
     calibration: int = 0              # calibración suelta que no se mueve
-    rejected: int = 0                 # candidatas a la Papelera
+    rejected: int = 0                 # total de rechazadas (se muevan o no)
     filters: dict = field(default_factory=dict)      # filtro → aceptadas que se mueven
 
     @property
@@ -195,7 +201,7 @@ def _unjudged(frame) -> bool:
 
 
 def plan_object(state: ObjectState, mode: str, previews: bool = False) -> ObjectPlan:
-    plan = ObjectPlan(calibration=len(state.frames) - len(state.subs))
+    plan = ObjectPlan(calibration=sum(1 for f in state.frames if is_calibration(f) and state.in_scope(f.path)))
     filters: Counter = Counter()
     for f in state.subs:
         plan.unjudged += _unjudged(f)
@@ -212,7 +218,7 @@ def plan_object(state: ObjectState, mode: str, previews: bool = False) -> Object
         else:
             plan.rejected_moves += 1
     if previews:
-        plan.previews = sum(1 for it in state.ignored if getattr(it, "to_move", False))
+        plan.previews = len(_previews(state))
     plan.filters = dict(sorted(filters.items(), key=lambda kv: kv[0].lower()))
     return plan
 
@@ -226,7 +232,6 @@ class RunReport:
     objects: int = 0
     moved: int = 0
     previews: int = 0
-    trashed: int = 0
     errors: list = field(default_factory=list)
     cancelled: bool = False
 
@@ -243,6 +248,10 @@ def _prefixed(progress: ProgressCb, name: str) -> ProgressCb:
     return lambda done, total, msg: progress(done, total, f"{name} · {msg}")
 
 
+def _previews(state: ObjectState) -> list:
+    return [it for it in state.ignored if getattr(it, "to_move", False) and state.in_scope(it.path)]
+
+
 def move_objects(states: list, mode: str, previews: bool = False, progress: ProgressCb = _noop,
                  cancelled: CancelCb = _never) -> RunReport:
     """ORGANIZE FILES (``previews=True``), REORGANIZE y SEND TO SINGLE FOLDER sobre objetos ya cargados."""
@@ -256,15 +265,16 @@ def move_objects(states: list, mode: str, previews: bool = False, progress: Prog
         inner = _prefixed(progress, state.name)
         try:
             res = fo.apply_layout(state.subs, state.root, mode, inner, cancelled)
-            if previews and not res.cancelled and any(getattr(it, "to_move", False) for it in state.ignored):
-                prev = fo.move_previews(state.ignored, state.root, inner, cancelled)
+            if previews and not res.cancelled and _previews(state):
+                prev = fo.move_previews(_previews(state), state.root, inner, cancelled)
                 report.previews += prev.moved
                 res.errors.extend(prev.errors)
                 res.cancelled = prev.cancelled
         except OSError as exc:
             report.errors.append(f"{state.name}: {exc}")
             continue
-        state.mode = mode
+        # moviendo solo una parte, lo que siga en all/ manda: el objeto sigue preparado para APP
+        state.mode = fo.MODE_ALL if state.scope and fo.is_prepared(state.root) else mode
         _save(state, report)
         report.objects += 1
         report.moved += res.moved
@@ -275,32 +285,8 @@ def move_objects(states: list, mode: str, previews: bool = False, progress: Prog
     return report
 
 
-def trash_rejected(states: list, progress: ProgressCb = _noop, cancelled: CancelCb = _never) -> RunReport:
-    """Envía a la Papelera las tomas rechazadas de objetos ya cargados y las quita de su sesión."""
-    report = RunReport()
-    for state in states:
-        if cancelled():
-            report.cancelled = True
-            break
-        bad = [] if state.error else [f for f in state.subs if not f.useful]
-        if not bad:
-            continue
-        res = fo.trash_frames(bad, _prefixed(progress, state.name), cancelled)
-        removed = set(res.removed_uids)
-        state.frames = [f for f in state.frames if f.uid not in removed]
-        if not any(f.useful for f in state.subs):
-            state.mode = fo.MODE_NONE
-        _save(state, report)
-        report.objects += 1
-        report.trashed += len(removed)
-        report.errors.extend(f"{state.name}: {e}" for e in res.errors)
-        report.cancelled = res.cancelled
-        if res.cancelled:
-            break
-    return report
-
-
-def restore_objects(roots: list, progress: ProgressCb = _noop, cancelled: CancelCb = _never) -> RunReport:
+def restore_objects(roots: list, scopes: Optional[dict] = None, progress: ProgressCb = _noop,
+                    cancelled: CancelCb = _never) -> RunReport:
     """Devuelve a ``light/<FILTRO>/`` las tomas que estén en ``all/``. No necesita cargar el objeto."""
     report = RunReport()
     for root in roots:
@@ -309,7 +295,8 @@ def restore_objects(roots: list, progress: ProgressCb = _noop, cancelled: Cancel
             break
         name = Path(root).name
         try:
-            res = fo.restore_all(root, _prefixed(progress, name), cancelled)
+            res = fo.restore_all(root, _prefixed(progress, name), cancelled,
+                                 scope=[Path(p) for p in (scopes or {}).get(str(root)) or []])
         except OSError as exc:
             report.errors.append(f"{name}: {exc}")
             continue

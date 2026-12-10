@@ -32,6 +32,7 @@ from . import catalog as cat
 from . import equipment as eq
 from . import file_organizer as fo
 from . import importer as im
+from . import stack_detect as sd
 from . import structure as st
 from .filter_names import canonical_filter_name
 from .i18n import tr
@@ -185,7 +186,7 @@ def scan_object(folder: Path, progress: ProgressCb = _noop, cancelled: CancelCb 
         if kind in CALIB_KINDS:
             obj.calibration_inside += 1
             continue
-        name = canonical_filter_name(f.filter_raw, settings)
+        name = canonical_filter_name(f.folder_filter or f.filter_raw, settings)
         try:
             mtime = f.path.stat().st_mtime
         except OSError:
@@ -319,6 +320,207 @@ def scan_library(base: Path, progress: ProgressCb = _noop, cancelled: CancelCb =
     scan.cancelled = cancelled()
     progress(total, total, "")
     return scan
+
+
+# --------------------------------------------------------------------------- #
+# Árbol de carpetas y listado de archivos (pantalla principal)
+# --------------------------------------------------------------------------- #
+
+NODE_CAMERA, NODE_YEAR, NODE_SESSION, NODE_OBJECT = "camera", "year", "session", "object"
+NODE_FILTER, NODE_FOLDER, NODE_FLATS, NODE_CALIB = "filter", "folder", "flats", "calib"
+_STANDARD_DIRS = (fo.ALL_DIR, fo.REJECTED_DIR, fo.PREVIEWS_DIR, st.STACKED_DIR, st.PROCESSED_DIR)
+_WRAPPER_DIRS = (fo.LIGHT_DIR, fo.ORGANIZED_DIR)          # no son un nivel del árbol: sus filtros cuelgan del objeto
+
+
+@dataclass
+class Node:
+    """Una carpeta del árbol. ``obj`` es la carpeta del objeto al que pertenece (``None`` si agrupa o es calibración)."""
+    name: str
+    path: Path
+    kind: str
+    files: int = 0                        # FITS dentro (en un objeto: sus tomas)
+    obj: Optional[Path] = None
+    readonly: bool = False                # flats, darkflats y calibración: se ven, no se organizan ni analizan
+    children: list = field(default_factory=list)
+
+
+def _fits_here(folder: Path) -> int:
+    try:
+        with os.scandir(folder) as it:
+            return sum(1 for e in it if e.is_file() and im.is_fits_name(e.name))
+    except OSError:
+        return 0
+
+
+def _safe_subdirs(folder: Path) -> list[Path]:
+    try:
+        return _subdirs(folder)
+    except OSError:
+        return []
+
+
+def _has_files(folder: Path) -> bool:
+    for _dir, _names, files in os.walk(folder):
+        if any(not f.startswith(".") for f in files):
+            return True
+    return False
+
+
+def _folder_node(folder: Path, kind: str, obj: Optional[Path] = None, readonly: bool = False,
+                 name: str = "") -> Node:
+    node = Node(name or folder.name, folder, kind, _fits_here(folder), obj, readonly)
+    child_kind = NODE_CALIB if readonly else NODE_FOLDER
+    for sub in _safe_subdirs(folder):
+        child = _folder_node(sub, child_kind, obj, readonly)
+        node.files += child.files
+        node.children.append(child)
+    return node
+
+
+def _object_node(obj: "LibraryObject") -> Node:
+    """Objeto → filtros (``light/<F>``) → carpetas extra del usuario; y sus demás carpetas."""
+    path = obj.path
+    node = Node(obj.name, path, NODE_OBJECT, obj.total.frames, path)
+    others: list = []
+    for sub in _safe_subdirs(path):
+        if sub.name.lower() in _WRAPPER_DIRS:
+            node.children.extend(_folder_node(f, NODE_FILTER, path) for f in _safe_subdirs(sub))
+        elif sub.name.lower() not in _STANDARD_DIRS or _has_files(sub):
+            others.append(_folder_node(sub, NODE_FOLDER, path))
+    node.children.extend(others)
+    return node
+
+
+def _session_node(session: Path, objects: dict) -> Node:
+    node = Node(session.name, session, NODE_SESSION)
+    for sub in _safe_subdirs(session):
+        if sub in objects:
+            child = _object_node(objects[sub])
+        elif sub.name in (st.FLATS_DIR, st.DARKFLATS_DIR):
+            if not _has_files(sub):
+                continue
+            child = _folder_node(sub, NODE_FLATS if sub.name == st.FLATS_DIR else NODE_CALIB, readonly=True)
+        else:
+            child = _folder_node(sub, NODE_FOLDER)
+        node.children.append(child)
+    node.files = sum(c.files for c in node.children)
+    return node
+
+
+def _camera_node(camera: Path, objects: dict) -> Node:
+    node = Node(camera.name, camera, NODE_CAMERA)
+    for sub in _safe_subdirs(camera):
+        if sub.name == st.MASTER_DIR:
+            child = _folder_node(sub, NODE_CALIB, readonly=True)
+        elif st.is_year(sub.name):
+            child = Node(sub.name, sub, NODE_YEAR)
+            for session in _safe_subdirs(sub):
+                child.children.append(_session_node(session, objects) if st.parse_session_name(session.name)
+                                      else _folder_node(session, NODE_FOLDER))
+            child.files = sum(c.files for c in child.children)
+        else:
+            child = _folder_node(sub, NODE_FOLDER)
+        node.children.append(child)
+    node.files = sum(c.files for c in node.children)
+    return node
+
+
+def build_tree(scan: "LibraryScan") -> list[Node]:
+    """Directorios de la librería: cámara / año / sesión / objeto / filtro. Solo lee."""
+    objects = {o.path: o for o in scan.objects}
+    if scan.base in objects:                              # la carpeta elegida es un solo objeto
+        return [_object_node(objects[scan.base])]
+    nodes: list = []
+    cameras = set(cat.camera_dirs(scan.base))
+    for folder in _safe_subdirs(scan.base):
+        if folder in cameras:
+            nodes.append(_camera_node(folder, objects))
+        elif folder.name == im.CALIB_DIR:
+            nodes.append(_folder_node(folder, NODE_CALIB, readonly=True))
+        elif folder in objects:
+            nodes.append(_object_node(objects[folder]))
+        elif not folder.name.startswith("_") and folder.name.lower() != "system volume information":
+            nodes.append(_folder_node(folder, NODE_FOLDER))
+    return nodes
+
+
+ST_ACCEPTED, ST_REJECTED, ST_NEW, ST_CALIB, ST_OTHER = ACCEPTED, REJECTED, UNANALYZED, "calibration", "other"
+_CALIB_PREFIX = ("dark", "flat", "bias", "darkflat")
+_CALIB_FOLDERS = (st.FLATS_DIR, st.DARKFLATS_DIR, st.MASTER_DIR, im.CALIB_DIR)
+
+
+@dataclass
+class FileRow:
+    path: Path
+    folder: str                       # carpeta relativa a la seleccionada
+    size: int
+    mtime: float
+    state: str                        # ST_*
+
+
+def _session_states(obj_path: Path) -> tuple[dict, dict]:
+    """``{ruta relativa: estado}`` y ``{(nombre, tamaño): estado}`` según el JSON de sesión del objeto."""
+    cache = ac.AnalysisCache(obj_path)
+    by_rel: dict = {}
+    by_name: dict = {}
+    if cache.read(migrate=False):
+        for e in cache.entries:
+            state = e.get("state") or {}
+            if not (e.get("metrics") or state.get("manual")):
+                value = ST_NEW
+            else:
+                value = ST_ACCEPTED if state.get("useful", True) else ST_REJECTED
+            by_rel[e.get("rel_path")] = value
+            by_name[(e.get("name"), e.get("size"))] = value
+    return by_rel, by_name
+
+
+def _is_calibration_path(path: Path, base: Path) -> bool:
+    try:
+        parts = path.relative_to(base).parts[:-1]
+    except ValueError:
+        parts = path.parts[:-1]
+    if any(p in _CALIB_FOLDERS for p in parts):
+        return True
+    return path.name.split("_", 1)[0].lower() in _CALIB_PREFIX
+
+
+def list_files(folders: list, base: Path, objects: list, cancelled: CancelCb = _never) -> list[FileRow]:
+    """Archivos de ``folders`` y sus subcarpetas (sin los propios de la app ni ocultos). ``objects``: carpetas
+    de los objetos, para tomar el estado de cada toma de su JSON de sesión."""
+    objects = [Path(o) for o in objects]
+    states: dict = {}
+    rows: dict = {}
+    for top in map(Path, folders):
+        for dirpath, dirnames, names in os.walk(top):
+            if cancelled():
+                break
+            dirnames[:] = sorted((d for d in dirnames if not d.startswith((".", "$"))), key=str.lower)
+            here = Path(dirpath)
+            owner = next((o for o in objects if here == o or o in here.parents), None)
+            if owner is not None and owner not in states:
+                states[owner] = _session_states(owner)
+            rel_folder = here.relative_to(top).as_posix()
+            for name in sorted(names, key=str.lower):
+                if name.startswith(".") or sd.APP_FILES.match(name) or name.lower() == cat.DB_NAME:
+                    continue
+                path = here / name
+                try:
+                    info = path.stat()
+                except OSError:
+                    continue
+                state = ST_OTHER
+                if im.is_fits_name(name):
+                    if _is_calibration_path(path, base):
+                        state = ST_CALIB
+                    elif owner is not None:
+                        by_rel, by_name = states[owner]
+                        state = by_rel.get(path.relative_to(owner).as_posix()) \
+                            or by_name.get((name, info.st_size), ST_NEW)
+                    else:
+                        state = ST_NEW
+                rows[path] = FileRow(path, "" if rel_folder == "." else rel_folder, info.st_size, info.st_mtime, state)
+    return list(rows.values())
 
 
 def format_duration(seconds: float) -> str:

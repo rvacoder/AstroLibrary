@@ -280,12 +280,17 @@ MyLibrary/
 ![Library](screenshots/en/library.png)
 
 - **📂 Select library** chooses the root folder of the library. The app remembers it and opens it on the next start.
-- The tree shows camera → year → session (with its flats) → target → filter. Each target shows its frames, total
-  integration (sum of `EXPTIME`), accepted / rejected / not analyzed and nights. Below, the master calibration by camera
-  and month.
-- **🔍 Review frames** (or a double-click) opens **one** target: Blink viewer and analysis. Closing it brings you back to
-  the Library. `F5` reads the library again.
-- To organize you can select one or several targets (`Ctrl`/`⌘` or `Shift` + click).
+- The window has three panels:
+  - **Folder tree** (left): camera → year → session → target → filter. Folders you create yourself are shown too; those
+    inside a filter folder count as frames of that filter. Each session has a **Flats** folder when it holds files.
+  - **Files** (center): everything inside the selected folder and its subfolders, with status, size and date, and a
+    summary line (frames, total integration, accepted / rejected / not analyzed, nights).
+  - **Preview** (right, collapsible with **Preview**): the selected FITS (auto-stretched), JPG or PNG.
+- **Flats, darks, bias and dark flats are read only**: you can browse and preview them, but they are never analyzed.
+- **🔍 Review frames** (or a double-click on a target or filter) opens the **Analyzer** for **one** target: Blink viewer
+  and analysis. It opens at 80 % of the main window, which stays locked until you close it. `F5` reads the library again.
+- **Organizing works from the selected folder down**: a camera or session covers all its targets (`Ctrl`/`⌘` or
+  `Shift` + click selects several).
 - Reading the library moves no frames (it only updates `library.db`).
 
 ### 0. Import new frames
@@ -316,7 +321,7 @@ library.
 ![Import: summary](screenshots/en/import_summary.png)
 
 ### 1. Review frames
-Select a target and press **🔍 Review frames**. The headers of every frame are read: `FILTER`, `BAYERPAT`, `EXPTIME`,
+Select a target and press **🔍 Review frames** to open the Analyzer. The headers of every frame are read: `FILTER`, `BAYERPAT`, `EXPTIME`,
 `CCD-TEMP`/`SET-TEMP` and, for the equipment, `INSTRUME`, `FOCALLEN`, `XPIXSZ`, `XBINNING`, `GAIN`, `EGAIN`, `PIERSIDE`
 and `APTDIA`. A frame without `FILTER` (or with `None` / `No Filter`) is treated as **OSC**. **← Library** goes back to
 the main screen. You can also start the app with a target folder as an argument to go straight to it.
@@ -356,21 +361,26 @@ Right-clicking the list also offers "Show in Explorer/Finder", "Copy name" and "
 ### 4. Organize
 
 **Analyzing a target places its frames automatically**: accepted ones in `light/<FILTER>/`, rejected ones in
-`rejected/`. If you change marks or the level, they are placed again when you close the review window.
+`rejected/`. If you change marks or the level, they are placed again when you close the Analyzer.
 
-From the Library, on the selected targets and with a summary first:
+From the Library, on the selected folder and below, with a summary first:
 
 | Button | What it does |
 |---|---|
 | **ORGANIZE FILES** | Sorts without analysis: `light/<FILTER>/` (and `rejected/` if there is analysis or ✋ marks) |
-| **PREPARE FOR APP** | Moves the accepted frames from `light/<FILTER>/` to `all/`, all together, for *Astro Pixel Processor* |
-| **RESTORE FROM ALL** | Puts every frame in `all/` back in its filter |
-| **🗑 Send Rejected to Trash** | Only the rejected ones, to the system Trash (recoverable) |
+| **PREPARE FOR APP** | Moves the accepted frames from `light/<FILTER>/` to `all/`, all together, for *Astro Pixel Processor*. Only for one target or one of its folders |
+| **RESTORE FROM ALL** | Puts the frames in `all/` back where they came from |
+
+Frames in a folder of your own (for example `light/Ha/best/`) stay there when organizing.
+
+**Rejected frames to the Trash** is in the Analyzer: choose the **Rejected** view and press
+**🗑 Send Rejected to Trash** below the list. It acts on the open target only, asks for confirmation and the files can be
+recovered from the system Trash.
 
 - `all/` is temporary: when you review a target its frames go back to their filters, and on startup the app offers to
   restore them. The move is recorded inside the target, so an interrupted one can be undone.
 - The JPG/PNG previews of the frames go to `previews/`. An unreadable FITS counts as rejected.
-- Loose darks, flats or bias inside a target are not moved. Nothing is overwritten: if the name exists, `_1`, `_2`… is
+- Loose darks, flats or bias inside a target are not moved (nor analyzed). Nothing is overwritten: if the name exists, `_1`, `_2`… is
   appended.
 
 ### Accept or reject by hand (✋)
@@ -513,10 +523,11 @@ code comments are in Spanish.
 
 | File | Contents |
 |---|---|
-| `library.py` / `library_window.py` | Library (main screen): scan of the library, tree and buttons |
+| `library.py` / `library_window.py` | Library (main screen): scan of the library, folder tree, file list and buttons |
+| `library_preview.py` | Preview panel of the main screen |
 | `structure.py` · `catalog.py` · `sessions.py` | Library paths, `library.db` (equipment and sessions) and grouping of nights into sessions |
-| `library_ops.py` | Organize and Trash on the selected targets (no Qt) |
-| `main.py` | Review window, dark theme, frame table, per-filter summary, Blink viewer |
+| `library_ops.py` | Organize the selected folders (no Qt) |
+| `main.py` | Analyzer window, dark theme, frame table, per-filter summary, Blink viewer |
 | `i18n.py` | Interface language: `tr(es, en)`, plurals, system language |
 | `fits_processor.py` | FITS reading, filter / OSC, debayer, STF |
 | `batch_analyzer.py` | Per-frame metrics with `sep` (also coma by zones and double stars) |

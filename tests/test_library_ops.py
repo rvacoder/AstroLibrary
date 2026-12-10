@@ -105,6 +105,35 @@ def main() -> None:
           "JSON ilegible: no se mueve nada")
 
     # ------------------------------------------------------------ ventana #
+    # --------------------------------- carpetas extra del usuario y ámbito #
+    extra = m31 / "light" / "Ha" / "mejores"
+    extra.mkdir()
+    os.replace(m31 / "light" / "Ha" / "Light_M31_0.fits", extra / "Light_M31_0.fits")
+    make_fits(extra / "otra.fits", filt="OIII", date_obs="2026-12-02T11:00:00")     # cuenta como Ha
+    states = ops.load_objects([m31])
+    check({f.filter_name for f in states[0].frames if f.path.parent == extra} == {"Ha"}, "carpeta extra = su filtro")
+    plan = ops.plan_object(states[0], fo.MODE_ORGANIZED)
+    check(plan.moves == 0, f"organizar no saca nada de la carpeta extra {plan}")
+
+    states = ops.load_objects([m31], scopes={str(m31): [str(extra)]})
+    rep = ops.move_objects(states, fo.MODE_ALL)
+    check(not rep.errors and rep.moved == 2 and (m31 / "light" / "OIII" / "Light_M31_2.fits").is_file()
+          and sorted(p.name for p in (m31 / "all").glob("*.fits")) == ["Light_M31_0.fits", "otra.fits"],
+          f"PREPARE solo de la carpeta extra {rep}")
+    check(fo.prepared_in(m31, [extra]) and not fo.prepared_in(m31, [m31 / "light" / "OIII"]), "preparado por carpeta")
+    check(ops.load_objects([m31])[0].session["layout"] == fo.MODE_ALL, "la disposición sigue en all")
+    ops.restore_objects([m31], {str(m31): [str(m31 / "light" / "OIII")]})
+    check(len(list((m31 / "all").glob("*.fits"))) == 2, "RESTORE de otra carpeta no devuelve nada")
+    rep = ops.restore_objects([m31], {str(m31): [str(extra)]})
+    check(not rep.errors and (extra / "otra.fits").is_file() and (extra / "Light_M31_0.fits").is_file(),
+          "RESTORE devuelve a la carpeta extra")
+    ops.move_objects(ops.load_objects([m31]), fo.MODE_ALL)
+    rep = ops.move_objects(ops.load_objects([m31]), fo.MODE_ORGANIZED)
+    check(not rep.errors and (extra / "otra.fits").is_file(), "ORGANIZE desde all/ también vuelve a la carpeta extra")
+    os.remove(extra / "otra.fits")
+    os.replace(extra / "Light_M31_0.fits", m31 / "light" / "Ha" / "Light_M31_0.fits")
+    extra.rmdir()
+
     sent = []
     fo.send2trash = lambda p: (sent.append(Path(p).name), os.remove(p))      # simulada: nada va a la Papelera real
     answer = {"ok": False}
@@ -141,31 +170,52 @@ def main() -> None:
 
     def select(*names):
         win.tree.clearSelection()
-        objects = win.tree.topLevelItem(0)
-        for i in range(objects.childCount()):
-            objects.child(i).setSelected(objects.child(i).text(0) in names)
+        for name in names:
+            win.item_for(base / name).setSelected(True)
 
+    check(not hasattr(win, "btn_trash"), "la Papelera ya no está en la pantalla principal")
     select("M31", "NGC1499")
-    check(win.btn_toggle.isEnabled() and win.btn_toggle.text() == "PREPARE FOR APP", "botón reversible (organizados)")
-    check(win.btn_trash.text().endswith("(1)"), f"rechazadas de la selección: {win.btn_trash.text()}")
+    check(win.btn_organize.isEnabled() and not win.btn_toggle.isEnabled(), "dos objetos: preparar no")
+    select("M31")
+    check(win.btn_toggle.isEnabled() and win.btn_toggle.text() == "PREPARE FOR APP", "botón reversible (organizado)")
     before = files(base)
     win.btn_toggle.click()
     check(idle(win) and files(base) == before and len(texts) == 1, "cancelar la confirmación no mueve nada")
-    check("2 objetos" in texts[-1] and "M31" in texts[-1] and "NGC1499" in texts[-1], "resumen por objeto")
+    check("1 objetos" in texts[-1] and "M31" in texts[-1], "resumen por objeto")
     answer["ok"] = True
     win.btn_toggle.click()
-    check(idle(win) and (m31 / "all").is_dir() and len(list((ngc / "all").glob("*.fits"))) == 2, "confirmado: a all/")
-    check(win.btn_toggle.text() == "RESTORE FROM ALL" and len(win.selected_paths()) == 2, "botón RESTORE y selección")
+    check(idle(win) and len(list((m31 / "all").glob("*.fits"))) == 2, "confirmado: a all/")
+    check(win.btn_toggle.text() == "RESTORE FROM ALL" and win.selected_paths() == [str(m31)], "botón RESTORE y selección")
     n_texts = len(texts)
     win.btn_toggle.click()
-    check(idle(win) and not list((ngc / "all").glob("*.fits")) and len(texts) == n_texts,
+    check(idle(win) and not list((m31 / "all").glob("*.fits")) and len(texts) == n_texts,
           "RESTORE FROM ALL devuelve a su filtro sin preguntar")
+    ops.move_objects(ops.load_objects([ngc]), fo.MODE_ALL)
     select("M31", "NGC1499")
     win.btn_organize.click()
-    check(idle(win) and len(list((ngc / "light" / "L").glob("*.fits"))) == 2, "ORGANIZE FILES desde la ventana")
-    win.btn_trash.click()
-    check(idle(win) and sent == ["Light_M31_1.fits"], f"Papelera: solo la rechazada {sent}")
-    check(win.btn_trash.text().endswith("(0)") and not win.btn_trash.isEnabled(), "cifras refrescadas")
+    check(idle(win) and len(list((ngc / "light" / "L").glob("*.fits"))) == 2, "ORGANIZE FILES de dos objetos")
+
+    # ------------------------------------------------ Analizador: Papelera #
+    select("M31")
+    win.btn_review.click()
+    review = win.review
+    check(wait(lambda: review._worker is not None and not review._busy and review.model.frames), "Analizador abierto")
+    check(not any(f.name.startswith("Dark_") for f in review.model.frames) and len(review.model.frames) == 3,
+          "la calibración suelta no entra en el Analizador")
+    check(review.trash_row.isHidden(), "botón de Papelera oculto fuera de Rechazadas")
+    review.status_group.button(2).click()
+    check(not review.trash_row.isHidden() and review.btn_trash_rejected.text().endswith("(1)")
+          and review.btn_trash_rejected.isEnabled(), f"rechazadas: {review.btn_trash_rejected.text()}")
+    answer["ok"] = False
+    review.btn_trash_rejected.click()
+    check(not sent and (m31 / "rejected" / "Light_M31_1.fits").is_file(), "cancelar no envía nada")
+    answer["ok"] = True
+    review.btn_trash_rejected.click()
+    check(wait(lambda: not review._busy and sent == ["Light_M31_1.fits"]), f"Papelera: solo la rechazada {sent}")
+    check(review.btn_trash_rejected.text().endswith("(0)") and not review.btn_trash_rejected.isEnabled(),
+          "cifras refrescadas")
+    review.close()
+    check(wait(lambda: win.review is None and win._worker is None), "vuelve a la principal")
     check((m31 / "Light" / "Dark_300s_0.fits").is_file(), "el dark sigue en su sitio")
     win.close()
 

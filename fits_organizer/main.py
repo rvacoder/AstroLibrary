@@ -1298,17 +1298,21 @@ class RatioSplitter(QSplitter):
 
 
 class MainWindow(QMainWindow):
-    """Ventana de **revisión** de un objeto (visor Blink y análisis). La abre la Biblioteca
-    (``library_window.py``), que es la pantalla principal y donde se organizan los archivos."""
+    """**Analizador** (revisión de un objeto: visor Blink y análisis). Lo abre la Biblioteca
+    (``library_window.py``), que es la pantalla principal y donde se organizan los archivos. La calibración
+    (flats, darks, bias, darkflats) no se carga aquí: es de solo lectura y no se analiza."""
 
     closed = Signal()                 # se cerró: volver a la Biblioteca
 
-    def __init__(self):
-        super().__init__()
+    def __init__(self, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        if parent is not None:
+            self.setWindowFlag(Qt.Window)             # ventana propia encima de la Biblioteca
         self.setWindowTitle(APP_NAME)
         self._set_normal_geometry()
 
         self.root: Optional[Path] = None
+        self._calibration: list = []          # calibración suelta de la carpeta: ni se muestra ni se analiza
         self.mode = fo.MODE_NONE
         self._worker = None
         self._busy = False
@@ -1462,6 +1466,18 @@ class MainWindow(QMainWindow):
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._table_context_menu)
         left_lay.addWidget(self.table, 1)
+
+        # Solo en la vista «Rechazadas»: debajo del listado, a la derecha
+        self.trash_row = QWidget()
+        trash_lay = QHBoxLayout(self.trash_row)
+        trash_lay.setContentsMargins(0, 0, 0, 0)
+        trash_lay.addStretch(1)
+        self.btn_trash_rejected = QPushButton()
+        self.btn_trash_rejected.setObjectName("danger")
+        self.btn_trash_rejected.setFocusPolicy(Qt.NoFocus)
+        trash_lay.addWidget(self.btn_trash_rejected)
+        self.trash_row.setVisible(False)
+        left_lay.addWidget(self.trash_row)
 
         # Resumen del análisis por filtro (sustituye al antiguo "FILTRO: aceptadas/total" de la barra superior)
         sum_head = QHBoxLayout()
@@ -1622,6 +1638,8 @@ class MainWindow(QMainWindow):
         self.model.manual_changed.connect(self._mark_dirty)
         self.model.manual_changed.connect(self._schedule_cache_save)
         self.status_group.idClicked.connect(self.proxy.set_status)
+        self.status_group.idClicked.connect(lambda i: self.trash_row.setVisible(i == 2))
+        self.btn_trash_rejected.clicked.connect(self.trash_rejected)
         self.filter_combo.currentIndexChanged.connect(
             lambda _i: self.proxy.set_filter_name(self.filter_combo.currentData()))
         self.filter_combo.currentIndexChanged.connect(lambda _i: self._update_status_counts())
@@ -1679,6 +1697,39 @@ class MainWindow(QMainWindow):
         n_ok = sum(1 for f in frames if f.useful)
         for i, n in enumerate((len(frames), n_ok, len(frames) - n_ok)):
             self.status_group.button(i).setText(f"{status_button_labels()[i]} ({n})")
+        self._update_trash_button()
+
+    def _update_trash_button(self) -> None:
+        """Cuenta todas las rechazadas del objeto abierto, sea cual sea el filtro elegido."""
+        n = sum(1 for f in self.model.frames if not f.useful)
+        self.btn_trash_rejected.setText("🗑 " + tr("Enviar Rechazadas a la Papelera ({n})",
+                                                  "Send Rejected to Trash ({n})", n=n))
+        self.btn_trash_rejected.setEnabled(n > 0 and not self._busy)
+
+    def trash_rejected(self) -> None:
+        """Todas las rechazadas del objeto abierto a la Papelera, con confirmación (Cancelar por defecto)."""
+        bad = [f for f in self.model.frames if not f.useful]
+        if self._busy or not bad or self._asking:
+            return
+        per_filter: dict = {}
+        for f in bad:
+            per_filter[f.filter_name] = per_filter.get(f.filter_name, 0) + 1
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Warning)
+        box.setWindowTitle(tr("Enviar Rechazadas a la Papelera", "Send Rejected to Trash") + f" · {APP_NAME}")
+        box.setText(tr("¿Enviar {n} tomas rechazadas a la Papelera del sistema?",
+                       "Send {n} rejected frames to the system Trash?", n=len(bad)))
+        box.setInformativeText(
+            f"{self.root.name}: " + ", ".join(f"{name} {n}" for name, n in sorted(per_filter.items())) + "\n\n"
+            + tr("Se quitan de la sesión y se pueden recuperar desde la Papelera.",
+                 "They are removed from the session and can be recovered from the Trash."))
+        ok = box.addButton(trash_key_text(), QMessageBox.DestructiveRole)
+        cancel = box.addButton(tr("Cancelar", "Cancel"), QMessageBox.RejectRole)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec()
+        if box.clickedButton() is ok:
+            self._trash(bad)
 
     def _on_summary_filter_clicked(self, name: Optional[str]) -> None:
         idx = self.filter_combo.findData(name) if name else 0
@@ -1710,6 +1761,7 @@ class MainWindow(QMainWindow):
         self.chk_filter.setEnabled(idle)
         if hasattr(self, "act_review_filters"):
             self.act_review_filters.setEnabled(idle and has)
+        self._update_trash_button()
 
     def _set_busy(self, busy: bool) -> None:
         self._busy = busy
@@ -1826,6 +1878,11 @@ class MainWindow(QMainWindow):
             report = cache.match_and_restore(frames)
         self.acache = cache
         self._cache_warned = None
+        # La calibración suelta no entra en el Analizador (sus entradas del JSON se conservan al guardar)
+        self._calibration = [f for f in frames if is_calibration(f)]
+        frames = [f for f in frames if not is_calibration(f)]
+        if self._calibration:
+            report.changed_uids.difference_update(f.uid for f in self._calibration)
         legacy_used = self._apply_session(cache, frames)
         self._ignored = list(getattr(report, "ignored", []) or [])
         self._update_ignored_button()
@@ -2729,7 +2786,7 @@ class MainWindow(QMainWindow):
         """Tecla Supr / Delete (⌫ en macOS) en cualquier parte de la ventana.
 
         Siempre pregunta, nombrando el archivo de la **toma seleccionada**. Botones: «Enviar a Papelera»
-        (por defecto: basta Enter) y Cancelar (Esc). Las Rechazadas en bloque, desde la Biblioteca.
+        (por defecto: basta Enter) y Cancelar (Esc). Las Rechazadas en bloque, con su botón bajo el listado.
         """
         if self._busy or not self.model.frames or self._asking:
             return
@@ -2813,7 +2870,7 @@ class MainWindow(QMainWindow):
         if self.acache is None or self.root is None or self.acache.root != self.root:
             return
         self.acache.session = self._session_dict()
-        if self.acache.save(self.model.frames):
+        if self.acache.save(self.model.frames + self._calibration):
             self._cache_warned = None
             return
         err = self.acache.last_error or tr("error desconocido", "unknown error")

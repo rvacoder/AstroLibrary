@@ -137,28 +137,49 @@ for lang in ("es", "en"):
     win.resize(1300, 720)
     win.show()
     check(wait(lambda: win._worker is None and win.scan is not None), f"[{lang}] escaneo en hilo")
-    objects, calib = win.tree.topLevelItem(0), win.tree.topLevelItem(1)
-    check(objects.childCount() == 4 and calib.childCount() == 4, f"[{lang}] árbol de objetos y calibración")
+    top = [win.tree.topLevelItem(i).text(0) for i in range(win.tree.topLevelItemCount())]
+    check(top == ["_Calibracion", "IC342", "M31", "NGC7000", "notas", "rota", "vacia"], f"[{lang}] árbol {top}")
+    check(win.item_for(base / "_Calibracion").childCount() == 4, f"[{lang}] calibración en el árbol")
     check(not win.btn_review.isEnabled() and not win.btn_organize.isEnabled(), f"[{lang}] sin selección, nada activo")
     check(win.btn_review.text().endswith("Revisar tomas" if lang == "es" else "Review frames"), f"[{lang}] texto del botón")
     check(win.btn_import.objectName() == "primary" and win.btn_undo_import.isHidden(), f"[{lang}] Importar azul, sin Deimportar")
-    rows = {objects.child(i).text(0): objects.child(i) for i in range(objects.childCount())}
-    rows["M31"].child(0).setSelected(True)
+    ha = win.item_for(m31 / "organized" / "Ha")
+    ha.setSelected(True)
     check(win.btn_review.isEnabled() and win.selected_paths() == [str(m31)], f"[{lang}] fila de filtro = su objeto")
-    rows["NGC7000"].setSelected(True)
-    check(not win.btn_review.isEnabled() and win.btn_organize.isEnabled() and len(win.selected_paths()) == 2,
-          f"[{lang}] dos objetos: organizar sí, revisar no")
+    check(win.files.topLevelItemCount() == 2, f"[{lang}] listado del filtro {win.files.topLevelItemCount()}")
+    win.item_for(base / "NGC7000").setSelected(True)
+    check(not win.btn_review.isEnabled() and not win.btn_toggle.isEnabled() and win.btn_organize.isEnabled()
+          and len(win.selected_paths()) == 2, f"[{lang}] dos objetos: organizar sí, revisar y preparar no")
+    win.tree.clearSelection()
+    win.item_for(base / "_Calibracion").setSelected(True)
+    check(win.files.topLevelItemCount() == 8 and not any(
+        b.isEnabled() for b in (win.btn_review, win.btn_organize, win.btn_toggle)),
+        f"[{lang}] calibración: se ve, nada que revisar ni organizar")
+    win.files.setCurrentItem(win.files.topLevelItem(0))
+    check(wait(lambda: win.preview.picture.source is not None), f"[{lang}] vista previa de un FITS")
+    win.btn_preview.click()
+    check(win.preview.isHidden() and M.load_settings()["library_preview"] is False, f"[{lang}] vista previa plegada")
+    win.btn_preview.click()
+    check(not win.preview.isHidden(), f"[{lang}] vista previa desplegada")
+    win.tree.clearSelection()
+    ha.setSelected(True)
+    win.item_for(base / "NGC7000").setSelected(True)
     if OUT:
         app.processEvents()
         win.grab().save(str(OUT / f"library_{lang}.png"))
     # se revisa NGC7000 (sin sesión): con análisis guardado la ventana mediría solas las tomas nuevas, en otros
     # procesos que reimportan este script
-    rows["M31"].child(0).setSelected(False)
+    ha.setSelected(False)
     target = base / "NGC7000"
     win.btn_review.click()
     check(win.review is not None and wait(lambda: win.review.root == target and win.review.model.frames
                                           and not win.review._busy),
           f"[{lang}] Revisar tomas abre la ventana con el objeto")
+    review = win.review
+    check(review.windowTitle() == ("Analizador" if lang == "es" else "Analyzer"), f"[{lang}] título del Analizador")
+    check(review.isModal() and review.parent() is win, f"[{lang}] modal sobre la principal")
+    check(review.width() >= int(win.width() * 0.8) and review.width() <= max(int(win.width() * 0.8),
+          review.minimumSizeHint().width()), f"[{lang}] 80 % de la principal {review.size()} / {win.size()}")
     check(not win.btn_organize.isEnabled(), f"[{lang}] con la revisión abierta no se organiza")
     win.review.close()
     check(wait(lambda: win.review is None and win._worker is None), f"[{lang}] al cerrar vuelve y refresca")
