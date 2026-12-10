@@ -38,7 +38,8 @@ _VENDOR_WORDS = {"zwo", "touptek", "pro", "camera", "ccd", "cmos"}
 def slug(text: str) -> str:
     """Nombre corto para carpetas: sin acentos, espacios ni ``_`` (que separa los campos de ``Session_``)."""
     plain = unicodedata.normalize("NFKD", str(text or "")).encode("ascii", "ignore").decode()
-    return re.sub(r"[^A-Za-z0-9.\-]+", "", plain).strip(".-")[:40]
+    plain = plain.replace("/", "-")                     # «II / III» → «II-III»
+    return re.sub(r"[^A-Za-z0-9.\-]+", "", plain).strip(".-")[:48]
 
 
 def camera_slug(instrume: str, bayer: str = "") -> str:

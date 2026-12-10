@@ -297,7 +297,8 @@ MyLibrary/
   the **system Trash**, never permanently, always after a confirmation. If the drive has no Trash (network or removable
   drive, Recycle Bin turned off or too small), nothing is deleted. The session file of the target is updated; a file you
   recover from the Trash comes back as not analyzed.
-- **Right-click → Open location** shows the file or folder in Explorer / Finder (on Linux it opens the folder).
+- **Right-click → Open location**: a folder opens showing its contents; a file is shown selected in Explorer / Finder
+  (on Linux its folder opens).
 - **🔍 Analyze Lights** (or a double-click on a target or filter) opens the **Analyzer** for **one** target: Blink viewer
   and analysis. It opens at 80 % of the main window, which stays locked until you close it. `F5` reads the library again.
 - **Organizing works from the selected folder down**: a camera or session covers all its targets (`Ctrl`/`⌘` or

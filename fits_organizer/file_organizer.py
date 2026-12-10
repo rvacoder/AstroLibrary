@@ -836,18 +836,20 @@ def full_path_text(path) -> str:
 
 
 def reveal_command(path, platform: Optional[str] = None):
-    """Orden que abre el gestor de archivos con ``path`` seleccionado (o su carpeta en Linux).
+    """Orden que abre el gestor de archivos: una **carpeta** se abre mostrando su contenido (nunca la de encima);
+    un archivo se muestra seleccionado en su carpeta (en Linux solo se abre la carpeta).
 
     Windows: una cadena ``explorer /select,"ruta"`` tal cual (explorer.exe no entiende el entrecomillado
     que haría subprocess con una lista si la ruta tiene espacios, p. ej. ``M 50``).
     """
     plat = platform or sys.platform
     p = full_path_text(path)
+    folder = os.path.isdir(p)
     if plat.startswith("win"):
-        return f'explorer /select,"{p}"'
+        return f'explorer "{p}"' if folder else f'explorer /select,"{p}"'
     if plat == "darwin":
-        return ["open", "-R", p]
-    return ["xdg-open", p if os.path.isdir(p) else os.path.dirname(p)]
+        return ["open", p] if folder else ["open", "-R", p]
+    return ["xdg-open", p if folder else os.path.dirname(p)]
 
 
 def reveal_in_file_manager(path) -> Optional[str]:

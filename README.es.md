@@ -298,7 +298,8 @@ MiLibreria/
   la **Papelera del sistema**, nunca de forma permanente y siempre con confirmación. Si la unidad no tiene Papelera (red,
   unidad extraíble, Papelera desactivada o demasiado pequeña), no se borra nada. El JSON de sesión del objeto se
   actualiza; un archivo que recuperes de la Papelera vuelve como sin analizar.
-- **Clic derecho → Abrir ubicación** muestra el archivo o carpeta en el Explorador / Finder (en Linux abre la carpeta).
+- **Clic derecho → Abrir ubicación**: una carpeta se abre mostrando su contenido; un archivo se muestra seleccionado en el
+  Explorador / Finder (en Linux se abre su carpeta).
 - **🔍 Analizar Lights** (o doble clic en un objeto o filtro) abre el **Analizador** de **un** objeto: visor Blink y
   análisis. Se abre al 80 % de la ventana principal, que queda bloqueada hasta cerrarlo. `F5` vuelve a leer la librería.
 - **Organizar actúa sobre la carpeta elegida hacia abajo**: una cámara o una sesión abarca todos sus objetos

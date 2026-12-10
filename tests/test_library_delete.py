@@ -263,8 +263,10 @@ for lang in ("es", "en"):
     win.close()
     app.processEvents()
 
-check(fo.reveal_command(m41, "win32").startswith("explorer /select,"), "Windows selecciona la carpeta")
-check(fo.reveal_command(m41, "darwin")[:2] == ["open", "-R"], "Mac: open -R")
+check(fo.reveal_command(m41, "win32") == f'explorer "{m41}"', "Windows abre el contenido de la carpeta")
+check(fo.reveal_command(m41, "darwin") == ["open", str(m41)], "Mac abre el contenido de la carpeta")
+check(fo.reveal_command(extra, "win32") == f'explorer /select,"{extra}"'
+      and fo.reveal_command(extra, "darwin") == ["open", "-R", str(extra)], "un archivo se muestra seleccionado")
 check(fo.reveal_command(m41, "linux") == ["xdg-open", str(m41)]
       and fo.reveal_command(extra, "linux") == ["xdg-open", str(extra.parent)], "Linux abre la carpeta")
 
