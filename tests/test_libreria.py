@@ -76,7 +76,7 @@ def test_nombres():
     assert st.camera_slug("ATR2600C", "RGGB") == "ATR2600C"
     assert st.camera_slug("", "RGGB") == "Camera-OSC"
     name = st.session_name("2026-12-02", st.slug("Askar 107_PHQ"), "0.8x")
-    assert st.parse_session_name(name) == ("2026-12-02", "Askar107PHQ", "0.8x")
+    assert st.parse_session_name(name, "2026") == ("2026-12-02", "Askar107PHQ", "0.8x")
 
 
 def test_estructura_sesiones_y_calibracion(tmp_path, root):
@@ -91,7 +91,7 @@ def test_estructura_sesiones_y_calibracion(tmp_path, root):
         calib(usb, "Dark", night)
     calib(usb, "Bias", "2026-12-01")
     plan, rep = run(usb, root)
-    session = "ATR2600C/2026/Session_2026-12-02_SharpStar854"
+    session = "ATR2600C/2026/Session_1202_SharpStar854"
     files = tree(root)
     assert f"{session}/NGC5139/light/Ha/Light_NGC_5139_20261202_0000.fits" in files
     assert f"{session}/NGC5139/light/OIII/Light_NGC_5139_20261203_0000.fits" in files
@@ -100,23 +100,129 @@ def test_estructura_sesiones_y_calibracion(tmp_path, root):
     assert f"{session}/DarkFlats/DarkFlat_2026-12-03_0.fits" in files
     assert "ATR2600C/00_MASTER_CALIBRATION/2026-11/Darks/Dark_2026-12-01_0.fits" in files
     assert "ATR2600C/00_MASTER_CALIBRATION/2026-12/Bias/Bias_2026-12-01_0.fits" in files
-    assert any(f.startswith("ASI2600MM/2026/Session_2026-12-04_SharpStar854/M45/light/L/") for f in files)
+    assert any(f.startswith("ASI2600MM/2026/Session_1204_SharpStar854/M45/light/L/") for f in files)
     assert sorted(p.name for p in (root / session / "M31").iterdir()) == sorted(st.OBJECT_SUBDIRS)
     assert len(plan.segments) == 2 and len(rep.objects) == 3
     assert sorted(w.params["filter"] for w in plan.warnings if w.code == "missing_flats") == ["Ha", "L", "OIII"]
 
 
-def test_otro_tren_y_hueco(tmp_path, root):
+def test_una_sesion_por_camara_aunque_haya_dos_focales(tmp_path, root):
     cat.Catalog(root).add_telescope("Otro600", 600)
     usb = tmp_path / "usb"
     light(usb, "M_31", "2026-11-01")
-    light(usb, "M_31", "2026-11-02", focal=600)                 # otro telescopio / lente: otra sesión
-    light(usb, "M_31", "2026-11-03", 1)                         # vuelta tras cambiar: sesión nueva
-    light(usb, "M_31", "2026-11-25", 2)                         # más de GAP_DAYS: sesión nueva
+    light(usb, "M_31", "2026-11-02", focal=600)
+    light(usb, "M_31", "2026-11-03", 1)
+    light(usb, "M_31", "2026-11-25", 2)                         # un grupo de flats puede durar semanas
+    plan, _rep = run(usb, root)
+    assert [p.name for p in (root / "ATR2600C" / "2026").iterdir()] == ["Session_1101_SharpStar854"]
+    assert [w.code for w in plan.warnings if w.code == "mixed_focal"] == ["mixed_focal"]
+
+
+def test_se_ofrecen_las_de_la_camara_y_el_ano(tmp_path, root):
+    for night in ("2025-03-01", "2026-12-30"):
+        usb = tmp_path / night
+        light(usb, "M_31", night)
+        run(usb, root, choices={"ATR2600C": ss.NEW})
+
+    def offered(night, i, cam=OSC):
+        usb = tmp_path / f"o{i}"
+        light(usb, "M_33", night, i, cam=cam)
+        plan = im.build_plan(im.scan_paths([usb], tz=timezone.utc).items, root, False)
+        return plan, [s.name for s in im.sessions_for(plan, plan.segments[0])]
+
+    plan, names = offered("2025-05-01", 1)
+    assert names == ["Session_0301_SharpStar854"] and not plan.ok
+    plan, names = offered("2027-01-02", 2)                      # la de diciembre sigue en enero
+    assert names == ["Session_1230_SharpStar854"]
+    plan, names = offered("2027-03-02", 3)                      # ninguna de ese año: nueva sin preguntar
+    assert names == [] and plan.ok and plan.segments[0].new
+    plan, names = offered("2026-05-01", 4, cam=MONO)            # otra cámara
+    assert names == [] and plan.ok and plan.segments[0].new
+
+
+def test_nombre_corto_del_telescopio():
+    from fits_organizer import equipment as eq
+    for name, short in (("William Optics – RedCat 51", "WORedCat51"), ("William Optics RedCat 51", "WORedCat51"),
+                        ("ZWO – Seestar S50", "ZWOSeestarS50"), ("Sigma – 14mm Art", "Sigma14mmArt"),
+                        ("Sky-Watcher – Heliostar 76Ha", "SkyWatcherHeliostar76Ha"),
+                        ("Askar – 103APO 0.8x", "Askar103APO0.8x"), ("SharpStar – 61EDPH II / III", "SharpStar61EDPHII-III"),
+                        ("William Optics – Gran Turismo 71 (GT71)", "WOGranTurismo71"), ("SharpStar854", "SharpStar854")):
+        assert eq.short_name(name) == short, name
+    for label, _focal in eq.telescope_catalog():                # válidos como carpeta en Windows y macOS
+        short = eq.short_name(label)
+        assert short and not set(short) & set('<>:"/\\|?*_ ') and not short.endswith("."), label
+
+
+def test_se_propone_el_nombre_corto(tmp_path, root):
+    cat.Catalog(root).add_telescope("William Optics – RedCat 51", 250)
+    usb = tmp_path / "usb"
+    light(usb, "M_31", "2026-12-01", focal=250)
     run(usb, root)
-    names = sorted(p.name for p in (root / "ATR2600C" / "2026").iterdir())
-    assert names == ["Session_2026-11-01_SharpStar854", "Session_2026-11-02_Otro600",
-                     "Session_2026-11-03_SharpStar854", "Session_2026-11-25_SharpStar854"]
+    (session,) = cat.find_sessions(root)
+    assert session.name == "Session_1201_WORedCat51" and session.telescope == "WilliamOpticsRedCat51"
+
+
+def test_nombre_de_sesion_elegido(tmp_path, root):
+    usb = tmp_path / "usb"
+    light(usb, "M_31", "2026-12-01")
+    scan = im.scan_paths([usb], tz=timezone.utc)
+    sid = im.build_plan(scan.items, root, False).segments[0].sid
+    plan, _rep = run(usb, root, names={sid: "Mi cielo de otoño"})
+    folder = root / "ATR2600C" / "2026" / "Session_1201_Micielodeotono"
+    assert folder.is_dir() and plan.session_dir(plan.segments[0]) == folder
+    (session,) = cat.find_sessions(root)
+    assert session.telescope == "SharpStar854" and session.date == "2026-12-01"     # no el nombre escrito
+    assert "Micielodeotono" not in {t.slug for t in cat.Catalog(root).telescopes()}
+    more = tmp_path / "more"
+    light(more, "M_33", "2026-12-01")
+    scan = im.scan_paths([more], tz=timezone.utc)
+    taken = im.build_plan(scan.items, root, False, choices={sid: ss.NEW}, names={sid: "micielodeotono"})
+    assert not taken.ok and any("Ya existe" in t or "already exists" in t for t in taken.blockers), taken.blockers
+    empty = im.build_plan(scan.items, root, False, choices={sid: ss.NEW}, names={sid: "  "})
+    assert not empty.ok
+    assert im.build_plan(scan.items, root, False, choices={sid: str(folder)}).ok
+
+
+def test_mismo_nombre_en_anos_distintos_y_sesion_que_cruza_de_ano(tmp_path, root):
+    first, second, cross = tmp_path / "a", tmp_path / "b", tmp_path / "c"
+    light(first, "M_31", "2025-01-04")
+    run(first, root)
+    light(second, "M_31", "2026-01-04", 1)
+    plan, _rep = run(second, root)                              # no choca con la de 2025
+    assert plan.segments[0].path is None
+    light(cross, "M_42", "2026-12-30")
+    light(cross, "M_42", "2027-01-02", 1)
+    run(cross, root, choices={"ATR2600C": ss.NEW})
+    camera = root / "ATR2600C"
+    assert sorted(p.relative_to(camera).as_posix() for p in camera.glob("*/Session_*")) == [
+        "2025/Session_0104_SharpStar854", "2026/Session_0104_SharpStar854", "2026/Session_1230_SharpStar854"]
+    nights = {(s.year, s.name): (s.date, s.last_night) for s in cat.find_sessions(root)}
+    assert nights["2026", "Session_1230_SharpStar854"] == ("2026-12-30", "2027-01-02")
+    assert nights["2025", "Session_0104_SharpStar854"][0] == "2025-01-04"
+
+
+def test_habiendo_sesiones_del_ano_hay_que_elegir(tmp_path, root):
+    old = root / "ATR2600C" / "2026" / "Session_2026-12-01_SharpStar854"
+    light(old, "M_31", "2026-12-01")
+    usb = tmp_path / "usb"
+    light(usb, "M_33", "2026-12-01", 1)
+    plan = im.build_plan(im.scan_paths([usb], tz=timezone.utc).items, root, False)
+    assert not plan.ok and not plan.segments[0].ready, plan.blockers      # existente o nueva: lo decide el usuario
+    items = im.scan_paths([usb], tz=timezone.utc).items
+    assert im.build_plan(items, root, False, choices={"ATR2600C": str(old)}).ok
+    new = im.build_plan(items, root, False, choices={"ATR2600C": ss.NEW})
+    assert not new.ok and any("Ya existe" in t or "already exists" in t for t in new.blockers), new.blockers
+
+
+def test_tarjeta_con_noches_ya_importadas(tmp_path, root):
+    usb = tmp_path / "usb"
+    light(usb, "M_31", "2026-12-01")
+    run(usb, root)
+    light(usb, "M_31", "2026-12-09", 1)                         # la tarjeta conserva la noche anterior
+    plan, rep = run(usb, root, choices={"ATR2600C": ss.NEW})
+    assert rep.copied == 1 and rep.skipped == 1
+    assert sorted(p.name for p in (root / "ATR2600C" / "2026").iterdir()) == [
+        "Session_1201_SharpStar854", "Session_1209_SharpStar854"]
 
 
 def test_el_reductor_no_se_propone_al_crear(tmp_path, root):
@@ -136,34 +242,30 @@ def test_sesion_antigua_con_reductor_se_continua(tmp_path, root):
     run(usb, root)
     year = root / "ATR2600C" / "2026"
     old = year / "Session_2026-12-01_SharpStar854_0.8x"
-    (year / "Session_2026-12-01_SharpStar854").rename(old)
+    (year / "Session_1201_SharpStar854").rename(old)
     more = tmp_path / "more"
     light(more, "M_33", "2026-12-02")
-    plan, _rep = run(more, root)
-    assert [s.path for s in plan.segments] == [old] and sorted(p.name for p in year.iterdir()) == [old.name]
-    again = tmp_path / "again"
-    light(again, "M_45", "2026-12-03")
-    scan = im.scan_paths([again], tz=timezone.utc)
+    scan = im.scan_paths([more], tz=timezone.utc)
     sid = im.build_plan(scan.items, root, False).segments[0].sid
-    fresh = im.build_plan(scan.items, root, False, choices={sid: ss.NEW})
-    assert fresh.session_dir(fresh.segments[0]).name == "Session_2026-12-03_SharpStar854"
+    plan, _rep = run(more, root, choices={sid: str(old)})
+    assert [s.path for s in plan.segments] == [old] and sorted(p.name for p in year.iterdir()) == [old.name]
 
 
-def test_noche_seguida_continua_sesion_y_flats_posteriores(tmp_path, root):
+def test_sesion_nueva_o_flats_en_la_que_se_elija(tmp_path, root):
     usb1, usb2, usb3 = tmp_path / "u1", tmp_path / "u2", tmp_path / "u3"
     light(usb1, "M_31", "2026-12-01")
     run(usb1, root)
     light(usb2, "M_33", "2026-12-02")
-    plan, _rep = run(usb2, root)
-    assert [s.path.name for s in plan.segments] == ["Session_2026-12-01_SharpStar854"]
-    calib(usb3, "Flat", "2027-01-15")                          # un mes y medio después: a la anterior, avisando
-    plan, _rep = run(usb3, root)
-    assert any(w.code == "flats_previous" for w in plan.warnings)
-    assert (root / "ATR2600C/2026/Session_2026-12-01_SharpStar854/Flats/Flat_2027-01-15_0.fits").is_file()
-    # el usuario puede pedir una sesión nueva
+    plan, _rep = run(usb2, root, choices={"ATR2600C": ss.NEW})
+    assert [plan.session_dir(s).name for s in plan.segments] == ["Session_1202_SharpStar854"]
+    calib(usb3, "Flat", "2027-01-15")
     scan = im.scan_paths([usb3], tz=timezone.utc)
-    again = im.build_plan(scan.items, root, False, choices={plan.segments[0].sid: ss.NEW})
-    assert again.session_dir(again.segments[0]).name == "Session_2027-01-15_SharpStar854"
+    sid = im.build_plan(scan.items, root, False).segments[0].sid
+    first = root / "ATR2600C" / "2026" / "Session_1201_SharpStar854"
+    plan, _rep = run(usb3, root, choices={sid: str(first)})
+    assert any(w.code == "session_nights" for w in plan.warnings)
+    assert (first / "Flats" / "Flat_2027-01-15_0.fits").is_file()
+    assert not (root / "ATR2600C" / "2027").exists()
 
 
 def test_equipo_a_confirmar_y_recordado(tmp_path, root):
@@ -198,7 +300,8 @@ def test_repetidos_no_se_sobrescriben(tmp_path, root):
     other = usb2 / "sequence" / "M_31" / "Light" / first.name       # mismo nombre y tamaño, otra imagen
     make_fits(other, date_obs="2026-12-01T23:00:00", filt="LPRO", FOCALLEN=854, **OSC)
     assert other.stat().st_size == first.stat().st_size
-    _plan, rep = run(usb2, root)
+    again = {"ATR2600C": str(root / "ATR2600C" / "2026" / "Session_1201_SharpStar854")}
+    _plan, rep = run(usb2, root, choices=again)
     assert rep.renamed == 1 and rep.copied == 1
     _plan, rep = run(usb1, root)
     assert rep.skipped == 1 and rep.copied == 0
@@ -212,9 +315,9 @@ def test_library_db_reconstruible(tmp_path, root):
     run(usb, root)
     light(more, "M_31", "2026-12-20", focal=683)
     cat.Catalog(root).remember("ATR2600C", 683, "SharpStar854", None)
-    run(more, root)
+    run(more, root, choices={"ATR2600C": ss.NEW})
     year = root / "ATR2600C" / "2026"                 # sesión de una versión anterior, con reductor en el nombre
-    (year / "Session_2026-12-20_SharpStar854").rename(year / "Session_2026-12-20_SharpStar854_0.8x")
+    (year / "Session_1220_SharpStar854").rename(year / "Session_2026-12-20_SharpStar854_0.8x")
     before = {(t.slug, t.focal_mm) for t in cat.Catalog(root).telescopes()}
     cat.Catalog(root).path.unlink()
     scan = lib.scan_library(root)
@@ -235,7 +338,7 @@ def test_biblioteca_lee_la_estructura(tmp_path, root):
     scan = lib.scan_library(root)
     (obj,) = scan.objects
     assert (obj.camera, obj.year, obj.name, obj.session) == \
-        ("ATR2600C", "2026", "M31", "Session_2026-12-01_SharpStar854")
+        ("ATR2600C", "2026", "M31", "Session_1201_SharpStar854")
     assert sorted(obj.filters) == ["Ha", "OIII"] and obj.total.frames == 2 and not obj.prepared
     assert scan.sessions[0].flats == 1 and not scan.other_folders
     assert [(b.kind, b.name, b.files) for b in scan.calibration] == [("Dark", "ATR2600C · 2026-12", 1)]

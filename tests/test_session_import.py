@@ -135,7 +135,7 @@ check(wait(lambda: dlg._worker is None and dlg._scan is not None), "origen leíd
 dlg.go_summary()
 check(wait(lambda: dlg._worker is None and dlg._plan is not None), "resumen")
 check(dlg._plan.target == session and dlg.confirm_box.isHidden() and session.name in dlg.windowTitle()
-      and "Sesión de destino" in dlg.summary_view.toPlainText() and dlg.btn_go.isEnabled(), "resumen con destino fijo")
+      and "Sesión de destino" in dlg.summary_label.text() and dlg.btn_go.isEnabled(), "resumen con destino fijo")
 dlg.close()
 
 # ---------------------------------------------------- respaldo y restaurar #

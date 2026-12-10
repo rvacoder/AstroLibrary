@@ -87,7 +87,11 @@ def drive(dlg):
     dlg.rb_copy.setChecked(action[0] == im.ACTION_COPY)
     wait(lambda: dlg._scan is not None)
     dlg.go_summary()
-    wait(lambda: dlg.pages.currentIndex() == D.PAGE_SUMMARY and dlg.btn_go.isEnabled())
+    wait(lambda: dlg.pages.currentIndex() == D.PAGE_SUMMARY and dlg._worker is None and dlg._plan is not None)
+    for ui in list(dlg.session_boxes.values()):                  # con sesiones de ese año hay que elegir una
+        if ui.recent and not ui.rb_new.isChecked():
+            ui.recent[0][0].click()
+    wait(lambda: dlg._worker is None and dlg.btn_go.isEnabled())
     read.clear()
     dlg.start_import()
     wait(lambda: dlg.pages.currentIndex() == D.PAGE_REPORT)

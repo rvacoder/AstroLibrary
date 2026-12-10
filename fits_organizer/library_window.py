@@ -28,7 +28,7 @@ from typing import Callable, Optional
 
 from PySide6.QtCore import QEvent, QObject, QRunnable, QStandardPaths, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QAction, QBrush, QColor, QImageReader, QKeySequence, QPalette
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QDialog, QDialogButtonBox, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit,
                                QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QProgressDialog,
                                QPushButton, QSplitter,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
@@ -37,6 +37,7 @@ from . import aliases as al
 from . import catalog as cat
 from . import catalog_backup as bk
 from . import disk_names as dn
+from . import session_rename as sr
 from . import file_organizer as fo
 from . import i18n
 from . import library as lib
@@ -1043,7 +1044,101 @@ class LibraryWindow(QMainWindow):
             return
         self.base_label.setText(str(self.base))
         self._english_names()
+        done = sr.resume(self.base)                  # un renombrado de sesiones que quedó a medias
+        if done:
+            self._after_session_rename(done)
         self._start_scan(TaskWorker(lib.scan_library, self.base, parent=self), self._on_scan)
+
+    # ------------------------------------------- nombres de las sesiones #
+    def offer_session_rename(self) -> None:
+        """Al abrir: si hay sesiones con el año en el nombre, ofrece quitarlo (una vez por arranque)."""
+        if self._busy() or QApplication.activeModalWidget() is not None:
+            QTimer.singleShot(500, self.offer_session_rename)
+            return
+        self.rename_sessions(asked=False)
+
+    def rename_sessions(self, asked: bool = True) -> None:
+        """``Session_2024-01-04_…`` → ``Session_0104_…`` (el año ya está en la carpeta), con la lista delante y confirmación. ``asked``: lo pidió
+        el usuario (si no hay nada que hacer, se dice)."""
+        if self.base is None or self._busy():
+            return
+        job = sr.plan(self.base)
+        if not job.renames:
+            if asked:
+                QMessageBox.information(self, M.APP_NAME, tr(
+                    "No hay sesiones que renombrar: ya usan el formato corto.",
+                    "No sessions to rename: they already use the short format.") + self._skipped_text(job))
+            return
+        if self.session_rename_dialog(job).exec() != QDialog.Accepted:
+            return
+        self._release_files()                        # la vista previa suelta sus archivos
+        result = sr.execute(job)
+        if result.renamed:
+            self._after_session_rename(result.renamed)
+        if result.error:
+            QMessageBox.warning(self, M.APP_NAME, (tr(
+                "No se pudieron renombrar las sesiones; no se ha cambiado nada. Cierra los programas que estén usando "
+                "esas carpetas e inténtalo de nuevo.", "The sessions could not be renamed; nothing has changed. Close "
+                "the programs using those folders and try again.") if not result.renamed else tr(
+                "Algunas carpetas se quedaron con el nombre nuevo.", "Some folders kept the new name."))
+                + "\n\n" + result.error)
+        else:
+            self.statusBar().showMessage(plural(
+                len(result.renamed), "{n} sesión renombrada.", "{n} sesiones renombradas.",
+                "{n} session renamed.", "{n} sessions renamed."))
+        self.rescan()
+
+    @staticmethod
+    def _suffixed_text(job) -> str:
+        if not job.suffixed:
+            return ""
+        return "\n\n" + tr("Dos sesiones quedarían con el mismo nombre; a estas se les añade un número:",
+                            "Two sessions would end up with the same name; these get a number:") \
+            + "\n" + "\n".join(f"· {old.parent.parent.name} / {old.parent.name}: {old.name} → {new.name}"
+                                 for old, new in job.suffixed[:8])
+
+    @staticmethod
+    def _skipped_text(job) -> str:
+        if not job.skipped:
+            return ""
+        return "\n\n" + tr("No se tocan (el año de su nombre no es el de su carpeta):",
+                            "Left alone (the year in their name is not their folder's):") \
+            + "\n" + "\n".join(f"· {p.parent.parent.name} / {p.name}" for p in job.skipped[:8])
+
+    def session_rename_dialog(self, job) -> QDialog:
+        dlg = QDialog(self)
+        dlg.setWindowTitle(tr("Acortar los nombres de sesión", "Shorten the session names"))
+        dlg.resize(720, 420)
+        lay = QVBoxLayout(dlg)
+        note = QLabel(tr("Las sesiones pasan a llevar solo mes y día: el año ya está en su carpeta. Solo cambia el "
+                         "nombre de estas carpetas; antes se respalda el catálogo.", "Sessions will carry only month "
+                         "and day: the year is already in their folder. Only the name of these folders changes; the "
+                         "catalog is backed up first.") + self._suffixed_text(job) + self._skipped_text(job))
+        note.setWordWrap(True)
+        lay.addWidget(note)
+        table = QTreeWidget()
+        table.setHeaderLabels([tr("Cámara / año", "Camera / year"), tr("Nombre actual", "Current name"),
+                               tr("Nombre nuevo", "New name")])
+        table.setRootIsDecorated(False)
+        for old, new in job.renames:
+            QTreeWidgetItem(table, [f"{old.parent.parent.name} / {old.parent.name}", old.name, new.name])
+        for column in range(3):
+            table.resizeColumnToContents(column)
+        lay.addWidget(table, 1)
+        buttons = QDialogButtonBox()
+        buttons.addButton(plural(len(job.renames), "Renombrar {n} carpeta", "Renombrar {n} carpetas",
+                                 "Rename {n} folder", "Rename {n} folders"), QDialogButtonBox.AcceptRole)
+        later = buttons.addButton(tr("Ahora no", "Not now"), QDialogButtonBox.RejectRole)
+        later.setDefault(True)
+        buttons.accepted.connect(dlg.accept)
+        buttons.rejected.connect(dlg.reject)
+        lay.addWidget(buttons)
+        return dlg
+
+    def _after_session_rename(self, pairs: list) -> None:
+        """Las rutas que la app recuerda (ajustes y árbol) pasan a los nombres nuevos."""
+        M.save_settings(**sr.remap(M.load_settings(), pairs))
+        self._renamed.update({str(old): str(new) for old, new in pairs})
 
     def _english_names(self) -> None:
         """Renombra lo que versiones anteriores escribieron en español (``disk_names``) antes de leer la librería."""
@@ -1434,7 +1529,8 @@ class LibraryWindow(QMainWindow):
         if self._worker is None:                            # nada que leer: la copia del catálogo, ya
             self._backup_catalog()
         if dropped and report is not None and not report.errors and not report.cancelled:
-            self.statusBar().showMessage(tr("Importado en {s}: {t}", "Imported into {s}: {t}", s=session.name,
+            self.statusBar().showMessage(tr("Importado en {s}: {t}", "Imported into {s}: {t}",
+                                            s=st.session_title(session),
                                             t=" · ".join(report.lines()[:3])), 15000)
 
     # ---------------------------------------------------------------- all/ #
@@ -1450,7 +1546,7 @@ class LibraryWindow(QMainWindow):
                "¿Devolverlas a light/<FILTRO>/? Si aún estás apilando en APP, déjalas.",
                "These objects are prepared for stacking (their frames are in all/):\n{l}\n\n"
                "Move them back to light/<FILTER>/? If you are still stacking in APP, leave them.",
-               l="\n".join(f"· {o.name}  ({o.session or o.path.name})" for o in prepared[:12])))
+               l="\n".join(f"· {o.name}  ({st.with_year(o.session, o.year) or o.path.name})" for o in prepared[:12])))
         restore = box.addButton(tr("Devolver a su filtro", "Move back to filters"), QMessageBox.AcceptRole)
         leave = box.addButton(tr("Dejar en all/", "Leave in all/"), QMessageBox.RejectRole)
         box.setDefaultButton(restore)
@@ -1799,7 +1895,7 @@ class LibraryWindow(QMainWindow):
         session = cat.session_folder(self.base, path) if self.base is not None else None
         if session is not None:
             import_act = menu.addAction(tr("Importar a esta sesión…", "Import into this session…"))
-            import_act.setToolTip(session.name)
+            import_act.setToolTip(st.session_title(session))
             import_act.setEnabled(not self._busy())
             import_act.triggered.connect(lambda _=False, s=session: self.open_import(s))
         if view is self.tree and item.data(COL_NAME, KIND_ROLE) == lib.NODE_OBJECT and Path(path) != self.base:

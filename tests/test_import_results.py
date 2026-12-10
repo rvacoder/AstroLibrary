@@ -103,7 +103,8 @@ check(not any(i.path.suffix.lower() in im.PICTURE_EXTENSIONS for i in usb.items)
 
 # sin lights ni sesiones no hay dónde guardarlos
 plan = im.build_plan(loose.items, base, False, scan=loose)
-check(not plan.ok and len(plan.results) == 1 and not plan.results[0].options, "sin sesiones: bloqueado con aviso")
+check(not plan.ok and plan.results[0].choice is None and any(w.code == "results_no_session" for w in plan.warnings),
+      "sin sesiones: no se importan y se avisa")
 
 # junto con las lights: a su sesión
 plan = im.build_plan(scan.items, base, False, scan=scan)
@@ -145,13 +146,13 @@ check(not rep.errors and rep.deleted == 5 and not any(p.exists() for p in stacks
 for p in stacks + images:                 # de vuelta al origen, para lo que sigue
     shutil.move(next(base.rglob(p.name)), p)
 
-# el objeto en dos sesiones: hay que elegir
+# el objeto en dos sesiones: a la más reciente, sin preguntar
 second = session.parent / "Session_2024-06-01_T854" / "IC1805"
 second.mkdir(parents=True)
+make_fits(second / "light" / "Ha" / "Light_late.fits", filt="Ha", date_obs="2025-01-01T22:00:00")
 plan = im.build_plan(loose.items, base, False, scan=loose)
-check(not plan.ok and plan.results[0].choice is None and len(plan.results[0].options) == 2, "dos sesiones: se pregunta")
-plan = im.build_plan(loose.items, base, False, scan=loose, result_choices={"IC1805": str(second.parent)})
-check(plan.ok and all(e.dest.parents[1] == second for e in plan.entries), "se usa la elegida")
+check(plan.ok and plan.results[0].choice == second.parent and all(e.dest.parents[1] == second for e in plan.entries),
+      f"dos sesiones: la más reciente ({plan.results[0].choice})")
 
 # «Importar a esta sesión»
 plan = im.build_plan(loose.items, base, False, scan=loose, target=cat.read_session(second.parent))
@@ -188,13 +189,11 @@ for lang in ("es", "en"):
     check(len(d.selected_keys()) == 2 and d.btn_next.isEnabled(), f"[{lang}] marcados y se puede continuar")
     d.go_summary()
     check(wait(lambda: d.pages.currentIndex() == PAGE_SUMMARY and d._worker is None), f"[{lang}] resumen")
-    check("IC1805" in d.result_combos and not d.btn_go.isEnabled(), f"[{lang}] pide la sesión")
-    combo = d.result_combos["IC1805"]
-    combo.setCurrentIndex(combo.findData(str(second.parent)))
-    combo.activated.emit(combo.currentIndex())
-    check(wait(lambda: d._worker is None and d.btn_go.isEnabled()), f"[{lang}] con la sesión elegida se importa")
-    text = d.summary_view.toPlainText()
-    check("IC1805/stacked/" in text and "IC1805/processed/" in text
+    check(d.btn_go.isEnabled() and d.confirm_box.isHidden(), f"[{lang}] sin preguntas: se puede importar")
+    check("IC1805" in d.summary_label.text() and d.detail_label.isHidden(), f"[{lang}] objetos en el resumen; detalle plegado")
+    d.btn_detail.click()
+    text = d.detail_label.text()
+    check(not d.detail_label.isHidden() and "IC1805/stacked/" in text and "IC1805/processed/" in text
           and ("Apilado" if lang == "es" else "Stack") in text, f"[{lang}] resumen con destinos y tipo")
     if OUT:
         for _ in range(5):
@@ -204,7 +203,7 @@ for lang in ("es", "en"):
     if lang == "en":
         d.start_import()
         check(wait(lambda: d.pages.currentIndex() == PAGE_REPORT), "[en] termina")
-        check(len(list(second.rglob("*.*"))) == 5, "[en] 5 archivos en la sesión elegida")
+        check(len(list(second.rglob("*.*"))) == 6, "[en] 5 archivos en la sesión elegida")
     d.close()
 
 print("\nTODO OK" if not fails else "\nFALLOS: " + "; ".join(fails))

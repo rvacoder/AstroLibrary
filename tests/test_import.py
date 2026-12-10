@@ -187,12 +187,14 @@ check(len(plan2.skipped) == len(all_items) and not plan2.to_write, "segunda vez:
 victim = rs.items[0]
 dest_existing = [e for e in plan.entries if e.item is victim][0].dest
 make_fits(dest_existing, extra_bytes=2880 * 2, date_obs="2026-12-09T11:10:11")   # otro tamaño
-plan3 = im.build_plan([victim], base, move=False)
+sid = im.build_plan([victim], base, move=False).segments[0].sid           # a la misma sesión que la primera vez
+same = {sid: str(dest_existing.parents[3])}
+plan3 = im.build_plan([victim], base, move=False, choices=same)
 check(plan3.entries[0].action == im.A_RENAME and plan3.entries[0].dest.name.endswith("_1.fits"), "mismo nombre, otro tamaño → _1")
 size_before = dest_existing.stat().st_size
 im.execute_plan(plan3)
 check(dest_existing.stat().st_size == size_before and plan3.entries[0].dest.exists(), "no sobrescribe")
-plan3b = im.build_plan([victim], base, move=False)
+plan3b = im.build_plan([victim], base, move=False, choices=same)
 check(plan3b.entries[0].action == im.A_SKIP, "el sufijado ya existente se reconoce y no se duplica")
 
 # --- Preparado para apilar (all/) también cuenta como repetido
@@ -238,7 +240,9 @@ check(rep2.skipped == 2 and rep2.deleted == 2, "mover: idéntico verificado tamb
 SM3 = tmp / "mv3" / "StellaVita"
 make_fits(SM3 / "sequence" / "M_9" / "Light" / "Light_M_9_20261209_051512_a.fits")
 sc3 = im.scan_source(im.recognize_source(tmp / "mv3")[0], tz=TZ)
-im.execute_plan(im.build_plan(sc3.items, mvbase, move=False))
+first = im.build_plan(sc3.items, mvbase, move=False)
+where = {s.sid: str(next(mvbase.glob(f"{s.sid}/*/Session_*"))) for s in first.segments}   # a una sesión que ya hay
+im.execute_plan(im.build_plan(sc3.items, mvbase, move=False, choices=where))
 pl3 = im.build_plan(sc3.items, mvbase, move=True)
 check(pl3.skipped and not pl3.to_write, "ya copiado antes")
 pl3.skipped[0].dest.write_bytes(b"corrupto")                    # el destino ya no es idéntico

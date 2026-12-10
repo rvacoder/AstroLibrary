@@ -68,7 +68,7 @@ def watched_exec(self):
         if answer["move"]:
             self.rb_go_move.setChecked(True)
             wait(lambda: self._worker is None)
-        shown.append({"page": page, "text": self.summary_view.toPlainText(), "go": self.btn_go.isEnabled(),
+        shown.append({"page": page, "text": self.summary_label.text() + self.notes_label.text() + self.detail_label.text(), "go": self.btn_go.isEnabled(),
                       "button": self.btn_go.text(), "radios": self.drop_action.isVisible(),
                       "move": self.rb_go_move.isChecked(), "warnings": [w.code for w in self._plan.warnings]})
         if answer["confirm"] and self.btn_go.isEnabled():
@@ -139,7 +139,7 @@ check(event.isAccepted() and event.dropAction() == Qt.CopyAction, "soltar: Qt no
 finish()
 s = shown[-1]
 check(s["page"] == D.PAGE_SUMMARY and s["radios"] and not s["move"] and s["go"], "siempre confirma; copiar por defecto")
-for word in ("Session_2026-12-01_T854", "M42", "ATR2600C", "Ha", "Detectado en los archivos"):
+for word in ("Session_2026-12-01_T854", "M42", "ATR2600C", "Ha", "Lo que se va a importar"):
     check(word in s["text"], f"la confirmación dice {word}")
 check((session / "M42" / "light" / "Ha" / good.name).is_file() and good.is_file(), "copiado, el origen sigue")
 check(wait(lambda: win.item_for(session / "M42") is not None), "el árbol lo muestra")

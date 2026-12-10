@@ -110,6 +110,7 @@ class LibraryObject:
     camera: str = ""                                 # vacíos en la disposición anterior
     year: str = ""
     session: str = ""                                # nombre de la carpeta Session_…
+    gear: str = ""                                   # telescopio confirmado al importar (``library.db``)
     prepared: bool = False                           # hay tomas en all/ (preparado para apilar)
     columns: dict = field(default_factory=dict)      # (ruta, fecha, tamaño) → FrameColumns, ya leído al escanear
     shots: list = field(default_factory=list)        # Shot por toma
@@ -356,6 +357,10 @@ def scan_library(base: Path, progress: ProgressCb = _noop, cancelled: CancelCb =
                 catalog.recover()
             if not single and (scan.sessions or catalog.exists):
                 catalog.refresh()
+            scopes = {k.casefold(): v for k, v in catalog.session_scopes().items()}
+            for obj in scan.objects:
+                if obj.session:
+                    obj.gear = scopes.get(obj.path.parent.relative_to(base).as_posix().casefold(), "")
         except (OSError, sqlite3.Error) as exc:
             scan.errors.append((cat.DB_NAME, str(exc)))
     scan.cancelled = cancelled()

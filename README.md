@@ -266,7 +266,7 @@ MyLibrary/
     │       ├── Bias/
     │       └── Darks/
     └── 2026/
-        └── Session_2026-12-02_Scope/       ← first night and telescope / lens
+        └── Session_1202_Scope/             ← month and day of the first night + the name you choose
             ├── Flats/
             ├── DarkFlats/                  ← optional
             └── NGC5139/
@@ -279,10 +279,13 @@ MyLibrary/
 ```
 
 - The **camera** comes from `INSTRUME` (plus `BAYERPAT` to tell color from mono).
-- A **session** is the same unchanged equipment (camera and telescope / lens). Older sessions with a reducer in their name
-  keep being used. If you mount a reducer and want separate sessions (and flats), create it as another telescope / lens
-  (for example `Askar – 103APO 0.8x`). Nights up to 7 days apart with the
-  same equipment stay in the same session; the name uses the first night. The camera rotation angle is not taken into account.
+- A **session** is one set of flats: the same camera and telescope / lens, even over several nights. When you take new
+  flats, start another session. Its name is `Session_` + month and day of the first night (`MMDD`) + whatever you type
+  (by default the telescope, shortened: `William Optics – RedCat 51` → `WORedCat51`; no spaces or accents). The year is the folder's (the first night's, even if the session runs
+  into January), so the same name can appear in different years. Sessions from earlier versions, with the year in the
+  name, keep working: when it opens the library the app offers to remove it, showing the list and asking first (also in
+  **Settings → Maintenance**); if two would end up the same, the second one gets `-2`. If you mount a reducer, create it
+  as another telescope / lens (for example `Askar – 103APO 0.8x`).
 - The **night** is the date of (local time − 12 h).
 - `library.db` holds the library index and your equipment. The index is rebuilt by rescanning; equipment names are not,
   so it is backed up (see below). The status of each frame lives in the `fits_organizer_session.json` of its target. If
@@ -366,11 +369,7 @@ MyLibrary/
 **📥 Import** (Ctrl+I) brings frames from the ASIAIR / Stellavita USB drive, or from any folder, into the selected
 library.
 
-- **Destination session**: before choosing files you can keep **Detect the session automatically** (default), pick one
-  of the 3 most recent sessions, or any other one under **Another session…**. Each session is listed by its
-  equipment first (camera · telescope / lens · focal length) and then its date and targets. If some file comes
-  from a camera other than the chosen session's, an error is shown and you cannot continue: choose another session or press
-  **Use the suggested import** (automatic detection, each camera to its own sessions).
+- Choosing the files asks nothing about sessions: target, camera, filter and night come from each file.
 - The screen reminds you how to import cleanly: in batches (one night or session at a time), without mixing cameras, and
   checking the summary.
 
@@ -389,17 +388,20 @@ library.
   in the file name.
 - **Stacks and processed images** (Manual mode): stacked FITS go to `<target>/stacked/`; calibrated or registered FITS
   and images (`.png`, `.tif`, `.tiff`, `.jpg`, `.jpeg`) go to `<target>/processed/`. They are not analyzed and do not
-  count as frames. They go to the session of their target's lights; if the target is in several sessions, you choose it
-  in the summary. Frame previews (the small ASIAIR JPG) are not imported, and Automatic mode does not read images.
+  count as frames. They go to the session of their target's lights (the one in this import, or the most recent one that
+  has it); if none has it, they are not imported and you are told. Frame previews (the small ASIAIR JPG) are not imported, and Automatic mode does not read images.
 - Frames are FITS files (`.fits`, `.fit`, `.fts`). PixInsight `.xisf` files are not supported: you get a warning
   and they are left where they are.
-- **Telescope / Lens**: the app proposes it from `FOCALLEN` among the ones you have saved, and you confirm it in the
-  summary. If none matches, several could, or `FOCALLEN` is missing, you have to pick one or create a new one. When
-  creating it, a single field lets you search the catalog as **Brand – Model** (telescopes and camera lenses) or type any
-  other name; then you confirm the focal length. The choice is remembered. In the summary you can also change which
-  session some nights go to.
-- **Where it goes**: lights to `<session>/<Target>/light/<FILTER>/`; flats and dark flats to the session (if none is
-  close, to the most recent earlier one of the same train, with a warning); darks and bias to
+- **Last step — the session**, one per camera. At the top, one line with what will be imported (**Show details** unfolds
+  the per-target table and the destination folders). Below, for each camera:
+  - the **3 most recent sessions** of that camera and year, as `CAMERA - YEAR - Session_…`, and **Show all** for the
+    rest. If what you import starts in January, the session that began in December is offered too;
+  - **Create a new session**: only here you choose the telescope / lens (proposed from `FOCALLEN`; if it is not there,
+    create it: a single field searches the catalog as **Brand – Model** or accepts another name) and, if you want, the
+    end of the name `Session_MMDD_…` (the shortened telescope name by default; checked to be free for that camera and year).
+  If there are sessions for that year nothing is preselected and you cannot import until you choose; if there are none,
+  **Create a new session** opens straight away. Warnings (focal lengths, nights, missing flats, MOVE) appear below.
+- **Where it goes**: lights to `<session>/<Target>/light/<FILTER>/`; flats and dark flats to the session; darks and bias to
   `00_MASTER_CALIBRATION/<YYYY-MM>/`.
 - **COPY FILES / MOVE FILES**, with *Remember my choice*. MOVE copies, verifies and only then deletes from the source.
   Nothing is ever overwritten: a frame already in the library is skipped; if the name matches but the content differs, it
@@ -679,6 +681,7 @@ python tests/test_i18n.py .               # no untranslated Spanish text; reason
 python tests/test_nina.py .               # N.I.N.A. file names, folder templates and headers
 python tests/test_search_catalog.py .     # object search, dialog folders, telescope catalog (offscreen)
 python tests/test_import_results.py .     # stacks → stacked/, processed images → processed/ (offscreen)
+python tests/test_session_rename.py .     # remove the year from session names: backup, undo, dialog (offscreen)
 python tests/test_import.py .             # import core with synthetic ASIAIR / Stellavita folders, no Qt
 ```
 

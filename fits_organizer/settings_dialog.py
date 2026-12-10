@@ -236,10 +236,8 @@ class SettingsDialog(QDialog):
                        "Warn if the focal length differs from the session by more than"), self.focal)
         lay.addLayout(form)
         lay.addWidget(self._note(tr(
-            "Afectan a los avisos al importar a una sesión elegida. La detección automática de sesiones sigue "
-            "juntando noches separadas hasta 7 días.",
-            "They affect the warnings when importing into a chosen session. Automatic session detection still "
-            "groups nights up to 7 days apart.")))
+            "Afectan a los avisos al importar a una sesión que ya existe.",
+            "They affect the warnings when importing into an existing session.")))
         lay.addStretch(1)
         return page
 
@@ -331,7 +329,7 @@ class SettingsDialog(QDialog):
         if used:
             QMessageBox.information(self, self.windowTitle(), tr(
                 "«{n}» no se puede quitar: lo usan estas sesiones:\n{s}", "“{n}” cannot be removed: these sessions "
-                "use it:\n{s}", n=name, s="\n".join(s.name for s in used[:8])))
+                "use it:\n{s}", n=name, s="\n".join(f"{s.camera} / {st.with_year(s.name, s.year)}" for s in used[:8])))
             return
         if self.confirm(tr("¿Quitar «{n}» del catálogo?", "Remove “{n}” from the catalog?", n=name)):
             catalog.remove_equipment(slug, kind == "red")
@@ -467,6 +465,10 @@ class SettingsDialog(QDialog):
                "First select in the Library the targets or folders to organize.")))
         lay.addSpacing(8)
         for text, note, action in (
+                (tr("Acortar los nombres de sesión…", "Shorten the session names…"),
+                 tr("Deja en las carpetas Session_… solo mes y día, con la lista delante antes de cambiar nada.",
+                    "Keeps only month and day in the Session_… folders, showing the list before changing anything."),
+                 self.rename_sessions),
                 (tr("Reescanear la librería", "Rescan the library"),
                  tr("Vuelve a leer todas las carpetas.", "Reads all folders again."), self.rescan),
                 (tr("Limpiar la caché de lectura", "Clear the reading cache"),
@@ -484,6 +486,10 @@ class SettingsDialog(QDialog):
     def organize(self) -> None:
         self.accept()
         self.window_.organize_selected()
+
+    def rename_sessions(self) -> None:
+        self.accept()
+        self.window_.rename_sessions()
 
     def rescan(self) -> None:
         self.accept()

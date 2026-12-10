@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS trains (camera TEXT, focal INTEGER, telescope TEXT, r
                                    PRIMARY KEY (camera, focal));
 CREATE TABLE IF NOT EXISTS aliases (object_id TEXT PRIMARY KEY, name TEXT);
 CREATE TABLE IF NOT EXISTS alias_folders (path TEXT PRIMARY KEY, object_id TEXT);
+CREATE TABLE IF NOT EXISTS session_scopes (path TEXT PRIMARY KEY, telescope TEXT);
 """
 # i18n: on
 
@@ -185,6 +186,29 @@ class Catalog:
             if object_id:
                 con.execute("INSERT INTO alias_folders VALUES (?, ?)", (path, object_id))
 
+    # ------------------------------------------- telescopio de sesión #
+    def session_scopes(self) -> dict[str, str]:
+        """``{carpeta de sesión relativa: telescopio}``: el nombre de la carpeta lo elige el usuario."""
+        return dict(self._query("SELECT path, telescope FROM session_scopes"))     # i18n: ok
+
+    def set_session_scope(self, path: str, telescope: str) -> None:
+        with self._db() as con:
+            con.execute("INSERT OR REPLACE INTO session_scopes VALUES (?, ?)", (path, telescope))
+
+    def move_paths(self, pairs: list) -> None:
+        """Carpetas de sesión renombradas (rutas relativas): todo lo que las nombra, en una sola transacción."""
+        if not self.exists:
+            return
+        with self._db() as con:
+            for old, new in pairs:
+                for table, column in (("sessions", "path"), ("objects", "path"), ("objects", "session"),
+                                      ("alias_folders", "path"), ("session_scopes", "path")):
+                    for (value,) in con.execute(f"SELECT {column} FROM {table}").fetchall():     # i18n: ok
+                        low = value.casefold()
+                        if low == old.casefold() or low.startswith(old.casefold() + "/"):
+                            con.execute(f"UPDATE OR REPLACE {table} SET {column} = ? WHERE {column} = ?",   # i18n: ok
+                                        (new + value[len(old):], value))
+
     # ---------------------------------------------------------- índice #
     def indexed_sessions(self) -> list["Session"]:
         """Sesiones según el índice, sin leer las tomas; si todavía no hay índice, se leen del disco."""
@@ -281,7 +305,19 @@ def session_folder(root: Path, path) -> Optional[Path]:
 def read_session(folder: Path) -> Session:
     """La sesión de ``folder`` tal como está en disco (lee los encabezados de sus tomas)."""
     folder = Path(folder)
-    return _read_session(folder, folder.parent.parent.name, folder.parent.name, st.parse_session_name(folder.name))
+    year = folder.parent.name
+    session = _read_session(folder, folder.parent.parent.name, year, st.parse_session_name(folder.name, year))
+    _apply_scopes(folder.parents[2], [session])
+    return session
+
+
+def _apply_scopes(root: Path, sessions: list) -> None:
+    """El telescopio confirmado al importar manda sobre lo que diga el nombre de la carpeta."""
+    scopes = {k.casefold(): v for k, v in Catalog(root).session_scopes().items()}
+    for s in sessions:
+        rel = f"{s.camera}/{s.year}/{s.name}".casefold()
+        if rel in scopes:
+            s.telescope = scopes[rel]
 
 
 def _read_session(path: Path, camera: str, year: str, parsed: tuple) -> Session:
@@ -330,7 +366,8 @@ def find_sessions(root: Path, cameras: Optional[set] = None) -> list[Session]:
             if not st.is_year(year.name):
                 continue
             for folder in _subdirs(year):
-                parsed = st.parse_session_name(folder.name)
+                parsed = st.parse_session_name(folder.name, year.name)
                 if parsed:
                     out.append(_read_session(folder, camera.name, year.name, parsed))
+    _apply_scopes(Path(root), out)
     return out

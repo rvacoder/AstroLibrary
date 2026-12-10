@@ -121,7 +121,7 @@ frame(usb / "sequence" / "IC1805" / "Light", "IC1805", "2026-12-02")
 frame(usb / "sequence" / "IC1805" / "Light", "IC1805", "2027-03-02")
 scan = im.scan_paths([usb], tz=timezone.utc)
 catalog.add_telescope("T854", 854)
-plan = im.build_plan(scan.items, base, False, scan=scan)
+plan = im.build_plan(scan.items, base, False, scan=scan, choices={"ATR2600C": str(last)})
 folders = sorted({e.dest.parents[2].name for e in plan.entries})
 check(plan.ok and folders == ["Corazon"], f"importar IC1805 → alias {folders} {plan.blockers}")
 before = set(base.glob("*/*/Session_*"))
@@ -173,7 +173,7 @@ check(not plan.ok and "otro objeto" in plan.blockers[0], f"M31 no entra en la ca
 cat.Catalog(other).add_telescope("T854", 854)
 frame(mix / "sequence" / "IC1805" / "Light", "IC1805", "2027-03-02")
 scan = im.scan_paths([mix / "sequence" / "IC1805"], tz=timezone.utc)
-plan = im.build_plan(scan.items, other, False, scan=scan)
+plan = im.build_plan(scan.items, other, False, scan=scan, choices={"ATR2600C": "new"})
 rep = im.execute_plan(plan)
 new = plan.entries[0].dest.parents[2]
 check(not rep.errors and new.name == "M31" and al.load(other).id_of(new) == "IC1805", "sesión nueva: alias y su ID")
@@ -193,51 +193,103 @@ def load(d, path):
     wait(lambda: d._worker is None and d._scan is not None)
 
 
-dlg = dialog()
-check(dlg.rb_auto_session.isChecked() and dlg.session is None, "automático por defecto")
-check([p for _r, p in dlg.recent_radios] == sessions[::-1][:3], "las 3 más recientes")
-check(dlg.session_combo_all.count() == 5 and not dlg.session_combo_all.isEnabled(), "todas en «Otra sesión»")
-check(dlg.recent_radios[0][0].text().endswith("\n2026-12-01 · IC1805, M31")
-      and dlg.recent_radios[0][0].text().startswith("ATR2600C · "), dlg.recent_radios[0][0].text())
-check("distintas" in dlg.tips_label.text(), "consejos")
-dlg.rb_other_session.click()
-dlg.session_combo_all.setCurrentIndex(4)
-check(dlg.session == sessions[0], "otra sesión")
-
 mixed = tmp / "mezcla"
 frame(mixed / "sequence" / "M42" / "Light", "M42", "2026-12-02")
 frame(mixed / "sequence" / "M45" / "Light", "M45", "2026-12-02",
       cam={"INSTRUME": "ZWO ASI2600MM Pro", "FOCALLEN": 854})
-dlg.recent_radios[0][0].click()
+
+
+def summary(d):
+    d.go_summary()
+    wait(lambda: d._worker is None and d._plan is not None and d.pages.currentIndex() == 1)
+
+
+def settle(d):
+    wait(lambda: not d._typing.isActive() and d._worker is None)
+
+
+# --- al agregar no se pregunta la sesión; al final, una por cámara
+dlg = dialog()
+check(dlg.session is None and not hasattr(dlg, "rb_auto_session") and "distintas" in dlg.tips_label.text(),
+      "sin selector al agregar")
 load(dlg, mixed)
-check(not dlg.btn_next.isEnabled() and not dlg.conflict_box.isHidden() and "ASI2600MM" in dlg.conflict_label.text()
-      and "sesión nueva" in dlg.conflict_label.text(), "mezcla de cámaras: error y sugerencia")
+check(dlg.btn_next.isEnabled() and dlg.conflict_box.isHidden(), "dos cámaras: se continúa")
+summary(dlg)
+boxes = dlg.session_boxes
+check(sorted(boxes) == ["ASI2600MM", "ATR2600C"], f"un bloque por cámara {sorted(boxes)}")
+box = boxes["ATR2600C"]
+check(not box.rb_new.isChecked() and not any(r.isChecked() for r, _p in box.recent) and not dlg.btn_go.isEnabled(),
+      "con sesiones existentes no hay nada preseleccionado")
+check([p for _r, p in box.recent] == sessions[::-1][:3] and [p for _r, p in box.others] == sessions[::-1][3:]
+      and box.more.isHidden(), "las 3 más recientes; el resto tras «Ver todas»")
+check(box.recent[0][0].text() == "ATR2600C - 2026 - Session_2026-12-01_T854", box.recent[0][0].text())
+check(box.new_panel.isHidden(), "el telescopio solo aparece al crear")
+only = boxes["ASI2600MM"]
+check(only.recent == [] and only.btn_all is None and only.rb_new.isChecked() and not only.new_panel.isHidden(),
+      "sin sesiones de esa cámara se abre «Crear nueva sesión»")
 if SHOTS:
+    dlg.resize(780, 560)
     dlg.show()
     app.processEvents()
+    dlg.grab().save(str(SHOTS / "importar_pequena.png"))
+    dlg.resize(1020, 860)
+    app.processEvents()
     dlg.grab().save(str(SHOTS / "importar.png"))
-dlg.rb_auto_session.click()
-check(dlg.btn_next.isEnabled() and dlg.conflict_box.isHidden(), "en automático no hay conflicto")
-dlg.recent_radios[0][0].click()
-dlg.btn_suggest.click()
-check(wait(lambda: dlg._worker is None and dlg._plan is not None), "importación sugerida")
-check(dlg.rb_auto_session.isChecked() and dlg._plan.target is None
-      and {e.dest.relative_to(base).parts[0] for e in dlg._plan.entries} == {"ATR2600C", "ASI2600MM"},
-      "cada cámara a lo suyo")
+box.btn_all.click()
+check(not box.more.isHidden(), "«Ver todas» las despliega")
+box.others[-1][0].click()
+settle(dlg)
+box = dlg.session_boxes["ATR2600C"]
+seg = next(s for s in dlg._plan.segments if s.camera == "ATR2600C")
+check(seg.path == sessions[0] and dlg.btn_go.isEnabled() and box.others[-1][0].isChecked(), f"una de «Ver todas» {seg.path}")
+box.recent[1][0].click()
+settle(dlg)
+seg = next(s for s in dlg._plan.segments if s.camera == "ATR2600C")
+check(seg.path == sessions[3] and dlg.session_boxes["ATR2600C"].recent[1][0].isChecked(), "una de las recientes")
+# crear nueva: ahí, el telescopio y el nombre
+dlg.session_boxes["ATR2600C"].rb_new.click()
+settle(dlg)
+box = dlg.session_boxes["ATR2600C"]
+check(box.rb_new.isChecked() and not box.new_panel.isHidden() and box.prefix.text() == "Session_1202_"
+      and box.name_edit.text() == "T854" and box.tel.currentData() == "T854" and dlg.btn_go.isEnabled(), "propuesta")
+if SHOTS:
+    app.processEvents()
+    dlg.grab().save(str(SHOTS / "importar_nueva.png"))
+box.name_edit.setText("Velo de otoño")
+check(not dlg.btn_go.isEnabled(), "hasta comprobar el nombre no se ejecuta")
+settle(dlg)
+folders = {e.dest.relative_to(base).parts[2] for e in dlg._plan.entries if e.dest.relative_to(base).parts[0] == "ATR2600C"}
+check(folders == {"Session_1202_Velodeotono"} and dlg.btn_go.isEnabled(), f"nombre escrito {folders}")
+check(dlg.session_boxes["ATR2600C"] is box and box.result.text().endswith("Session_1202_Velodeotono"),
+      "al escribir no se rehacen los controles")
+box.name_edit.setText("")
+settle(dlg)
+check(not dlg.btn_go.isEnabled(), "sin nombre no se importa")
+(base / "ATR2600C" / "2026" / "Session_1202_Ocupada").mkdir()
+box.name_edit.setText("ocupada")
+settle(dlg)
+check(not dlg.btn_go.isEnabled() and "Ya existe" in dlg.notes_label.text(), "nombre repetido en el año")
+(base / "ATR2600C" / "2026" / "Session_1202_Ocupada").rmdir()
 dlg.close()
 
+# --- «Importar a esta sesión»: destino fijo; otra cámara bloquea
+dlg = dialog(session=sessions[0])
+check(sessions[0].name in dlg.windowTitle(), "llega elegida")
+load(dlg, mixed)
+check(not dlg.btn_next.isEnabled() and not dlg.conflict_box.isHidden() and "ASI2600MM" in dlg.conflict_label.text(),
+      "mezcla de cámaras: error y sugerencia")
+dlg.btn_suggest.click()
+check(wait(lambda: dlg._worker is None and dlg._plan is not None), "importación sugerida")
+check(dlg.session is None and dlg._plan.target is None
+      and {s.camera for s in dlg._plan.segments} == {"ATR2600C", "ASI2600MM"},
+      "cada cámara a lo suyo")
+dlg.close()
 one = tmp / "una"
 frame(one / "sequence" / "M42" / "Light", "M42", "2026-12-02")
-dlg = dialog()
+dlg = dialog(session=sessions[3])
 load(dlg, one)
-dlg.recent_radios[1][0].click()
-check(dlg.btn_next.isEnabled() and sessions[3].name in dlg.windowTitle(), "sesión válida")
-dlg.go_summary()
-check(wait(lambda: dlg._worker is None and dlg._plan is not None) and dlg._plan.target == sessions[3], "destino fijo")
-dlg.close()
-dlg = dialog(session=sessions[0])
-check(dlg.rb_other_session.isChecked() and dlg.session_combo_all.currentData() == str(sessions[0]),
-      "«Importar a esta sesión» llega elegida")
+summary(dlg)
+check(dlg._plan.target == sessions[3] and dlg.confirm_box.isHidden(), "destino fijo")
 dlg.close()
 
 print("\nTODO OK" if not fails else "\nFALLOS: " + "; ".join(fails))

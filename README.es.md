@@ -266,7 +266,7 @@ MiLibreria/
     │       ├── Bias/
     │       └── Darks/
     └── 2026/
-        └── Session_2026-12-02_Tubo/        ← noche de inicio y telescopio / lente
+        └── Session_1202_Tubo/              ← mes y día de la primera noche + el nombre que elijas
             ├── Flats/
             ├── DarkFlats/                  ← opcional
             └── NGC5139/
@@ -279,11 +279,14 @@ MiLibreria/
 ```
 
 - La **cámara** sale de `INSTRUME` (y `BAYERPAT` para distinguir color de mono).
-- Una **sesión** es el mismo equipo sin cambios (cámara y telescopio / lente). Las sesiones antiguas con reductor en el
-  nombre se siguen usando. Si montas un reductor y quieres sesiones (y flats) aparte, créalo como otro telescopio / lente
-  (por ejemplo `Askar – 103APO 0.8x`). Noches con hasta 7 días de
-  separación y el mismo equipo siguen en la misma sesión; el nombre usa la primera noche. El ángulo de rotación de la
-  cámara no se tiene en cuenta.
+- Una **sesión** es un grupo de flats: la misma cámara y telescopio / lente, aunque abarque varias noches. Si haces
+  flats nuevos, abre otra sesión. Su nombre es `Session_` + mes y día de la primera noche (`MMDD`) + lo que tú escribas
+  (por defecto, el telescopio abreviado:
+  `William Optics – RedCat 51` → `WORedCat51`; sin espacios ni acentos). El año es el de su carpeta (el de la primera noche, aunque la
+  sesión siga en enero), así que el mismo nombre puede repetirse en años distintos. Las sesiones de versiones
+  anteriores, con el año en el nombre, siguen valiendo: al abrir la librería la app ofrece quitárselo, con la lista
+  delante y tras confirmarlo (también en **Configuración → Mantenimiento**); si dos quedaran igual, la segunda lleva
+  `-2`. Si montas un reductor, créalo como otro telescopio / lente (por ejemplo `Askar – 103APO 0.8x`).
 - La **noche** es la fecha de (hora local − 12 h).
 - `library.db` guarda el índice de la librería y tus equipos. El índice se rehace reescaneando; los nombres de los
   equipos no, por eso se respalda (ver abajo). El estado de cada toma vive en el `fits_organizer_session.json` de su
@@ -369,11 +372,7 @@ MiLibreria/
 **📥 Importar** (Ctrl+I) trae las tomas desde el USB del ASIAIR / Stellavita, o desde cualquier carpeta, a la librería
 elegida.
 
-- **Sesión de destino**: antes de elegir los archivos puedes dejar **Detectar sesión automáticamente** (por defecto),
-  elegir una de las 3 sesiones más recientes o cualquier otra en **Otra sesión…**. Cada sesión se muestra primero por su
-  equipo (cámara · telescopio / lente · focal) y después su fecha y sus objetos. Si algún
-  archivo es de otra cámara que la sesión elegida, se muestra un error y no se puede continuar: elige otra sesión o pulsa
-  **Usar importación sugerida** (detección automática, cada cámara a lo suyo).
+- Al elegir los archivos no se pregunta nada de sesiones: objeto, cámara, filtro y noche salen de cada archivo.
 - La pantalla recuerda las reglas para importar bien: por tandas (una noche o sesión cada vez), sin mezclar cámaras y
   revisando el resumen.
 
@@ -393,16 +392,19 @@ elegida.
 - Las tomas son FITS (`.fits`, `.fit`, `.fts`). Los `.xisf` de PixInsight no se admiten: se avisa y se dejan donde están.
 - **Apilados y procesadas** (modo Manual): los FITS apilados van a `<objeto>/stacked/`; los FITS calibrados o
   registrados y las imágenes (`.png`, `.tif`, `.tiff`, `.jpg`, `.jpeg`) a `<objeto>/processed/`. No se analizan ni
-  cuentan como tomas. Van a la sesión de las lights de su objeto; si el objeto está en varias sesiones, la eliges en el
-  resumen. Las vistas previas de una toma (el JPG pequeño del ASIAIR) no se importan, y en modo Automático no se leen
+  cuentan como tomas. Van a la sesión de las lights de su objeto (la de esta importación o la más reciente que lo tenga);
+  si ninguna lo tiene, no se importan y se avisa. Las vistas previas de una toma (el JPG pequeño del ASIAIR) no se importan, y en modo Automático no se leen
   imágenes.
-- **Telescopio / Lente**: la app lo propone por `FOCALLEN` entre los que ya tienes guardados, y lo confirmas en el
-  resumen. Si no hay ninguno que case, hay varios posibles o falta `FOCALLEN`, tienes que elegirlo o crear uno nuevo.
-  Al crearlo, un solo campo sirve para buscar en el catálogo como **Marca – Modelo** (telescopios y lentes de cámara) o
-  escribir otro nombre; después confirmas la focal. La elección se recuerda. En el resumen también puedes cambiar a qué
-  sesión van unas noches.
-- **Destino**: lights en `<sesión>/<Objeto>/light/<FILTRO>/`; flats y dark flats en la sesión (si no hay ninguna cercana,
-  en la anterior más reciente del mismo tren, con aviso); darks y bias en `00_MASTER_CALIBRATION/<AAAA-MM>/`.
+- **Último paso — la sesión**, una por cámara. Arriba, una línea con lo que se va a importar (**Ver detalle** muestra la
+  tabla por objeto y las carpetas de destino). Debajo, para cada cámara:
+  - las **3 sesiones más recientes** de esa cámara y ese año, como `CÁMARA - AÑO - Session_…`, y **Ver todas** para
+    el resto. Si lo importado empieza en enero, también se ofrece la que empezó en diciembre;
+  - **Crear nueva sesión**: solo aquí se elige el telescopio / lente (propuesto por `FOCALLEN`; si no está, se crea:
+    un solo campo busca en el catálogo como **Marca – Modelo** o admite otro nombre) y, si quieres, el final del
+    nombre `Session_MMDD_…` (por defecto, el telescopio abreviado; se comprueba que no exista ya en esa cámara y año).
+  Si hay sesiones de ese año no viene nada marcado y no se importa hasta elegir; si no hay ninguna, se abre
+  directamente **Crear nueva sesión**. Los avisos (focales, noches, flats que faltan, MOVER) salen debajo.
+- **Destino**: lights en `<sesión>/<Objeto>/light/<FILTRO>/`; flats y dark flats en la sesión; darks y bias en `00_MASTER_CALIBRATION/<AAAA-MM>/`.
 - **COPIAR ARCHIVOS / MOVER ARCHIVOS**, con *Recordar mi elección*. MOVER copia, verifica y solo entonces borra del
   origen. Nunca se sobrescribe: una toma que ya está en la librería se salta; si coincide el nombre pero el contenido es
   otro, recibe el sufijo `_1`.
@@ -678,6 +680,7 @@ python tests/test_i18n.py .               # ningún texto en español sin traduc
 python tests/test_nina.py .               # nombres, plantillas de carpetas y encabezados de N.I.N.A.
 python tests/test_search_catalog.py .     # búsqueda, carpeta de los diálogos y catálogo de telescopios (offscreen)
 python tests/test_import_results.py .     # apilados → stacked/, procesadas → processed/ (offscreen)
+python tests/test_session_rename.py .     # quitar el año del nombre de las sesiones: respaldo, deshacer, diálogo (offscreen)
 python tests/test_import.py .             # núcleo de importación con carpetas sintéticas ASIAIR / Stellavita, sin Qt
 ```
 

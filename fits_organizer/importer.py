@@ -6,7 +6,7 @@ Importar tomas nuevas (USB del ASIAIR / Stellavita, tarjeta o cualquier carpeta)
 
 Destino (ver ``structure.py``)::
 
-    <librería>/<CÁMARA>/<AAAA>/Session_<fecha>_<TUBO>[_<REDUCTOR>]/<OBJETO>/light/<FILTRO>/   lights
+    <librería>/<CÁMARA>/<AAAA>/Session_<MMDD>_<NOMBRE>/<OBJETO>/light/<FILTRO>/          lights
     <librería>/<CÁMARA>/<AAAA>/Session_…/{Flats,DarkFlats}/                                    flats de la sesión
     <librería>/<CÁMARA>/00_MASTER_CALIBRATION/<AAAA-MM>/{Darks,Bias}/                         darks y bias
 
@@ -286,7 +286,7 @@ def _object_folder(plan: "ImportPlan", session: Path, obj: str, book) -> Optiona
     text = tr("En la sesión {s} la carpeta que le toca a {o} es de otro objeto con ese nombre: cambia el alias "
               "antes de importar.",
               "In session {s} the folder for {o} belongs to another object with that name: change the alias "
-              "before importing.", s=session.name, o=obj)
+              "before importing.", s=st.session_title(session), o=obj)
     if text not in plan.blockers:
         plan.blockers.append(text)
     return None
@@ -936,10 +936,13 @@ class PlanWarning:
         p = self.params
         if self.code == "missing_flats":
             return tr("{s}: faltan flats del filtro {f}.", "{s}: no flats for filter {f}.", s=p["session"], f=p["filter"])
-        if self.code == "flats_previous":
-            return tr("Los flats del {n} no tienen lights cerca: van a la sesión anterior {s}.",
-                      "The flats from {n} have no lights nearby: they go to the previous session {s}.",
-                      n=p["nights"], s=p["session"])
+        if self.code == "mixed_focal":
+            return tr("{c}: hay tomas con focales distintas ({f} mm) y van a la misma sesión. Si son equipos distintos, "
+                      "impórtalas por separado.", "{c}: frames with different focal lengths ({f} mm) go to the same "
+                      "session. If they are different equipment, import them separately.", c=p["camera"], f=p["focal"])
+        if self.code == "results_no_session":
+            return tr("Los apilados / procesadas de {o} no se importan: no hay sesión con ese objeto.",
+                      "The stacks / processed images of {o} are not imported: no session has that target.", o=p["obj"])
         if self.code == "naxis":
             return tr("Los {k} «{g}» miden {a} px y las lights {b} px: no son del mismo sensor o modo.",
                       "The {k} “{g}” are {a} px and the lights {b} px: not the same sensor or mode.",
@@ -990,10 +993,9 @@ class PlanWarning:
 
 @dataclass
 class ResultGroup:
-    """Resultados (apilados / procesadas) de un objeto: necesitan una sesión."""
+    """Resultados (apilados / procesadas) de un objeto y la sesión que les toca."""
     obj: str
     files: int = 0
-    options: list = field(default_factory=list)          # sesiones posibles (Path), las del objeto primero
     choice: Optional[Path] = None
 
 
@@ -1026,7 +1028,7 @@ class ImportPlan:
     def session_dir(self, seg) -> Path:
         if seg.path is not None:
             return seg.path
-        return self.base / seg.camera / seg.first[:4] / st.session_name(seg.first, seg.telescope, seg.reducer)
+        return self.base / seg.camera / seg.first[:4] / st.session_name(seg.first, seg.suffix)
 
     @property
     def to_write(self) -> list:
@@ -1150,17 +1152,19 @@ def _master_months(items: list, gap: int = ss.GAP_DAYS) -> dict:
 def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Optional[ScanResult] = None,
                source: Optional[SourceInfo] = None, trains: Optional[dict] = None,
                choices: Optional[dict] = None, sessions: Optional[list] = None, target=None,
-               result_choices: Optional[dict] = None) -> ImportPlan:
+               names: Optional[dict] = None) -> ImportPlan:
     """Plan de importación de ``items`` (ya filtrados por el usuario) a la librería ``base``. No escribe nada.
 
     ``trains`` = ``{TrainGroup.key: (tubo, reductor | None)}`` confirmados; lo que no venga se resuelve con lo
-    recordado o con la única combinación que case por focal. ``choices`` = ``{sid: sessions.NEW | ruta}``.
+    recordado o con la única combinación que case por focal. Cada cámara forma **una** sesión: ``choices`` =
+    ``{cámara: sessions.NEW | ruta}`` y ``names`` = ``{cámara: nombre escrito}``. Sin elegir se bloquea, salvo que no
+    haya ninguna de esa cámara y año (entonces es nueva). El telescopio solo hace falta para las nuevas.
 
     ``target`` (``catalog.Session``): todo va a esa sesión; no se pregunta equipo ni sesión. Los darks y bias siguen
     yendo a la calibración maestra de la cámara.
 
     Los resultados (apilados / procesadas) no traen cámara ni fecha fiables: van a la sesión de las lights de su objeto
-    (de esta importación o ya en la librería); si no es una sola, se elige en ``result_choices`` = ``{objeto: ruta}``."""
+    (de esta importación o, si no, la más reciente que lo tenga)."""
     from .catalog import Catalog, find_sessions
     base = Path(base)
     plan = ImportPlan(base=base, move=move)
@@ -1203,40 +1207,46 @@ def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Opt
             choice = g.candidates[0]
         if choice and choice[0] in telescopes and (not choice[1] or choice[1] in reducers):
             g.choice = (choice[0], choice[1] or None)
-    pending = [g for g in plan.trains if g.choice is None]
-    if pending:
-        plan.blockers.append(tr("Elige el telescopio / lente de: {l}.", "Choose the telescope / lens for: {l}.", l=", ".join(
-            f"{g.camera} " + (f"{g.focal} mm" if g.focal else tr("sin FOCALLEN", "no FOCALLEN")) for g in pending)))
-
     if target is not None:
         plan.target, plan.sessions = target.path, [target]
     else:
         cameras = None if any(i.kind in RESULT_KINDS for i in usable) else {i.camera for i in usable}
         plan.sessions = sessions if sessions is not None else find_sessions(base, cameras)
-    lights, calib, keys = [], [], {}
-    for it in usable:
-        group = group_of.get(id(it))
-        if group is None or group.choice is None:
-            continue
-        keys[id(it)] = key = (it.camera, group.choice[0], group.choice[1], it.night)
-        (lights if it.kind == KIND_LIGHT else calib).append(key)
-    where, plan.segments = ss.assign(lights, calib, plan.sessions, choices) if target is None else ({}, [])
+    indexes: dict = {}                            # cámara → nombres que ya hay
+    # Lo que ya está en la librería no cuenta para las noches ni el nombre de la sesión (una tarjeta acumula noches)
+    present: dict = {}                            # id(toma) → archivo idéntico que ya hay
+    if target is None:
+        for it in (i for i in usable if i.kind in (KIND_LIGHT, KIND_FLAT, KIND_DARKFLAT)):
+            if it.camera not in indexes:
+                indexes[it.camera] = _names_index(base / it.camera) if (base / it.camera).is_dir() else {}
+            found = next((p for p, _s in indexes[it.camera].get(it.name.lower(), []) if _same_file(it, p)), None)
+            if found is not None:
+                present[id(it)] = found
+    tied = [i for i in usable if i.kind in (KIND_LIGHT, KIND_FLAT, KIND_DARKFLAT) and id(i) not in present]
+    segments = ss.assign([(i.camera, i.night) for i in tied]) if target is None else {}
+    plan.segments = [segments[c] for c in sorted(segments)]
+    for seg in plan.segments:
+        chosen = [g for g in plan.trains if g.camera == seg.camera and g.choice]
+        seg.telescope = max(chosen, key=lambda g: g.frames).choice[0] if chosen else ""
+        _resolve_session(plan, seg, choices or {}, names or {})
     months = _master_months(usable)
 
-    indexes: dict = {}                            # cámara → nombres que ya hay
     planned: dict = {}                            # destino (minúsculas) → toma, para repetidos dentro de la fuente
     labels: dict = {}
     for it in (i for i in usable if i.kind not in RESULT_KINDS):
         camera = it.camera
         if target is not None and not it.instrume:
             camera = target.camera                # sin INSTRUME no se puede saber: la de la sesión
+        if id(it) in present:
+            plan.entries.append(PlanEntry(it, present[id(it)], A_SKIP, existing=True))
+            continue
         if it.kind in (KIND_DARK, KIND_BIAS):
             dest_dir = st.master_dir(base / camera) / months[id(it)] \
                 / (st.DARKS_DIR if it.kind == KIND_DARK else st.BIAS_DIR)
         else:
-            if target is None and id(it) not in keys:
-                continue                          # falta elegir el telescopio
-            session = target.path if target is not None else plan.session_dir(where[keys[id(it)]])
+            if target is None and not segments[it.camera].ready:
+                continue                          # falta elegir su sesión
+            session = target.path if target is not None else plan.session_dir(segments[it.camera])
             if it.kind == KIND_LIGHT:
                 objdir = _object_folder(plan, session, it.obj, book)
                 if objdir is None:
@@ -1248,9 +1258,10 @@ def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Opt
         if camera not in indexes:
             indexes[camera] = _names_index(base / camera) if (base / camera).is_dir() else {}
         plan.entries.append(_decide(it, dest_dir, indexes[camera], planned))
-    _plan_results(plan, [i for i in usable if i.kind in RESULT_KINDS], result_choices or {}, indexes, planned)
+    _plan_results(plan, [i for i in usable if i.kind in RESULT_KINDS], indexes, planned)
     for objdir, obj in sorted(labels.items()):
-        label = obj if list(labels.values()).count(obj) == 1 else f"{obj} · {objdir.parent.name}"
+        label = obj if list(labels.values()).count(obj) == 1 else \
+            f"{obj} · {objdir.parents[2].name} · {st.session_title(objdir.parent)}"
         plan.objects[label] = objdir
 
     if inside:
@@ -1277,19 +1288,100 @@ def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Opt
             if bad:
                 plan.warnings.append(PlanWarning("creator", {"creator": bad, "source": source.name}))
     plan.warnings += calibration_warnings(plan)
+    plan.warnings += _session_warnings(plan, tied)
     return plan
 
 
-def _plan_results(plan: ImportPlan, items: list, choices: dict, indexes: dict, planned: dict) -> None:
-    """Apilados y procesadas → ``<sesión>/<OBJETO>/stacked|processed/``."""
+def session_exists(base: Path, camera: str, year: str, name: str) -> Optional[Path]:
+    """La carpeta de ese año y cámara que ya se llama ``name`` (sin distinguir mayúsculas, ni si su fecha lleva
+    guiones)."""
+    def key(text: str):
+        parsed = st.parse_session_name(text, year)
+        return tuple((p or "").casefold() for p in parsed) if parsed else text.casefold()
+
+    try:
+        return next((p for p in (Path(base) / camera / year).iterdir() if key(p.name) == key(name)), None)
+    except OSError:
+        return None
+
+
+def sessions_for(plan: ImportPlan, seg) -> list:
+    """Sesiones que se ofrecen a ``seg``, la más reciente primero: las de su cámara y año. Si lo importado empieza en
+    enero, también la que empezó en diciembre del año anterior (una sesión queda en el año en que empieza)."""
+    def fits(s) -> bool:
+        if s.camera != seg.camera:
+            return False
+        if s.year == seg.year:
+            return True
+        return (seg.first[5:7] == "01" and s.year == str(int(seg.year) - 1)
+                and (s.date[5:7] == "12" or s.last_night[:4] == seg.year))
+    return sorted((s for s in plan.sessions if fits(s)),
+                  key=lambda s: (s.last_night, s.date, str(s.path).lower()), reverse=True)
+
+
+def _resolve_session(plan: ImportPlan, seg, choices: dict, names: dict) -> None:
+    """Destino de ``seg``: la sesión elegida (de su cámara y año), una nueva, o lo que falta para decidirlo. Si no hay
+    ninguna de esa cámara y año, es nueva sin preguntar."""
+    typed = names.get(seg.sid)
+    if typed is not None:
+        seg.suffix, seg.typed = st.slug(typed), True
+    else:
+        from .catalog import Catalog
+        from .equipment import short_name
+        known = {t.slug: t.name for t in Catalog(plan.base).telescopes()}
+        seg.suffix = short_name(known.get(seg.telescope, seg.telescope)) if seg.telescope else ""
+        seg.typed = False
+    choice = choices.get(seg.sid)
+    mine = {str(s.path): s for s in sessions_for(plan, seg)}
+    if choice and str(choice) in mine:
+        seg.path, seg.ready = mine[str(choice)].path, True
+        return
+    if choice != ss.NEW and mine:
+        plan.blockers.append(tr("Elige una sesión existente o crea una nueva para {c}.",
+                                "Choose an existing session or create a new one for {c}.", c=seg.camera))
+        return
+    seg.new = True
+    name = st.session_name(seg.first, seg.suffix)
+    if not seg.telescope:
+        plan.blockers.append(tr("Elige el telescopio / lente de la sesión nueva de {c}.",
+                                "Choose the telescope / lens of the new {c} session.", c=seg.camera))
+    elif not seg.suffix:
+        plan.blockers.append(tr("Escribe el nombre de la sesión de {c}.", "Type the name of the {c} session.", c=seg.camera))
+    elif session_exists(plan.base, seg.camera, seg.year, name) is not None:
+        plan.blockers.append(tr("Ya existe la sesión {s} en {c} {y}: elige otro nombre o selecciónala.",
+                                "Session {s} already exists in {c} {y}: choose another name or select it.",
+                                s=name, c=seg.camera, y=seg.year))
+    else:
+        seg.ready = True
+
+
+def _session_warnings(plan: ImportPlan, items: list) -> list:
+    """Equipos mezclados en una cámara y, al añadir a una sesión existente, otra focal o noches lejanas (solo avisan)."""
+    out: list = []
+    known = {s.path: s for s in plan.sessions}
+    for seg in plan.segments:
+        focals = [g.focal for g in plan.trains if g.camera == seg.camera and g.focal]
+        if len(focals) > 1:
+            out.append(PlanWarning("mixed_focal", {"camera": seg.camera, "focal": ", ".join(map(str, sorted(focals)))}))
+        session = known.get(seg.path)
+        if session is None:
+            continue
+        checked = ImportPlan(base=plan.base, move=plan.move)
+        _for_session(checked, [i for i in items if i.camera == seg.camera], session)
+        out += [w for w in checked.warnings if w.code in ("session_focal", "session_nights")]
+    return out
+
+
+def _plan_results(plan: ImportPlan, items: list, indexes: dict, planned: dict) -> None:
+    """Apilados y procesadas → ``<sesión>/<OBJETO>/stacked|processed/``, sin preguntar."""
     from .aliases import load as load_aliases
     base = plan.base
     book = load_aliases(base)
-    lights: dict = {}                          # objeto → sesiones que reciben (o ya tienen) sus lights de esta vez
+    lights: dict = {}                          # objeto → sesiones que reciben sus lights de esta vez
     for e in plan.entries:
         if e.item.kind == KIND_LIGHT:
             session = base.joinpath(*e.dest.relative_to(base).parts[:3])
-            lights.setdefault(e.item.obj, set()).add(session)
+            lights.setdefault(e.item.obj, {})[session] = e.item.night
     by_obj: dict = {}
     for it in items:
         by_obj.setdefault(it.obj, []).append(it)
@@ -1297,23 +1389,16 @@ def _plan_results(plan: ImportPlan, items: list, choices: dict, indexes: dict, p
         if plan.target is not None:
             session = plan.target
         else:
-            own = sorted(lights.get(obj, set()))
-            has = [s.path for s in plan.sessions if any(book.id_of(s.path / n) == obj for n in s.objects)]
-            new = [plan.session_dir(seg) for seg in plan.segments if seg.path is None]
-            group = ResultGroup(obj, len(lot), list(dict.fromkeys(own + has + new + [s.path for s in plan.sessions])))
-            plan.results.append(group)
-            picked = next((o for o in group.options if str(o) == str(choices.get(obj))), None)
-            sure = own if own else has                       # solo se propone si no hay duda
-            group.choice = picked or (sure[0] if len(sure) == 1 else None)
-            if group.choice is None:
-                plan.blockers.append(
-                    tr("Elige la sesión de los apilados / procesadas de {o}.",
-                       "Choose the session for the stacks / processed images of {o}.", o=obj) if group.options else
-                    tr("No hay ninguna sesión donde guardar los apilados / procesadas de {o}: importa antes (o a la vez) "
-                       "sus lights.", "There is no session to keep the stacks / processed images of {o}: import its "
-                       "lights first (or at the same time).", o=obj))
+            own = lights.get(obj, {})
+            has = sorted((s for s in plan.sessions if any(book.id_of(s.path / n) == obj for n in s.objects)),
+                         key=lambda s: s.last_night)
+            only = [plan.session_dir(s) for s in plan.segments if s.ready] if len(plan.segments) == 1 else []
+            session = max(own, key=own.get) if own else has[-1].path if has else only[0] if only else None
+            plan.results.append(ResultGroup(obj, len(lot), session))
+            if session is None:
+                if all(s.ready for s in plan.segments):       # si falta elegir sesión, aún no se sabe
+                    plan.warnings.append(PlanWarning("results_no_session", {"obj": obj}))
                 continue
-            session = group.choice
         camera = session.relative_to(base).parts[0]
         if camera not in indexes:
             indexes[camera] = _names_index(base / camera) if (base / camera).is_dir() else {}
@@ -1397,7 +1482,7 @@ def calibration_warnings(plan: ImportPlan) -> list[PlanWarning]:
     out: list[PlanWarning] = []
     lights: dict = {}                    # carpeta de sesión → filtros de sus lights
     flats: dict = {}
-    for e in plan.entries:
+    for e in plan.to_write:
         if e.item.kind == KIND_LIGHT:
             lights.setdefault(e.dest.parents[3], set()).add(filter_folder(e.item.filter))   # <obj>/light/<f>/x
         elif e.item.kind == KIND_FLAT:
@@ -1411,11 +1496,8 @@ def calibration_warnings(plan: ImportPlan) -> list[PlanWarning]:
                 if header is not None:
                     have.add(filter_folder(str(header.get("FILTER") or "").strip()))
         for filt in sorted(filters - have, key=str.lower):
-            out.append(PlanWarning("missing_flats", {"filter": filt, "session": session.name}))
-    for seg in plan.segments:
-        if seg.calib_only:
-            out.append(PlanWarning("flats_previous", {"nights": ", ".join(sorted(seg.calib_only)),
-                                                      "session": plan.session_dir(seg).name}))
+            out.append(PlanWarning("missing_flats", {"filter": filt,
+                                                     "session": f"{session.parent.parent.name} / {st.session_title(session)}"}))
     light_sizes = {e.item.naxis for e in plan.entries if e.item.kind == KIND_LIGHT and e.item.naxis}
     if light_sizes:
         seen = set()
@@ -1681,9 +1763,18 @@ def _update_catalog(plan: ImportPlan, rep: ImportReport) -> None:
             aliased = names.get(ident, "").casefold() == folder.name.casefold()
             if aliased or rel.casefold() in noted:
                 catalog.set_alias_folder(rel, ident if aliased else None)
+        created = {s.camera for s in plan.segments if s.new}
+        for camera in list(created):                          # dos focales con el mismo tubo: no se recuerda
+            mine = [g for g in plan.trains if g.camera == camera and g.focal]
+            if len(mine) > 1 and len({g.choice for g in mine}) == 1:
+                created.discard(camera)
         for g in plan.trains:
-            if g.choice:
+            if g.choice and g.camera in created:              # en una existente no se preguntó el equipo
                 catalog.remember(g.camera, g.focal, *g.choice)
+        for seg in plan.segments:
+            folder = plan.session_dir(seg)
+            if seg.new and folder.is_dir():                   # el nombre es libre: se apunta el telescopio
+                catalog.set_session_scope(folder.relative_to(plan.base).as_posix(), seg.telescope)
         if indexed:
             touched = {session_folder(plan.base, p) for p in rep.new_paths + rep.removed_paths}
             catalog.update_sessions(sorted(touched - {None}))

@@ -71,9 +71,12 @@ for lang in ("es", "en"):
     dlg.go_summary()
     check(wait(lambda: dlg.pages.currentIndex() == PAGE_SUMMARY), f"[{lang}] resumen")
     check(saved.get("library_base") == str(base), f"[{lang}] librería recordada")
-    txt = dlg.summary_view.toPlainText()
-    check("IC342" in txt and "M74" in txt and "00_MASTER_CALIBRATION" in txt and "Session_" in txt,
-          f"[{lang}] resumen lista sesiones, objetos y calibración maestra")
+    txt, detail = dlg.summary_label.text(), dlg.detail_label.text()
+    check("IC342" in txt and "M74" in txt and "00_MASTER_CALIBRATION" not in txt and "00_MASTER_CALIBRATION" in detail
+          and "Session_" in detail and dlg.detail_label.isHidden(), f"[{lang}] resumen de una línea y detalle plegado")
+    box = next(iter(dlg.session_boxes.values()))
+    check(len(dlg.session_boxes) == 1 and box.rb_new.isChecked() and box.name_edit.text() == "T854"
+          and len(box.prefix.text()) == len("Session_MMDD_") and not box.recent, f"[{lang}] sin sesiones: nueva, con el telescopio")
     check(len(dlg.train_combos) == 1 and next(iter(dlg.train_combos.values())).currentData() == "T854",
           f"[{lang}] tubo propuesto por FOCALLEN, confirmable")
     check(dlg.btn_go.isEnabled(), f"[{lang}] botón de ejecutar")
@@ -123,6 +126,10 @@ for lang in ("es", "en"):
     d3.go_summary()
     check(wait(lambda: d3.pages.currentIndex() == PAGE_SUMMARY and d3.train_combos), f"[{lang}] resumen genérico")
     check(not d3.btn_go.isEnabled(), f"[{lang}] sin tubo no se importa")
+    for ui in d3.session_boxes.values():          # con sesiones de ese año, el telescopio sale al elegir «Crear nueva»
+        if not ui.rb_new.isChecked():
+            ui.rb_new.click()
+    check(wait(lambda: d3._worker is None), f"[{lang}] crear nueva sesión")
     for _ in range(5):
         app.processEvents()
     check(all(w.isVisible() for w in d3.train_combos.values()), f"[{lang}] controles de confirmación visibles")
@@ -130,7 +137,7 @@ for lang in ("es", "en"):
     tel.setCurrentIndex(tel.findData("T854"))
     tel.activated.emit(tel.currentIndex())
     check(wait(lambda: d3.btn_go.isEnabled()), f"[{lang}] con el tubo elegido se puede importar")
-    check("IC342" in d3.summary_view.toPlainText(), f"[{lang}] resumen con el nombre escrito")
+    check("IC342" in d3.summary_label.text(), f"[{lang}] resumen con el nombre escrito")
     for _ in range(5):
         app.processEvents()          # los controles de confirmación se muestran en el siguiente ciclo
     if OUT:

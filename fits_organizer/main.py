@@ -3057,13 +3057,14 @@ def main() -> int:
     splash.done("settings")
     splash.run("catalogs", _load_catalogs)
     try:
-        show_library(arg if arg is not None and arg.is_dir() else None, splash)
+        window = show_library(arg if arg is not None and arg.is_dir() else None, splash)
     except Exception as exc:  # noqa: BLE001 - sin pantalla principal no hay app: se explica y se sale
         error_log.write(traceback.format_exc())
         QMessageBox.critical(None, APP_NAME, tr("No se pudo abrir la app: {e}", "The app could not be opened: {e}",
                                                 e=exc))
         return 1
     watch_drives()
+    QTimer.singleShot(0, window.offer_session_rename)       # sesiones con el nombre largo: se pregunta
     return app.exec()
 
 

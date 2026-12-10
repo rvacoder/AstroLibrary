@@ -8,7 +8,7 @@ Nombres y rutas de la **librería**. Sin Qt ni disco (salvo comprobar si una car
         _catalog/library.db, backups/                 catálogo (``catalog.py``) y respaldos
         <CÁMARA>/
             00_MASTER_CALIBRATION/<AAAA-MM>/{Bias,Darks}/
-            <AAAA>/Session_<AAAA-MM-DD>_<TUBO>[_<REDUCTOR>]/
+            <AAAA>/Session_<MMDD>_<NOMBRE>/
                 Flats/  DarkFlats/
                 <OBJETO>/{light/<FILTRO>,all,rejected,stacked,processed}/
 """
@@ -32,7 +32,10 @@ STACKED_DIR, PROCESSED_DIR = "stacked", "processed"
 SESSION_RESULT_DIRS = (STACKED_DIR, PROCESSED_DIR, "procesados")   # i18n: ok
 OBJECT_SUBDIRS = ("light", "all", "rejected", STACKED_DIR, PROCESSED_DIR)
 
-_SESSION_RE = re.compile(r"^Session_(\d{4}-\d{2}-\d{2})_([^_]+)(?:_([^_]+))?$")
+# ``Session_MMDD_<nombre>``: el año es el de la carpeta que la contiene (el de la primera noche). Las de versiones
+# anteriores, con el año en el nombre (``AAAA-MM-DD`` o ``AAAAMMDD``), siguen valiendo.
+_SESSION_RE = re.compile(r"^Session_(?:(?P<y>\d{4})(?P<sep>-?)(?P<m>\d{2})(?P=sep)(?P<d>\d{2})"
+                         r"|(?P<sm>0[1-9]|1[0-2])(?P<sd>0[1-9]|[12]\d|3[01]))_(?P<name>[^_]+)(?:_(?P<red>[^_]+))?$")
 _YEAR_RE = re.compile(r"^\d{4}$")
 _VENDOR_WORDS = {"zwo", "touptek", "pro", "camera", "ccd", "cmos"}
 
@@ -62,14 +65,40 @@ def camera_slug(instrume: str, bayer: str = "") -> str:
     return name
 
 
-def session_name(date: str, telescope: str, reducer: Optional[str] = None) -> str:
-    return SESSION_PREFIX + date + "_" + telescope + ("_" + reducer if reducer else "")
+def session_prefix(date: str) -> str:
+    """``2024-01-04`` → ``Session_0104_``: la parte fija; detrás va el nombre que elija el usuario."""
+    return SESSION_PREFIX + date[5:].replace("-", "") + "_"
 
 
-def parse_session_name(name: str) -> Optional[tuple[str, str, Optional[str]]]:
-    """``(fecha de inicio, tubo, reductor | None)`` o ``None``."""
+def session_name(date: str, suffix: str, reducer: Optional[str] = None) -> str:
+    return session_prefix(date) + suffix + ("_" + reducer if reducer else "")
+
+
+def with_year(name: str, year: str) -> str:
+    """``Session_0104_RC8 (2026)``: para donde no se ve la carpeta del año."""
+    return f"{name} ({year})" if year else name
+
+
+def session_title(folder: Path) -> str:
+    """Lo mismo a partir de la carpeta ``…/<año>/Session_…``."""
+    folder = Path(folder)
+    return with_year(folder.name, folder.parent.name)
+
+
+def is_long_session(name: str) -> bool:
+    """¿Sesión con el año en el nombre (formato anterior)?"""
     m = _SESSION_RE.match(name)
-    return (m.group(1), m.group(2), m.group(3)) if m else None
+    return bool(m and m["y"])
+
+
+def parse_session_name(name: str, year: str = "") -> Optional[tuple[str, str, Optional[str]]]:
+    """``(fecha de inicio «AAAA-MM-DD», nombre o tubo, reductor | None)`` o ``None``. ``year``: el de la carpeta que
+    la contiene (las que llevan el año en el nombre usan el suyo)."""
+    m = _SESSION_RE.match(name)
+    if not m:
+        return None
+    month, day = m["m"] or m["sm"], m["d"] or m["sd"]
+    return f"{m['y'] or year or '0000'}-{month}-{day}", m["name"], m["red"]
 
 
 def is_year(name: str) -> bool:

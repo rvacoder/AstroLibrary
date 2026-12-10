@@ -5,7 +5,8 @@ import_dialog.py
 Diálogo «Importar»: trae las tomas nuevas (USB del ASIAIR / Stellavita o cualquier carpeta) a la librería.
 
 Pasos: 1) elegir origen (modo Automático = unidades detectadas, modo Manual = arrastrar o elegir carpeta) y qué
-importar y copiar / mover → 2) resumen obligatorio, donde se **confirman el telescopio / lente y la sesión** →
+importar y copiar / mover → 2) último paso obligatorio: por cada cámara, **una sesión existente** de ese año o
+**crear una nueva** (ahí se elige el telescopio / lente y el nombre), bajo un resumen de una línea →
 3) progreso (hilo aparte, cancelable) → 4) informe. No analiza nada: eso se hace en la Biblioteca, un objeto cada vez.
 El trabajo lo hace ``importer.py`` (sin Qt).
 """
@@ -18,13 +19,15 @@ import threading
 import traceback
 from collections import Counter
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Callable, Optional
 
-from PySide6.QtCore import QThread, Qt, Signal
+from PySide6.QtCore import QThread, QTimer, Qt, Signal
+from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QCompleter, QDialog, QDialogButtonBox,
-                               QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGridLayout,
+                               QDoubleSpinBox, QFileDialog, QFormLayout, QFrame,
                                QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox,
-                               QProgressBar, QPushButton, QRadioButton, QStackedWidget, QTextBrowser,
+                               QProgressBar, QPushButton, QRadioButton, QScrollArea, QStackedWidget, QTextBrowser,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from . import error_log
@@ -219,7 +222,8 @@ class ImportDialog(QDialog):
         self.session = Path(session) if session else None      # «Importar a esta sesión»
         self._target = None                                    # catalog.Session leída del disco
         self.setWindowTitle(tr("Importar tomas", "Import frames") if self.session is None else
-                            tr("Importar a la sesión {s}", "Import into session {s}", s=self.session.name))
+                            tr("Importar a la sesión {s}", "Import into session {s}",
+                               s=im.st.session_title(self.session)))
         self.resize(1020, 760)
         self.setSizeGripEnabled(True)
         self._save = save_settings
@@ -237,11 +241,16 @@ class ImportDialog(QDialog):
         self._sessions: Optional[list] = None       # sesiones que ya hay en la librería (se leen una vez)
         self._ran = False                           # se llegó a ejecutar
         self._noobj: dict = {}                      # (tipo, None) → nombre escrito para los que no tienen objeto
-        self._result_choices: dict = {}             # objeto → sesión de sus apilados / procesadas
+        self._names: dict = {}                      # sid → nombre escrito para la sesión nueva
+        self._rebuild = True                        # al replanificar, ¿rehacer los controles?
+        self._expanded: set = set()                 # cámaras con «Ver todas» abierto
+        self._typing = QTimer(self)                  # se replanifica al dejar de escribir
+        self._typing.setSingleShot(True)
+        self._typing.setInterval(400)
+        self._typing.timeout.connect(lambda: self._replan(rebuild=False))
         self._preparing = False                     # soltado sobre una sesión: leyendo, antes de confirmar
         self._dropped = False
         self._stop = False                          # el usuario canceló mientras se preparaba
-        self._known: list = []                      # sesiones que ofrece el selector (catalog.Session)
         self.base = Path(settings["library_base"]) if settings.get("library_base") else None
         self._remembered = settings.get("import_action") in (im.ACTION_COPY, im.ACTION_MOVE) \
             and bool(settings.get("import_remember"))
@@ -263,59 +272,7 @@ class ImportDialog(QDialog):
         """``Cámara / año / Session_…``"""
         return " / ".join(self.session.parts[-3:])
 
-    # ------------------------------------------------- sesión de destino #
-    def _build_session_box(self) -> QWidget:
-        """Detección automática (por defecto), las 3 sesiones más recientes u otra cualquiera."""
-        box = QFrame()
-        box.setObjectName("panel")
-        box.setStyleSheet("QLabel { background: transparent; }")
-        lay = QVBoxLayout(box)
-        lay.setSpacing(4)
-        title = QLabel(tr("Sesión de destino", "Destination session"))
-        title.setStyleSheet("font-weight: 600;")
-        lay.addWidget(title)
-        self.session_group = QButtonGroup(self)
-        self.rb_auto_session = QRadioButton(tr("Detectar sesión automáticamente", "Detect the session automatically"))
-        self.rb_auto_session.setChecked(True)
-        self.session_group.addButton(self.rb_auto_session)
-        lay.addWidget(self.rb_auto_session)
-        self._load_equipment()
-        if self.base is not None and self.base.is_dir():
-            self._known = sorted(Catalog(self.base).indexed_sessions(),
-                                 key=lambda s: (s.last_night, s.date, str(s.path).lower()), reverse=True)
-        self.recent_radios: list = []                # [(radio, ruta)]
-        for s in self._known[:3]:
-            radio = QRadioButton(self._session_label(s, "\n"))
-            radio.setToolTip(s.name)
-            self.session_group.addButton(radio)
-            self.recent_radios.append((radio, s.path))
-            lay.addWidget(radio)
-        row = QHBoxLayout()
-        self.rb_other_session = QRadioButton(tr("Otra sesión…", "Another session…"))
-        self.session_group.addButton(self.rb_other_session)
-        self.session_combo_all = QComboBox()
-        self.session_combo_all.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.session_combo_all.setMinimumContentsLength(30)
-        for s in self._known:
-            self.session_combo_all.addItem(self._session_label(s), str(s.path))
-        self._widen_popup(self.session_combo_all)
-        row.addWidget(self.rb_other_session)
-        row.addWidget(self.session_combo_all, 1)
-        lay.addLayout(row)
-        lay.addStretch(1)
-        self.rb_other_session.setVisible(bool(self._known))
-        self.session_combo_all.setVisible(bool(self._known))
-        if self.session is not None:                 # «Importar a esta sesión»: ya viene elegida
-            radio = next((r for r, p in self.recent_radios if p == self.session), None)
-            if radio is None:
-                self.session_combo_all.setCurrentIndex(max(self.session_combo_all.findData(str(self.session)), 0))
-                radio = self.rb_other_session
-            radio.setChecked(True)
-        self.session_combo_all.setEnabled(self.rb_other_session.isChecked())
-        self.session_group.buttonClicked.connect(lambda _b: self._on_session_picked())
-        self.session_combo_all.currentIndexChanged.connect(lambda _i: self._on_session_picked())
-        return box
-
+    # --------------------------------------------------------- sesiones #
     def _load_equipment(self) -> None:
         """Nombres y focales de los tubos y reductores del catálogo, para rotular las sesiones."""
         catalog = Catalog(self.base) if self.base is not None and self.base.is_dir() else None
@@ -332,24 +289,13 @@ class ImportDialog(QDialog):
                  f"{focal:.0f} mm" if focal else ""]
         return " · ".join(p for p in parts if p)
 
-    def _session_label(self, s, sep: str = "  —  ") -> str:
-        """Primero el equipo (así se reconoce una sesión) y después, más corto, la fecha y los objetos."""
+    def _session_label(self, s) -> str:
+        """El nombre de la sesión (lo elige el usuario) y, para reconocerla, su telescopio, sus noches y objetos."""
         night = s.date if s.last_night in ("", s.date) else f"{s.date} … {s.last_night}"
         names = sorted(s.objects, key=str.lower)
         objects = ", ".join(names[:3]) + (f", +{len(names) - 3}" if len(names) > 3 else "")
-        return (self._equipment_text(s.camera, s.telescope, s.reducer, s.focal) + sep
-                + " · ".join(p for p in (night, objects) if p))
-
-    def _folder_label(self, path: Path) -> str:
-        """Lo mismo a partir de la ruta de una sesión (que puede no existir todavía)."""
-        parsed = im.st.parse_session_name(path.name)
-        if not parsed:
-            return " / ".join(path.parts[-3:])
-        known = next((s for s in self._known if s.path == path), None)
-        if known is not None:
-            return self._session_label(known)
-        date, telescope, reducer = parsed
-        return self._equipment_text(path.parent.parent.name, telescope, reducer) + "  —  " + date
+        equipment = self._equipment_text("", s.telescope, s.reducer, s.focal)
+        return im.st.with_year(s.name, s.year) + "  —  " + " · ".join(p for p in (equipment, night, objects) if p)
 
     @staticmethod
     def _widen_popup(combo: QComboBox) -> None:
@@ -357,23 +303,10 @@ class ImportDialog(QDialog):
         if combo.count():
             combo.view().setMinimumWidth(combo.view().sizeHintForColumn(0) + 30)
 
-    def _chosen_session(self) -> Optional[Path]:
-        if self.rb_other_session.isChecked():
-            data = self.session_combo_all.currentData()
-            return Path(data) if data else None
-        return next((p for r, p in self.recent_radios if r.isChecked()), None)
-
-    def _on_session_picked(self) -> None:
-        self.session_combo_all.setEnabled(self.rb_other_session.isChecked())
-        session = self._chosen_session()
-        if session != self.session:
-            self.session, self._target = session, None
-            self._set_title()
-        self._update_next()
-
     def _set_title(self) -> None:
         self.setWindowTitle(tr("Importar tomas", "Import frames") if self.session is None else
-                            tr("Importar a la sesión {s}", "Import into session {s}", s=self.session.name))
+                            tr("Importar a la sesión {s}", "Import into session {s}",
+                               s=im.st.session_title(self.session)))
 
     def _build_tips_box(self) -> QWidget:
         box = QFrame()
@@ -423,34 +356,24 @@ class ImportDialog(QDialog):
             return ""
         tied = [i for i in items if i.kind in (im.KIND_LIGHT, im.KIND_FLAT, im.KIND_DARKFLAT)]
         cameras = Counter(i.camera if i.instrume else camera for i in tied)
-        lines = ["⛔ " + tr("La sesión elegida es de la cámara {c} y hay archivos de otra cámara ({o}). Selecciona una "
-                            "sesión válida o usa la importación sugerida.",
+        lines = ["⛔ " + tr("La sesión elegida es de la cámara {c} y hay archivos de otra cámara ({o}). Usa la "
+                            "importación sugerida o desmárcalos.",
                             "The chosen session belongs to camera {c} and some files come from another camera ({o}). "
-                            "Choose a valid session or use the suggested import.",
-                            c=camera, o=", ".join(sorted(other)))]
-        lines.append(tr("Importación sugerida (detección automática):", "Suggested import (automatic detection):"))
-        for name, count in sorted(cameras.items()):
-            nights = {i.night for i in tied if (i.camera if i.instrume else camera) == name}
-            near = [s for s in self._known if s.camera.lower() == name.lower() and any(
-                ss._distance(ss.Segment(s.camera, s.telescope, s.reducer, s.first_night, s.last_night), n)
-                <= ss.GAP_DAYS for n in nights)]
-            where = " · ".join(self._session_label(s) for s in near[:2]) if near else \
-                tr("sesión nueva", "new session")
-            lines.append(f"    {name} ({count}) → {where}")
+                            "Use the suggested import or uncheck them.", c=camera, o=", ".join(sorted(other)))]
+        lines.append(tr("Importación sugerida (cada cámara a su sesión):", "Suggested import (each camera to its session):"))
+        lines += [f"    {name} ({count})" for name, count in sorted(cameras.items())]
         return "\n".join(lines)
 
     def use_suggestion(self) -> None:
-        self.rb_auto_session.setChecked(True)
-        self._on_session_picked()
+        self.session, self._target = None, None
+        self._set_title()
+        self._update_next()
         self.go_summary()
 
     def _build_select(self) -> QWidget:
         page = QWidget()
         lay = QVBoxLayout(page)
-        top = QHBoxLayout()
-        top.addWidget(self._build_session_box(), 1)
-        top.addWidget(self._build_tips_box(), 1)
-        lay.addLayout(top)
+        lay.addWidget(self._build_tips_box())
         modes = QHBoxLayout()
         self.btn_auto = QPushButton(tr("Automático (USB / discos externos)", "Automatic (USB / external drives)"))
         self.btn_manual = QPushButton(tr("Manual (arrastrar o elegir carpeta)", "Manual (drop or choose a folder)"))
@@ -561,17 +484,35 @@ class ImportDialog(QDialog):
     def _build_summary(self) -> QWidget:
         page = QWidget()
         lay = QVBoxLayout(page)
-        self.confirm_box = QFrame()
-        self.confirm_box.setObjectName("panel")
-        self.confirm_box.setStyleSheet("QLabel { background: transparent; }")
-        self.confirm_grid = QGridLayout(self.confirm_box)
-        self.confirm_grid.setColumnStretch(3, 1)
-        self.train_combos: dict = {}                # key → combo de telescopio / lente
-        self.session_combos: dict = {}              # sid → combo de sesión
-        self.result_combos: dict = {}               # objeto → combo de sesión de sus resultados
-        lay.addWidget(self.confirm_box)
-        self.summary_view = QTextBrowser()
-        lay.addWidget(self.summary_view, 1)
+        # todo se desplaza junto: con la ventana pequeña no se tapa nada
+        self.summary_scroll = QScrollArea()
+        self.summary_scroll.setWidgetResizable(True)
+        self.summary_scroll.setFrameShape(QFrame.NoFrame)
+        content = QWidget()
+        body = QVBoxLayout(content)
+        body.setContentsMargins(0, 0, 6, 0)
+        head = QHBoxLayout()
+        self.summary_label = self._rich_label()
+        self.btn_detail = QPushButton()
+        self.btn_detail.setCheckable(True)
+        self.btn_detail.toggled.connect(self._show_detail)
+        head.addWidget(self.summary_label, 1)
+        head.addWidget(self.btn_detail, 0, Qt.AlignTop)
+        body.addLayout(head)
+        self.detail_label = self._rich_label()
+        body.addWidget(self.detail_label)
+        self.confirm_box = QWidget()
+        self.confirm_lay = QVBoxLayout(self.confirm_box)
+        self.confirm_lay.setContentsMargins(0, 0, 0, 0)
+        self.train_combos: dict = {}                # cámara → combo de telescopio / lente de su sesión nueva
+        self.session_boxes: dict = {}               # cámara → controles de su sesión
+        body.addWidget(self.confirm_box)
+        self.notes_label = self._rich_label()
+        body.addWidget(self.notes_label)
+        body.addStretch(1)
+        self.summary_scroll.setWidget(content)
+        lay.addWidget(self.summary_scroll, 1)
+        self._show_detail(False)
         # soltado sobre una sesión: copiar o mover se elige aquí
         self.drop_action = QWidget()
         al = QHBoxLayout(self.drop_action)
@@ -599,6 +540,17 @@ class ImportDialog(QDialog):
         row.addWidget(self.btn_go)
         lay.addLayout(row)
         return page
+
+    @staticmethod
+    def _rich_label() -> QLabel:
+        label = QLabel()
+        label.setTextFormat(Qt.RichText)
+        label.setWordWrap(True)
+        return label
+
+    def _show_detail(self, on: bool) -> None:
+        self.detail_label.setVisible(on)
+        self.btn_detail.setText(("▾ " if on else "▸ ") + tr("Ver detalle", "Show details"))
 
     def _build_progress(self) -> QWidget:
         page = QWidget()
@@ -639,7 +591,7 @@ class ImportDialog(QDialog):
         elige copiar o mover y se ven sesión, objetos, cámara, filtros y avisos. Nada se toca sin confirmar."""
         self._preparing = self._dropped = True
         self.prog_title.setText(tr("Revisando lo que se importará a la sesión {s}…",
-                                   "Checking what will be imported into session {s}…", s=self.session.name))
+                                   "Checking what will be imported into session {s}…", s=im.st.session_title(self.session)))
         self.prog_file.setText("")
         self.prog_stats.setText("")
         self.prog_bar.setRange(0, 0)
@@ -669,35 +621,6 @@ class ImportDialog(QDialog):
         """Archivos sin objeto a los que no se les ha escrito uno: no se importarán."""
         return sum(1 for i in (self._scan.items if self._scan else [])
                    if i.kind in _NEEDS_OBJECT and i.obj is None and not self._noobj.get((i.kind, None)))
-
-    def _detected_html(self) -> str:
-        """Lo que dicen los propios archivos: objeto, tipo, cámara, filtro y noches."""
-        e = html.escape
-        rows: dict = {}
-        for i in self._items:
-            camera = i.camera if i.instrume else tr("sin dato", "no data")
-            key = (i.obj or "—", _kind_text(i.kind), camera, i.filter or "—")
-            row = rows.setdefault(key, [0, set()])
-            row[0] += 1
-            row[1].add(i.night)
-        h = [f"<p><b>{e(tr('Detectado en los archivos', 'Detected in the files'))}</b> — " + e(tr(
-            "cada toma va al objeto que indica su archivo, no a la carpeta donde la soltaste.",
-            "each frame goes to the target its file says, not to the folder you dropped it on.")) + "</p>"]
-        h.append("<table cellpadding='4' cellspacing='0' width='100%'><tr style='background:#2a3045'>"
-                 + "".join(f"<th align='left'>{e(t)}</th>" for t in (
-                     tr("Objeto", "Target"), tr("Tipo", "Type"), tr("Cámara", "Camera"), tr("Filtro", "Filter"),
-                     tr("Archivos", "Files"), tr("Noches", "Nights"))) + "</tr>")
-        for key, (count, nights) in sorted(rows.items()):
-            cells = [*key, str(count), ", ".join(sorted(nights))]
-            h.append("<tr>" + "".join(f"<td>{e(str(c))}</td>" for c in cells) + "</tr>")
-        h.append("</table>")
-        if self._unnamed():
-            h.append("<p style='color:#e8a33d'>⚠ " + e(plural(
-                self._unnamed(), "{n} archivo sin objeto: no se importa («← Volver» para escribir su nombre).",
-                "{n} archivos sin objeto: no se importan («← Volver» para escribir su nombre).",
-                "{n} file without a target: not imported (“← Back” to type its name).",
-                "{n} files without a target: not imported (“← Back” to type their name).")) + "</p>")
-        return "".join(h)
 
     # -------------------------------------------------------- origen #
     def _on_mode(self, idx: int) -> None:
@@ -784,7 +707,8 @@ class ImportDialog(QDialog):
         self._scan = None
         self._source = src
         self._noobj = {}
-        self._result_choices = {}
+        self._names, self._choices = {}, {}
+        self._expanded = set()
         self.scan_label.setText(tr("Buscando archivos FITS…", "Looking for FITS files…"))
         self.btn_scan_cancel.setVisible(True)
         self._update_next()
@@ -940,13 +864,16 @@ class ImportDialog(QDialog):
         self.scan_label.setText(tr("Preparando el resumen…", "Preparing the summary…"))
         self._replan()
 
-    def _replan(self) -> None:
-        """(Re)hace el plan con el equipo y las sesiones confirmados hasta ahora."""
+    def _replan(self, rebuild: bool = True) -> None:
+        """(Re)hace el plan con el equipo y las sesiones confirmados hasta ahora. ``rebuild``: rehacer los controles
+        (al escribir un nombre no, para no quitar el cursor)."""
+        self._typing.stop()
+        self._rebuild = rebuild
         items, scan, src, base = self._items, self._scan, self._source, self.base
         move = self.action() == im.ACTION_MOVE
         trains, choices, known = dict(self._trains), dict(self._choices), self._sessions
         session, target = self.session, self._target
-        result_choices = dict(self._result_choices)
+        names = dict(self._names)
 
         def work(progress, cancelled):
             if session is not None:
@@ -955,7 +882,7 @@ class ImportDialog(QDialog):
             cameras = None if any(i.kind in im.RESULT_KINDS for i in items) else {i.camera for i in items}
             sessions = known if known is not None else find_sessions(base, cameras)
             return im.build_plan(items, base, move, scan=scan, source=src, trains=trains, choices=choices,
-                                 sessions=sessions, result_choices=result_choices)
+                                 sessions=sessions, names=names)
 
         self.btn_go.setEnabled(False)
         self._run(work, self._plan_ready)
@@ -967,13 +894,22 @@ class ImportDialog(QDialog):
             self._target = plan.sessions[0]
         self._describe_scan(self._scan)
         self._update_next()
-        self._fill_confirm(plan)
-        self.summary_view.setHtml(self._summary_html(plan))
+        if self._rebuild or set(self.session_boxes) != {s.sid for s in plan.segments}:
+            scroll = self.summary_scroll.verticalScrollBar().value()
+            self._fill_confirm(plan)
+            QTimer.singleShot(0, lambda: self.summary_scroll.verticalScrollBar().setValue(scroll))
+        else:
+            for seg in plan.segments:
+                self._show_name(self.session_boxes[seg.sid], seg)
+        pending = self._pending(plan)
+        self.summary_label.setText(self._summary_html(plan, pending))
+        self.detail_label.setText(self._detail_html(plan, pending))
+        self.notes_label.setText(self._notes_html(plan, pending))
         if plan.move:
             self.btn_go.setText(tr("Mover {n} archivos (borra del origen)", "Move {n} files (deletes from the source)",
-                                   n=len(plan.to_write) + len(plan.skipped)))
+                                   n=len(pending) + len(plan.skipped)))
         else:
-            self.btn_go.setText(tr("Copiar {n} archivos", "Copy {n} files", n=len(plan.to_write)))
+            self.btn_go.setText(tr("Copiar {n} archivos", "Copy {n} files", n=len(pending)))
         self.btn_go.setEnabled(plan.ok and (bool(plan.to_write) or plan.move and bool(plan.skipped)))
         self.drop_action.setVisible(self._dropped)
         if self._dropped:
@@ -990,95 +926,145 @@ class ImportDialog(QDialog):
 
     # ------------------------------------- confirmar equipo y sesión #
     def _fill_confirm(self, plan: im.ImportPlan) -> None:
-        grid = self.confirm_grid
-        while grid.count():
-            w = grid.takeAt(0).widget()
+        while self.confirm_lay.count():
+            w = self.confirm_lay.takeAt(0).widget()
             if w is not None:
                 w.hide()
                 w.deleteLater()
-        self.train_combos, self.session_combos, self.result_combos = {}, {}, {}
-        self.confirm_box.setVisible(bool(plan.trains or plan.results))
-        if not (plan.trains or plan.results):
+        self.train_combos, self.session_boxes = {}, {}
+        self.confirm_box.setVisible(bool(plan.segments))
+        if not plan.segments:
             return
-        catalog = Catalog(plan.base)
-        telescopes = catalog.telescopes()
+        telescopes = Catalog(plan.base).telescopes()
         self._load_equipment()                       # puede haber tubos recién añadidos
-        title = QLabel(tr("Confirma el equipo y la sesión", "Confirm the equipment and the session")
-                       if plan.trains else tr("Confirma la sesión", "Confirm the session"))
-        title.setStyleSheet("font-weight: 600;")
-        grid.addWidget(title, 0, 0, 1, 4)
-        row = 1
-        for g in plan.trains:
-            focal = f"{g.focal} mm" if g.focal else tr("sin FOCALLEN", "no FOCALLEN")
-            grid.addWidget(QLabel(f"{g.camera} · {focal} · " + plural(g.frames, "{n} toma", "{n} tomas",
-                                                                      "{n} frame", "{n} frames")), row, 0)
-            tel = QComboBox()
-            tel.addItem(tr("Elige el telescopio / lente…", "Choose the telescope / lens…"), None)
-            for t in telescopes:
-                tel.addItem(f"{t.name} ({t.focal_mm:g} mm)", t.slug)
-            tel.addItem(tr("Nuevo telescopio / lente…", "New telescope / lens…"), "+")
-            if g.choice:
-                tel.setCurrentIndex(max(tel.findData(g.choice[0]), 0))
-            tel.activated.connect(lambda _i, key=g.key: self._on_equipment(key))
-            grid.addWidget(tel, row, 1, 1, 2)
-            self.train_combos[g.key] = tel
-            row += 1
         for seg in plan.segments:
-            nights = sorted(seg.nights)
-            span = nights[0] if len(nights) == 1 else f"{nights[0]} … {nights[-1]}"
-            grid.addWidget(QLabel(tr("Noches {n} → sesión", "Nights {n} → session", n=span)), row, 0)
-            combo = QComboBox()
-            same = [x for x in plan.sessions if (x.camera, x.telescope) == (seg.camera, seg.telescope)]
-            for x in same:
-                combo.addItem(tr("Existente: {s}", "Existing: {s}", s=self._session_label(x)), str(x.path))
-                combo.setItemData(combo.count() - 1, x.name, Qt.ToolTipRole)
-            fresh = seg.path is None
-            name = plan.session_dir(seg).name if fresh else im.st.session_name(nights[0], seg.telescope)
-            if not any(x.name == name for x in same):
-                focal = next((g.focal for g in plan.trains if g.camera == seg.camera and g.choice
-                              and g.choice[0] == seg.telescope), None)
-                combo.addItem(tr("Nueva: {s}", "New: {s}", s=self._equipment_text(
-                    seg.camera, seg.telescope, None, focal) + "  —  " + nights[0]), ss.NEW)
-                combo.setItemData(combo.count() - 1, name, Qt.ToolTipRole)
-            combo.setCurrentIndex(max(combo.findData(ss.NEW if fresh else str(seg.path)), 0))
-            self._widen_popup(combo)
-            combo.activated.connect(lambda _i, sid=seg.sid: self._on_session(sid))
-            grid.addWidget(combo, row, 1, 1, 2)
-            self.session_combos[seg.sid] = combo
-            row += 1
-        for g in plan.results:
-            grid.addWidget(QLabel(tr("Apilados / procesadas de {o} → sesión", "Stacks / processed of {o} → session",
-                                     o=g.obj)), row, 0)
-            combo = QComboBox()
-            combo.addItem(tr("Elige la sesión…", "Choose the session…"), None)
-            for path in g.options:
-                label = self._folder_label(path)
-                combo.addItem(label if path.is_dir() else tr("Nueva: {s}", "New: {s}", s=label), str(path))
-                combo.setItemData(combo.count() - 1, " / ".join(path.parts[-3:]), Qt.ToolTipRole)
-            if g.choice is not None:
-                combo.setCurrentIndex(max(combo.findData(str(g.choice)), 0))
-            self._widen_popup(combo)
-            combo.activated.connect(lambda _i, obj=g.obj: self._on_result_session(obj))
-            grid.addWidget(combo, row, 1, 1, 2)
-            self.result_combos[g.obj] = combo
-            row += 1
+            self.confirm_lay.addWidget(self._session_box(plan, seg, telescopes))
 
-    def _on_equipment(self, key: str) -> None:
-        tel = self.train_combos[key]
+    def _session_box(self, plan: im.ImportPlan, seg, telescopes: list) -> QWidget:
+        """Una cámara: las sesiones que ya tiene ese año (las 3 más recientes y «Ver todas») o crear una nueva, que es
+        donde se eligen el telescopio / lente y el nombre."""
+        box = QFrame()
+        box.setObjectName("panel")
+        box.setStyleSheet("QLabel, QRadioButton, QWidget#plain { background: transparent; } "
+                          "QLineEdit { border: 1px solid palette(mid); border-radius: 4px; padding: 2px 6px; }")
+        lay = QVBoxLayout(box)
+        lay.setSpacing(5)
+        title = QLabel(tr("Sesión de {c} · {y}", "{c} session · {y}", c=seg.camera, y=seg.year))
+        title.setStyleSheet("font-weight: 600;")
+        lay.addWidget(title)
+        ui = SimpleNamespace(recent=[], others=[], btn_all=None, more=None)
+        group = QButtonGroup(box)
+        mine = im.sessions_for(plan, seg)
+
+        def radio(s, layout) -> QRadioButton:
+            button = QRadioButton(f"{s.camera} - {s.year} - {s.name}".replace("&", "&&"))
+            button.setToolTip(self._session_label(s))
+            group.addButton(button)
+            layout.addWidget(button)
+            return button
+
+        if not mine:
+            none = QLabel(tr("No hay sesiones de {c} en {y}: se creará una.",
+                             "There are no {c} sessions in {y}: one will be created.", c=seg.camera, y=seg.year))
+            none.setObjectName("muted")
+            lay.addWidget(none)
+        ui.recent = [(radio(s, lay), s.path) for s in mine[:3]]
+        if len(mine) > 3:
+            ui.more = QWidget()
+            ui.more.setObjectName("plain")
+            rest = QVBoxLayout(ui.more)
+            rest.setContentsMargins(0, 0, 0, 0)
+            rest.setSpacing(5)
+            ui.others = [(radio(s, rest), s.path) for s in mine[3:]]
+            ui.btn_all = QPushButton()
+            ui.btn_all.setCheckable(True)
+            ui.btn_all.toggled.connect(lambda on, c=seg.camera: self._show_all(c, on))
+            lay.addWidget(ui.more)
+            lay.addWidget(ui.btn_all, 0, Qt.AlignLeft)
+        ui.rb_new = QRadioButton(tr("Crear nueva sesión", "Create a new session"))
+        group.addButton(ui.rb_new)
+        lay.addWidget(ui.rb_new)
+
+        ui.new_panel = QWidget()
+        ui.new_panel.setObjectName("plain")
+        form = QFormLayout(ui.new_panel)
+        form.setContentsMargins(24, 0, 0, 0)
+        mine_trains = [g for g in plan.trains if g.camera == seg.camera]
+        ui.tel = QComboBox()
+        ui.tel.addItem(tr("Elige el telescopio / lente…", "Choose the telescope / lens…"), None)
+        for t in telescopes:
+            ui.tel.addItem(f"{t.name} ({t.focal_mm:g} mm)", t.slug)
+        ui.tel.addItem(tr("Nuevo telescopio / lente…", "New telescope / lens…"), "+")
+        if seg.telescope:
+            ui.tel.setCurrentIndex(max(ui.tel.findData(seg.telescope), 0))
+        ui.tel.activated.connect(lambda _i, c=seg.camera: self._on_equipment(c))
+        focals = ", ".join(f"{g.focal} mm" for g in mine_trains if g.focal)
+        form.addRow(tr("Telescopio / lente", "Telescope / lens") + (f" ({focals})" if focals else ""), ui.tel)
+        row = QHBoxLayout()
+        ui.prefix = QLabel()
+        ui.name_edit = QLineEdit(seg.suffix)
+        ui.name_edit.setPlaceholderText(tr("el nombre que quieras (por defecto, el telescopio abreviado)",
+                                           "any name you like (the telescope, shortened, by default)"))
+        row.addWidget(ui.prefix)
+        row.addWidget(ui.name_edit, 1)
+        form.addRow(tr("Nombre", "Name"), row)
+        ui.result = QLabel()
+        ui.result.setObjectName("muted")
+        form.addRow("", ui.result)
+        lay.addWidget(ui.new_panel)
+        self._show_name(ui, seg)
+
+        if seg.new:
+            ui.rb_new.setChecked(True)
+        elif seg.path is not None:
+            for button, path in ui.recent + ui.others:
+                if path == seg.path:
+                    button.setChecked(True)
+                    if (button, path) in ui.others:
+                        self._expanded.add(seg.camera)
+        ui.new_panel.setVisible(ui.rb_new.isChecked())
+        group.buttonClicked.connect(lambda _b, sid=seg.sid: self._on_session(sid))
+        ui.name_edit.textChanged.connect(lambda text, sid=seg.sid: self._on_name(sid, text))
+        self.session_boxes[seg.sid] = ui
+        self.train_combos[seg.camera] = ui.tel
+        if ui.btn_all is not None:
+            ui.btn_all.setChecked(seg.camera in self._expanded)
+            self._show_all(seg.camera, ui.btn_all.isChecked())
+        return box
+
+    def _show_name(self, ui, seg) -> None:
+        ui.prefix.setText(im.st.session_prefix(seg.first))
+        name = im.st.session_name(seg.first, seg.suffix) if seg.suffix else "—"
+        ui.result.setText(f"{seg.camera} - {seg.year} - {name}")
+
+    def _show_all(self, camera: str, on: bool) -> None:
+        ui = self.session_boxes[camera]
+        (self._expanded.add if on else self._expanded.discard)(camera)
+        ui.more.setVisible(on)
+        n = len(ui.recent) + len(ui.others)
+        ui.btn_all.setText(tr("▾ Ver solo las recientes", "▾ Show recent only") if on else
+                           tr("▸ Ver todas ({n})", "▸ Show all ({n})", n=n))
+
+    def _on_equipment(self, camera: str) -> None:
+        tel = self.train_combos[camera]
         if tel.currentData() == "+":
-            self._new_equipment(key)
+            self._new_equipment(camera)
             return
-        if tel.currentData() is None:
-            self._trains.pop(key, None)
-        else:
-            self._trains[key] = (tel.currentData(), None)
-        self._choices.clear()
-        self._result_choices.clear()
+        self._set_telescope(camera, tel.currentData())
+
+    def _set_telescope(self, camera: str, slug: Optional[str]) -> None:
+        for g in self._plan.trains:
+            if g.camera == camera:
+                if slug is None:
+                    self._trains.pop(g.key, None)
+                else:
+                    self._trains[g.key] = (slug, None)
+        self._choices[camera] = ss.NEW
         self._replan()
 
-    def _new_equipment(self, key: str) -> None:
-        group = next(g for g in self._plan.trains if g.key == key)
-        dlg = self.equipment_dialog(False, float(group.focal or 0))
+    def _new_equipment(self, camera: str) -> None:
+        focal = next((g.focal for g in self._plan.trains if g.camera == camera and g.focal), 0)
+        dlg = self.equipment_dialog(False, float(focal))
         if not dlg.exec():
             self._fill_confirm(self._plan)
             return
@@ -1089,20 +1075,25 @@ class ImportDialog(QDialog):
                                 tr("Ese nombre no es válido.", "That name is not valid."))
             self._fill_confirm(self._plan)
             return
-        self._trains[key] = (new, None)
-        self._choices.clear()
-        self._replan()
+        self._set_telescope(camera, new)
 
     def equipment_dialog(self, reducer: bool, value: float) -> EquipmentDialog:
         return EquipmentDialog(self, reducer, value)
 
     def _on_session(self, sid: str) -> None:
-        self._choices[sid] = self.session_combos[sid].currentData()
+        ui = self.session_boxes[sid]
+        if ui.rb_new.isChecked():
+            self._choices[sid] = ss.NEW
+        else:
+            self._choices[sid] = next((str(p) for r, p in ui.recent + ui.others if r.isChecked()), None)
         self._replan()
 
-    def _on_result_session(self, obj: str) -> None:
-        self._result_choices[obj] = self.result_combos[obj].currentData()
-        self._replan()
+    def _on_name(self, sid: str, text: str) -> None:
+        self._names[sid] = text
+        self._choices[sid] = ss.NEW
+        self.session_boxes[sid].rb_new.setChecked(True)
+        self.btn_go.setEnabled(False)               # hasta comprobar el nombre
+        self._typing.start()
 
     def _destinations(self, plan: im.ImportPlan) -> list:
         """[(carpeta relativa, tipo, archivos, bytes)] de lo que se importará."""
@@ -1114,46 +1105,112 @@ class ImportDialog(QDialog):
             row[3] += e.item.size
         return [rows[k] for k in sorted(rows)]
 
-    def _summary_html(self, plan: im.ImportPlan) -> str:
+    def _pending(self, plan: im.ImportPlan) -> list:
+        """Lo elegido que no está ya en la librería (se sepa o no todavía a qué sesión va)."""
+        there = {id(entry.item) for entry in plan.skipped}
+        return [i for i in self._items if id(i) not in there]
+
+    def _summary_html(self, plan: im.ImportPlan, pending: list) -> str:
+        """Una línea: qué entra."""
         e = html.escape
-        h = [f"<h2>{e(tr('Resumen de la importación', 'Import summary'))}</h2>"]
+        lights = [i for i in pending if i.kind == im.KIND_LIGHT]
+        results = sum(1 for i in pending if i.kind in im.RESULT_KINDS)
+        calib = len(pending) - len(lights) - results
+        parts = []
+        if lights:
+            parts.append(f"{len(lights)} lights")
+        if calib:
+            parts.append(tr("{n} de calibración", "{n} calibration", n=calib))
+        if results:
+            parts.append(tr("{n} apilados / procesadas", "{n} stacks / processed", n=results))
+        names = sorted({i.obj for i in pending if i.obj and i.kind in (im.KIND_LIGHT, *im.RESULT_KINDS)}, key=str.lower)
+        if names:
+            shown = ", ".join(names[:6]) + (f", +{len(names) - 6}" if len(names) > 6 else "")
+            parts.insert(0, shown)
+        text = " · ".join(parts) + " — " + im.human_size(sum(i.size for i in pending)) if parts \
+            else tr("nada nuevo", "nothing new")
+        h = ["<b>" + e(tr("Lo que se va a importar:", "What will be imported:")) + "</b> " + e(text)]
+        if plan.skipped:
+            h.append(e(tr("Ya están en la librería y no se repiten: {n}.",
+                          "Already in the library, not repeated: {n}.", n=len(plan.skipped))))
+        if self.session is not None:
+            h.append("<b>" + e(tr("Sesión de destino:", "Destination session:")) + "</b> " + e(self._session_text()))
+        return "<br>".join(h)
+
+    def _table(self, headers: list, rows: list, right: int) -> str:
+        """``right``: a partir de qué columna se alinea a la derecha."""
+        e = html.escape
+        color = self.palette().color(QPalette.Button).name()           # del tema elegido
+        h = [f"<table cellpadding='4' cellspacing='0' width='100%'><tr style='background:{color}'>"]
+        h += [f"<th align='{'right' if k >= right else 'left'}'>{e(t)}</th>" for k, t in enumerate(headers)]
+        h.append("</tr>")
+        for row in rows:
+            h.append("<tr>" + "".join(f"<td align='{'right' if k >= right else 'left'}'>{e(str(c))}</td>"
+                                      for k, c in enumerate(row)) + "</tr>")
+        h.append("</table>")
+        return "".join(h)
+
+    def _detail_html(self, plan: im.ImportPlan, pending: list) -> str:
+        """Una fila por objeto con números y, debajo, las carpetas de destino."""
+        e = html.escape
+        h = []
+        if self._dropped:
+            h.append("<p>" + e(tr("Cada toma va al objeto que indica su archivo, no a la carpeta donde la soltaste.",
+                                  "Each frame goes to the target its file says, not to the folder you dropped it on.")) + "</p>")
+        counts: dict = {}
+        calib = 0
+        for it in pending:
+            if it.kind == im.KIND_LIGHT:
+                counts.setdefault(it.obj, [0, 0])[0] += 1
+            elif it.kind in im.RESULT_KINDS:
+                counts.setdefault(it.obj, [0, 0])[1] += 1
+            else:
+                calib += 1
+        rows = [(name, lights or "—", "—", other or "—") for name, (lights, other) in sorted(counts.items())]
+        if calib:
+            rows.append((tr("Flats, darks y bias", "Flats, darks and bias"), "—", calib, "—"))
+        if rows:
+            h.append(self._table([tr("Objeto", "Target"), "Lights", tr("Calibración", "Calibration"),
+                                  tr("Apilados / procesadas", "Stacks / processed")], rows, 1))
         h.append("<p><b>" + e(tr("Acción:", "Action:")) + "</b> " + e(
             tr("MOVER: tras verificar cada archivo en destino se borra del origen.", "MOVE: after verifying each file at the destination it is deleted from the source.")
-            if plan.move else tr("copiar (el origen no se toca).", "copy (the source is left untouched).")) + "</p>")
-        h.append("<p><b>" + e(tr("Librería:", "Library:")) + "</b> " + e(str(plan.base)) + "</p>")
-        if self.session is not None:
-            h.append("<p><b>" + e(tr("Sesión de destino:", "Destination session:")) + "</b> "
-                     + e(self._session_text()) + "</p>")
-        if self._dropped:
-            h.append(self._detected_html())
-            h.append("<p></p>")
-        h.append("<table cellpadding='4' cellspacing='0' width='100%'><tr style='background:#2a3045'>"
-                 f"<th align='left'>{e(tr('Destino en la librería', 'Destination in the library'))}</th>"
-                 f"<th align='left'>{e(tr('Tipo', 'Type'))}</th>"
-                 f"<th align='right'>{e(tr('Archivos', 'Files'))}</th><th align='right'>{e(tr('Tamaño', 'Size'))}</th></tr>")
-        for folder, kind, files, size in self._destinations(plan):
-            h.append(f"<tr><td>{e(folder)}</td><td>{e(_kind_text(kind))}</td><td align='right'>{files}</td>"
-                     f"<td align='right'>{e(im.human_size(size))}</td></tr>")
-        h.append("</table>")
-        h.append("<p>" + e(tr("A escribir: {n} archivos, {s}.", "To write: {n} files, {s}.",
-                              n=len(plan.to_write), s=im.human_size(plan.bytes_to_write))) + "<br>"
-                 + e(tr("Espacio libre en destino: {s}.", "Free space at the destination: {s}.", s=im.human_size(plan.free_bytes))) + "<br>"
-                 + e(tr("Se saltan por repetidos (el mismo archivo ya está, no se sobrescribe): {n}.",
-                        "Skipped as repeated (the same file is already there, never overwritten): {n}.", n=len(plan.skipped))) + "</p>")
-        if plan.move:
-            n_del = len(plan.to_write) + len(plan.skipped)
-            h.append("<p style='color:#e8a33d'>" + e(tr(
-                "Se borrarán del origen hasta {n} archivos, y solo los que queden verificados en destino (copiados, o ya existentes e idénticos). "
-                "Lo que falle se queda en el origen. No se tocan logs ni otras carpetas.",
-                "Up to {n} files will be deleted from the source, and only those verified at the destination (copied, or already present and identical). "
-                "Anything that fails stays on the source. Logs and other folders are not touched.", n=n_del)) + "</p>")
-        for w in plan.warnings:
-            h.append("<p style='color:#e8a33d'>⚠ " + e(w.text()) + "</p>")
+            if plan.move else tr("copiar (el origen no se toca).", "copy (the source is left untouched).")) + "<br><b>"
+            + e(tr("Librería:", "Library:")) + "</b> " + e(str(plan.base)) + "<br>"
+            + e(tr("Espacio libre en destino: {s}.", "Free space at the destination: {s}.", s=im.human_size(plan.free_bytes))) + "</p>")
+        destinations = [(folder, _kind_text(kind), files, im.human_size(size))
+                        for folder, kind, files, size in self._destinations(plan)]
+        if destinations:
+            h.append(self._table([tr("Destino en la librería", "Destination in the library"), tr("Tipo", "Type"),
+                                  tr("Archivos", "Files"), tr("Tamaño", "Size")], destinations, 2))
+        if any(not s.ready for s in plan.segments):
+            h.append("<p>" + e(tr("Faltan carpetas hasta que elijas la sesión.",
+                                  "Some folders are missing until you choose the session.")) + "</p>")
+        return "".join(h)
+
+    def _notes_html(self, plan: im.ImportPlan, pending: list) -> str:
+        """Lo que impide importar y los avisos: solo si los hay."""
+        e = html.escape
+        h = []
+        if self._unnamed():
+            h.append("<p style='color:#e8a33d'>⚠ " + e(plural(
+                self._unnamed(), "{n} archivo sin objeto: no se importa («← Volver» para escribir su nombre).",
+                "{n} archivos sin objeto: no se importan («← Volver» para escribir su nombre).",
+                "{n} file without a target: not imported (“← Back” to type its name).",
+                "{n} files without a target: not imported (“← Back” to type their name).")) + "</p>")
         for b in plan.blockers:
             h.append("<p style='color:#ff6b6b'>⛔ " + e(b) + "</p>")
-        if not plan.entries and not plan.blockers:
+        if plan.move:
+            n_del = len(pending) + len(plan.skipped)
+            h.append("<p style='color:#e8a33d'>⚠ " + e(tr(
+                "MOVER: se borrarán del origen hasta {n} archivos, y solo los que queden verificados en destino (copiados, "
+                "o ya existentes e idénticos). Lo que falle se queda en el origen.",
+                "MOVE: up to {n} files will be deleted from the source, and only those verified at the destination (copied, "
+                "or already present and identical). Anything that fails stays on the source.", n=n_del)) + "</p>")
+        for w in plan.warnings:
+            h.append("<p style='color:#e8a33d'>⚠ " + e(w.text()) + "</p>")
+        if not pending and not plan.skipped and not plan.blockers:
             h.append("<p style='color:#ff6b6b'>" + e(tr("No hay nada que importar con esa selección.", "There is nothing to import with that selection.")) + "</p>")
-        elif not plan.to_write and not plan.blockers:
+        elif not pending and not plan.blockers:
             h.append("<p>" + e(tr("Todo está ya en la librería.", "Everything is already in the library.")) + "</p>")
         return "".join(h)
 

@@ -96,7 +96,7 @@ def _equipment(obj) -> list[str]:
     camera = obj.camera or ", ".join(sorted({s.camera for s in obj.shots if s.camera}))
     if camera:
         lines.append(tr("Cámara: {c}", "Camera: {c}", c=camera))
-    tube = " · ".join(p for p in session[1:] if p) if session else \
+    tube = obj.gear or " · ".join(p for p in session[1:] if p) if session else \
         ", ".join(sorted({s.telescope for s in obj.shots if s.telescope}))
     focals = [s.focal for s in obj.shots if s.focal]
     if focals:
@@ -119,7 +119,7 @@ def build_text(obj: "lib.LibraryObject", disk: Disk, ident: str = "", others: tu
     else:
         out.append(tr("Objeto: {n}", "Object: {n}", n=obj.name))
     if obj.session:
-        out.append(tr("Sesión: {s}", "Session: {s}", s=obj.session))
+        out.append(tr("Sesión: {s}", "Session: {s}", s=st.with_year(obj.session, obj.year)))
     out += _equipment(obj)
     nights = sorted(obj.total.nights)
     if nights:

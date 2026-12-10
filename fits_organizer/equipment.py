@@ -280,6 +280,34 @@ def telescope_catalog(path: Path = TELESCOPES_PATH) -> list[tuple[str, Optional[
         return []
 
 
+def short_name(name: str, brands: Optional[list] = None) -> str:
+    """Nombre del telescopio / lente abreviado, para proponerlo en la carpeta de una sesión nueva:
+    ``William Optics – RedCat 51`` → ``WORedCat51``. La marca de varias palabras queda en sus iniciales, la de una se
+    conserva (sin guiones: ``SkyWatcher``) y el modelo va sin espacios ni signos (el punto decimal se queda:
+    ``0.8x``) ni las aclaraciones entre paréntesis. Sin «–», la marca solo se reconoce si está en el catálogo."""
+    text = re.sub(r"\([^()]*\)?", " ", str(name or "")).strip()
+    parts = re.split(r"\s*[–—]\s*|\s+-\s+", text, maxsplit=1)
+    brand, model = parts if len(parts) == 2 else ("", text)
+    if len(parts) != 2:
+        if brands is None:
+            brands = {label.split(" – ")[0] for label, _focal in telescope_catalog()}
+        for known in sorted(brands, key=len, reverse=True):
+            words = r"[\s\-]+".join(map(re.escape, re.split(r"[\s\-]+", known)))
+            match = re.match(words + r"(?=\s|$)", text, re.IGNORECASE)
+            if match and text[match.end():].strip():
+                brand, model = known, text[match.end():]
+                break
+    def clean(part: str) -> str:
+        plain = unicodedata.normalize("NFKD", part).encode("ascii", "ignore").decode()
+        return re.sub(r"[^A-Za-z0-9.]+", "", re.sub(r"(?<!\d)\.|\.(?!\d)", "", plain))
+
+    words = brand.split()
+    brand = "".join(w[0].upper() for w in words) if len(words) > 1 else brand
+    model = re.sub(r"\bf/(?=\d)", "f", model)
+    model = "-".join(map(clean, model.split("/")))                 # «II / III» → «II-III»
+    return (clean(brand) + model).strip(".-")[:48]
+
+
 _DB: Optional[EquipmentDB] = None
 
 
