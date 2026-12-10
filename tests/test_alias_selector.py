@@ -84,11 +84,12 @@ if SHOTS:
 
 # ------------------------------------------------------------------ alias #
 catalog = cat.Catalog(base)
-for bad in ("a/b", "CON", "light", "x.", "_x", "M31", ""):
+for bad in ("a/b", "CON", "light", "x.", "_x", ""):
     check(not al.plan_rename(base, last / "IC1805", bad).ok, f"nombre rechazado {bad!r}")
 (sessions[0] / "Ocupado").mkdir()
 (sessions[0] / "Ocupado" / "nota.txt").write_text("x")
 check(not al.plan_rename(base, last / "IC1805", "Ocupado").ok, "colisión con una carpeta existente")
+check(not al.plan_rename(base, last / "IC1805", "M31").ok, "M31 ya está en una de sus sesiones")
 check(all((s / "IC1805").is_dir() for s in sessions) and not catalog.aliases(), "nada cambió")
 (sessions[0] / "Ocupado" / "nota.txt").unlink()
 (sessions[0] / "Ocupado").rmdir()
@@ -135,6 +136,45 @@ check(not undo.errors and not list(base.rglob("Corazon")) and (last / "Heart").i
 back = al.plan_rename(base, last / "Heart", "IC1805")
 check(back.ok and not al.apply_rename(back) and not catalog.aliases() and (last / "IC1805").is_dir(), "volver al ID")
 win.close()
+
+# ------------------------------------------- nombres repetidos entre sesiones #
+other = tmp / "repetidos"
+one, two, three = (other / "ATR2600C" / "2026" / f"Session_2026-{d}_T854" for d in ("08-01", "09-01", "10-01"))
+frame(one / "IC1805" / "light" / "Ha", "IC1805", "2026-08-01")
+frame(two / "Mel15" / "light" / "Ha", "Mel15", "2026-09-01")
+frame(three / "M31" / "light" / "Ha", "M31", "2026-10-01")
+cat.Catalog(other).refresh()
+
+
+def rename(folder, name):
+    p = al.plan_rename(other, folder, name)
+    return p.ok and not al.apply_rename(p)
+
+
+check(rename(one / "IC1805", "Melotte 15"), "«Melotte 15» se admite")
+book = al.load(other)
+check(book.id_of(one / "Melotte 15") == "IC1805" and book.id_of(two / "Mel15") == "Mel15", "cada una con su ID")
+check(rename(two / "Mel15", "Melotte 15") and (one / "Melotte 15").is_dir() and (two / "Melotte 15").is_dir(),
+      "mismo nombre en sesiones distintas")
+book = al.load(other)
+check(book.id_of(one / "Melotte 15") == "IC1805" and book.id_of(two / "Melotte 15") == "Mel15", "no se mezclan")
+check(rename(one / "Melotte 15", "Corazon") and (two / "Melotte 15").is_dir() and (one / "Corazon").is_dir(),
+      "renombrar uno no toca al otro")
+check(rename(one / "Corazon", "M31") and (three / "M31").is_dir(), "la designación de otro, en otra sesión")
+book = al.load(other)
+check(book.id_of(one / "M31") == "IC1805" and book.id_of(three / "M31") == "M31", "M31 de verdad sigue siendo M31")
+mix = tmp / "mismo"
+frame(mix / "sequence" / "M31" / "Light", "M31", "2026-08-01")
+scan = im.scan_paths([mix], tz=timezone.utc)
+plan = im.build_plan(scan.items, other, False, scan=scan, target=cat.read_session(one))
+check(not plan.ok and "otro objeto" in plan.blockers[0], f"M31 no entra en la carpeta de IC1805 {plan.blockers}")
+cat.Catalog(other).add_telescope("T854", 854)
+frame(mix / "sequence" / "IC1805" / "Light", "IC1805", "2027-03-02")
+scan = im.scan_paths([mix / "sequence" / "IC1805"], tz=timezone.utc)
+plan = im.build_plan(scan.items, other, False, scan=scan)
+rep = im.execute_plan(plan)
+new = plan.entries[0].dest.parents[2]
+check(not rep.errors and new.name == "M31" and al.load(other).id_of(new) == "IC1805", "sesión nueva: alias y su ID")
 
 # ----------------------------------------------------- selector de sesión #
 catalog.refresh()

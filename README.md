@@ -316,8 +316,8 @@ MyLibrary/
   the camera calibration). Frames from another camera are blocked; a different focal length or distant nights only warn.
 - **Target alias** (right-click a target → **Rename (alias)…**, or `F2`): renames its folder, in every session that has
   it, after a confirmation (`IC1805` → `Heart`). The alias is remembered: new frames of that target go to the aliased
-  folder, and you can search by alias or ID. To go back, type the ID. Nothing is renamed if the name is not valid or such
-  a folder already exists.
+  folder, and you can search by alias or ID. To go back, type the ID. The same name can be used in
+  different sessions; nothing is renamed only if the name is not valid or that folder already exists in the session.
 - On **processed** folders, the number in the tree is how many files they hold.
 - **🔍 Analyze Lights** (or a double-click on a target or filter) opens the **Analyzer** for **one** target: Blink viewer
   and analysis. It opens at 80 % of the main window, which stays locked until you close it. `F5` reads the library again.

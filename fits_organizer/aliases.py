@@ -8,6 +8,10 @@ La relación ``ID → alias`` se guarda en ``library.db`` (tabla ``aliases``, se
 librería: renombrar cambia la carpeta del objeto en **todas** sus sesiones, e Importar sigue mandando las tomas de ese
 ID a la carpeta con el alias. El ID es el que sale de los archivos (``importer.normalize_object``).
 
+Los nombres **pueden repetirse** entre sesiones (dos objetos con el mismo alias, o un alias igual a la designación de
+otro objeto); solo no puede haber dos carpetas con el mismo nombre en una sesión. Por eso la tabla ``alias_folders``
+anota de qué ID es cada carpeta (ver ``Book.id_of``).
+
 Renombrar es todo o nada: primero se comprueban todos los destinos; si algo falla a medias, se deshace.
 """
 
@@ -33,14 +37,37 @@ _RESERVED = {n.lower() for n in (*st.OBJECT_SUBDIRS, *st.SESSION_CALIB_DIRS, *st
                                  st.MASTER_DIR, "organized", "previews")} | im.GENERIC_DIRS
 
 
-def object_id(name: str, aliases: dict) -> str:
-    """ID de objeto de un nombre: si es el alias de alguno, ese ID; si no, el propio nombre normalizado."""
-    clean = im.normalize_object(name) or str(name)
-    key = clean.casefold()
-    for ident, alias in aliases.items():
-        if (im.normalize_object(alias) or alias).casefold() == key:
+@dataclass
+class Book:
+    """Los alias de una librería."""
+    base: Path
+    names: dict = field(default_factory=dict)       # ID → alias
+    folders: dict = field(default_factory=dict)     # carpeta relativa (sin mayúsculas) → ID
+
+    def key(self, folder: Path) -> str:
+        return Path(folder).relative_to(self.base).as_posix().casefold()
+
+    def id_of(self, folder: Path) -> str:
+        """ID del objeto de una carpeta: el anotado; si no hay nota y el nombre es el alias de un solo objeto (y no
+        una designación de catálogo), ese; si no, el propio nombre normalizado."""
+        folder = Path(folder)
+        try:
+            ident = self.folders.get(self.key(folder))
+        except ValueError:
+            ident = None
+        if ident:
             return ident
-    return clean
+        low = folder.name.casefold()
+        owners = [i for i, a in self.names.items() if a.casefold() == low]
+        if len(owners) == 1 and not im._CATALOG_RE.match(folder.name):
+            return owners[0]
+        return im.normalize_object(folder.name) or folder.name
+
+
+def load(base: Path) -> Book:
+    catalog = cat.Catalog(base)
+    return Book(Path(base), catalog.aliases(),
+                {path.casefold(): ident for path, ident in catalog.alias_folders().items()})
 
 
 def object_folders(base: Path) -> list[Path]:
@@ -72,7 +99,7 @@ class RenamePlan:
         return not self.errors
 
 
-def _name_error(name: str, ident: str) -> str:
+def _name_error(name: str) -> str:
     if not name:
         return tr("Escribe un nombre.", "Type a name.")
     if _INVALID.search(name):
@@ -89,33 +116,22 @@ def _name_error(name: str, ident: str) -> str:
     if name.lower() in _RESERVED or im.strip_angle(name) != name:
         return tr("La app usa ese nombre para otra cosa (carpetas de tomas, calibración o ángulo de cámara).",
                   "The app uses that name for something else (frame or calibration folders, or camera angle).")
-    if im._CATALOG_RE.match(name) and im.normalize_object(name) != ident:
-        return tr("«{n}» es la designación de otro objeto de catálogo.",
-                  "“{n}” is the designation of another catalog object.", n=name)
     return ""
 
 
 def plan_rename(base: Path, folder: Path, name: str) -> RenamePlan:
     """Qué carpetas se renombrarían al poner ``name`` como alias del objeto de ``folder``. No modifica nada."""
     base, folder = Path(base), Path(folder)
-    aliases = cat.Catalog(base).aliases()
-    ident = object_id(folder.name, aliases)
+    book = load(base)
+    ident = book.id_of(folder)
     name = str(name or "").strip()
     plan = RenamePlan(base, ident, name)
-    error = _name_error(name, ident)
+    error = _name_error(name)
     if error:
         plan.errors.append(error)
         return plan
-    key = (im.normalize_object(name) or name).casefold()
-    folders = object_folders(base)
-    mine = [f for f in folders if f == folder or (im.strip_angle(f.name) == f.name
-                                                   and object_id(f.name, aliases) == ident)]
-    if any(i != ident and (key == i.casefold() or key == (im.normalize_object(a) or a).casefold())
-           for i, a in aliases.items()) \
-            or any(f not in mine and object_id(f.name, aliases).casefold() == key for f in folders):
-        plan.errors.append(tr("Ya hay otro objeto con el nombre «{n}».", "Another object is already called “{n}”.",
-                              n=name))
-        return plan
+    mine = [f for f in object_folders(base) if f == folder or (im.strip_angle(f.name) == f.name
+                                                               and book.id_of(f) == ident)]
     taken: set = set()
     for old in mine:
         new = old.with_name(name)
@@ -123,11 +139,29 @@ def plan_rename(base: Path, folder: Path, name: str) -> RenamePlan:
             continue
         where = new.relative_to(base).as_posix()
         if os.path.normcase(str(new)) in taken or (new.exists() and not os.path.samefile(old, new)):
-            plan.errors.append(tr("Ya existe la carpeta {p}.", "The folder {p} already exists.", p=where))
+            plan.errors.append(tr("Ya existe la carpeta {p} en esa sesión.",
+                                  "The folder {p} already exists in that session.", p=where))
             continue
         taken.add(os.path.normcase(str(new)))
         plan.renames.append((old, new))
     return plan
+
+
+def _remember(plan: RenamePlan, done: list) -> None:
+    """Guarda el alias y de qué objeto es cada carpeta que ahora lleva ese nombre."""
+    base, ident = plan.base, plan.object_id
+    book = load(base)
+    renamed = {new for _old, new in done}
+    low = plan.name.casefold()
+    # las que ya se llamaban así y son de otro objeto: se anota el suyo para no confundirlas con este
+    others = {f: book.id_of(f) for f in object_folders(base) if f not in renamed and f.name.casefold() == low}
+    catalog = cat.Catalog(base)
+    catalog.set_alias(ident, plan.name if plan.name != ident else None)
+    for old, new in done:
+        catalog.set_alias_folder(old.relative_to(base).as_posix(), None)
+        catalog.set_alias_folder(new.relative_to(base).as_posix(), ident if plan.name != ident else None)
+    for folder, other in others.items():
+        catalog.set_alias_folder(folder.relative_to(base).as_posix(), other)
 
 
 def apply_rename(plan: RenamePlan) -> list[str]:
@@ -154,7 +188,7 @@ def apply_rename(plan: RenamePlan) -> list[str]:
             return [tr("No se pudo renombrar {p}: {e}", "Could not rename {p}: {e}", p=old, e=exc)] + undo()
         done.append((old, new))
     try:
-        cat.Catalog(plan.base).set_alias(plan.object_id, plan.name if plan.name != plan.object_id else None)
+        _remember(plan, done)
     except (OSError, sqlite3.Error) as exc:
         return [tr("No se pudo guardar el alias: {e}", "Could not save the alias: {e}", e=exc)] + undo()
     try:                          # que «Deimportar» no devuelva nada a la carpeta con el nombre anterior

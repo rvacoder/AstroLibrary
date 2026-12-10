@@ -247,26 +247,48 @@ def normalize_object(name: Optional[str]) -> Optional[str]:
     return clean or None
 
 
-def resolve_object_dir(base: Path, obj: str, alias: Optional[str] = None) -> Path:
+def resolve_object_dir(base: Path, obj: str, book=None) -> Optional[Path]:
     """Carpeta del objeto dentro de la base: reutiliza una existente con el mismo nombre normalizado
     (``IC 342``, ``ic342``…) para no duplicar objetos; si no, ``<base>/<obj>``.
-    No reutiliza carpetas con un ángulo en el nombre (``M 41_87deg``). Con ``alias`` (``aliases.py``) manda la
-    carpeta del alias, y una nueva se crea con él."""
+    No reutiliza carpetas con un ángulo en el nombre (``M 41_87deg``).
+
+    Con ``book`` (``aliases.Book``) cada carpeta es del objeto que él diga y una nueva lleva su alias. ``None`` si el
+    nombre que le toca ya lo tiene en esa sesión la carpeta de otro objeto."""
     base = Path(base)
-    wanted = ([normalize_object(alias)] if alias else []) + [obj]
+    owner = book.id_of if book is not None else (lambda p: normalize_object(p.name))
+    alias = book.names.get(obj) if book is not None else None
+    existing: dict = {}                      # nombre sin mayúsculas → ¿es de este objeto?
+    mine: list = []
     try:
         with os.scandir(base) as it:
-            found = {}
             for e in sorted(it, key=lambda x: x.name):
-                if e.is_dir(follow_symlinks=False) and not e.name.startswith(("_", ".")) \
-                        and strip_angle(e.name) == e.name:
-                    found.setdefault(normalize_object(e.name), e.name)
-        for name in wanted:
-            if name in found:
-                return base / found[name]
+                if e.is_dir(follow_symlinks=False) and not e.name.startswith(("_", ".")):
+                    own = strip_angle(e.name) == e.name and owner(base / e.name) == obj
+                    existing[e.name.casefold()] = own
+                    if own:
+                        mine.append(e.name)
     except OSError:
         pass
-    return base / (alias or obj)
+    if mine:
+        return base / (alias if alias in mine else mine[0])
+    for name in (alias, obj):
+        if name and existing.get(name.casefold()) is not False:
+            return base / name
+    return None
+
+
+def _object_folder(plan: "ImportPlan", session: Path, obj: str, book) -> Optional[Path]:
+    """``resolve_object_dir`` dentro de un plan: si dos objetos acabarían en la misma carpeta, bloquea."""
+    folder = resolve_object_dir(session, obj, book)
+    if folder is not None and plan.idents.setdefault(folder, obj) == obj:
+        return folder
+    text = tr("En la sesión {s} la carpeta que le toca a {o} es de otro objeto con ese nombre: cambia el alias "
+              "antes de importar.",
+              "In session {s} the folder for {o} belongs to another object with that name: change the alias "
+              "before importing.", s=session.name, o=obj)
+    if text not in plan.blockers:
+        plan.blockers.append(text)
+    return None
 
 
 # --------------------------------------------------------------------------- #
@@ -988,6 +1010,7 @@ class ImportPlan:
     results: list = field(default_factory=list)       # ResultGroup: sesión de los apilados / procesadas
     target: Optional[Path] = None                     # «Importar a esta sesión»: destino fijo
     sessions: list = field(default_factory=list)      # catalog.Session que ya existían (de esas cámaras)
+    idents: dict = field(default_factory=dict)        # carpeta de objeto → ID
 
     @property
     def trees(self) -> list:
@@ -1159,8 +1182,8 @@ def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Opt
             usable.append(it)
 
     catalog = Catalog(base)
-    from .aliases import object_id
-    aliases = catalog.aliases()
+    from .aliases import load as load_aliases
+    book = load_aliases(base)
     if target is not None:
         usable = _for_session(plan, usable, target)
     plan.trains, group_of = ([], {}) if target is not None else _train_groups(usable)
@@ -1211,10 +1234,11 @@ def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Opt
                 continue                          # falta elegir el telescopio
             session = target.path if target is not None else plan.session_dir(where[keys[id(it)]])
             if it.kind == KIND_LIGHT:
-                ident = object_id(it.obj, aliases)
-                objdir = resolve_object_dir(session, ident, aliases.get(ident))
+                objdir = _object_folder(plan, session, it.obj, book)
+                if objdir is None:
+                    continue
                 dest_dir = objdir / LIGHT_DIR / filter_folder(it.filter)
-                labels[objdir] = objdir.name if ident in aliases else it.obj
+                labels[objdir] = objdir.name if it.obj in book.names else it.obj
             else:
                 dest_dir = session / (st.FLATS_DIR if it.kind == KIND_FLAT else st.DARKFLATS_DIR)
         if camera not in indexes:
@@ -1254,15 +1278,14 @@ def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Opt
 
 def _plan_results(plan: ImportPlan, items: list, choices: dict, indexes: dict, planned: dict) -> None:
     """Apilados y procesadas → ``<sesión>/<OBJETO>/stacked|processed/``."""
-    from .aliases import object_id
-    from .catalog import Catalog
+    from .aliases import load as load_aliases
     base = plan.base
-    aliases = Catalog(base).aliases()
+    book = load_aliases(base)
     lights: dict = {}                          # objeto → sesiones que reciben (o ya tienen) sus lights de esta vez
     for e in plan.entries:
         if e.item.kind == KIND_LIGHT:
             session = base.joinpath(*e.dest.relative_to(base).parts[:3])
-            lights.setdefault(object_id(e.item.obj, aliases), set()).add(session)
+            lights.setdefault(e.item.obj, set()).add(session)
     by_obj: dict = {}
     for it in items:
         by_obj.setdefault(it.obj, []).append(it)
@@ -1270,9 +1293,8 @@ def _plan_results(plan: ImportPlan, items: list, choices: dict, indexes: dict, p
         if plan.target is not None:
             session = plan.target
         else:
-            ident = object_id(obj, aliases)
-            own = sorted(lights.get(ident, set()))
-            has = [s.path for s in plan.sessions if any(object_id(n, aliases) == ident for n in s.objects)]
+            own = sorted(lights.get(obj, set()))
+            has = [s.path for s in plan.sessions if any(book.id_of(s.path / n) == obj for n in s.objects)]
             new = [plan.session_dir(seg) for seg in plan.segments if seg.path is None]
             group = ResultGroup(obj, len(lot), list(dict.fromkeys(own + has + new + [s.path for s in plan.sessions])))
             plan.results.append(group)
@@ -1291,8 +1313,9 @@ def _plan_results(plan: ImportPlan, items: list, choices: dict, indexes: dict, p
         camera = session.relative_to(base).parts[0]
         if camera not in indexes:
             indexes[camera] = _names_index(base / camera) if (base / camera).is_dir() else {}
-        ident = object_id(obj, aliases)
-        objdir = resolve_object_dir(session, ident, aliases.get(ident))
+        objdir = _object_folder(plan, session, obj, book)
+        if objdir is None:
+            continue
         for it in lot:
             folder = st.STACKED_DIR if it.kind == KIND_STACKED else st.PROCESSED_DIR
             plan.entries.append(_decide(it, objdir / folder, indexes[camera], planned))
@@ -1660,6 +1683,14 @@ def _update_catalog(plan: ImportPlan, rep: ImportReport) -> None:
     catalog = Catalog(plan.base)
     indexed = catalog.exists
     try:
+        names, noted = catalog.aliases(), {p.casefold() for p in catalog.alias_folders()}
+        for folder, ident in plan.idents.items():          # de qué objeto es cada carpeta con alias
+            if not folder.is_dir():
+                continue
+            rel = folder.relative_to(plan.base).as_posix()
+            aliased = names.get(ident, "").casefold() == folder.name.casefold()
+            if aliased or rel.casefold() in noted:
+                catalog.set_alias_folder(rel, ident if aliased else None)
         for g in plan.trains:
             if g.choice:
                 catalog.remember(g.camera, g.focal, *g.choice)

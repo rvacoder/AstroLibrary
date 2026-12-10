@@ -318,7 +318,8 @@ MiLibreria/
 - **Alias de objeto** (clic derecho sobre un objeto → **Cambiar nombre (alias)…**, o `F2`): renombra su carpeta, en
   todas las sesiones donde esté, con confirmación (`IC1805` → `Corazon`). El alias se recuerda: las próximas tomas de ese
   objeto van a la carpeta con el alias, y se puede buscar por el alias o por el ID. Para volver al original, escribe el ID.
-  No se renombra nada si el nombre no vale o ya existe una carpeta así.
+  El mismo nombre puede
+  repetirse en sesiones distintas; solo no se renombra si no vale o si ya existe esa carpeta dentro de la sesión.
 - En las carpetas **processed**, la cifra del árbol es el número de archivos que contienen.
 - **🔍 Analizar Lights** (o doble clic en un objeto o filtro) abre el **Analizador** de **un** objeto: visor Blink y
   análisis. Se abre al 80 % de la ventana principal, que queda bloqueada hasta cerrarlo. `F5` vuelve a leer la librería.

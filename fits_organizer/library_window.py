@@ -172,7 +172,7 @@ class LibraryWindow(QMainWindow):
         self.base: Optional[Path] = Path(base) if base and Path(base).is_dir() else None
         self.scan: Optional[lib.LibraryScan] = None
         self.review: Optional["M.MainWindow"] = None     # ventana de revisión abierta
-        self._aliases: dict = {}                         # ID de objeto → alias (nombre de su carpeta)
+        self._aliases: Optional["al.Book"] = None        # alias de la librería que se muestra
         self._renamed: dict = {}                         # carpeta anterior → nueva, para conservar la selección
         self.offer_restore = True                        # preguntar una vez si hay tomas en all/
         self._backup_pending = False                     # tras importar, organizar o borrar
@@ -453,7 +453,8 @@ class LibraryWindow(QMainWindow):
             match = inside
             if not match and item.data(COL_NAME, KIND_ROLE) == lib.NODE_OBJECT:
                 name = Path(item.data(COL_NAME, PATH_ROLE)).name
-                match = key in lib.search_key(name) or key in lib.search_key(al.object_id(name, self._aliases))
+                match = key in lib.search_key(name) or (self._aliases is not None and key in lib.search_key(
+                    self._aliases.id_of(Path(item.data(COL_NAME, PATH_ROLE)))))
             below = [visit(item.child(i), match) for i in range(item.childCount())]
             visible = not key or match or any(below)
             item.setHidden(not visible)
@@ -854,8 +855,8 @@ class LibraryWindow(QMainWindow):
         tip = [str(node.path)]
         obj = objects.get(str(node.path)) if node.kind == lib.NODE_OBJECT else None
         if obj is not None:
-            ident = al.object_id(node.path.name, self._aliases)
-            if ident in self._aliases:
+            ident = self._aliases.id_of(node.path)
+            if ident in self._aliases.names:
                 tip.append(tr("ID del objeto: {i}", "Object ID: {i}", i=ident))
             if obj.prepared:
                 name += "  ⚠ all/"
@@ -910,7 +911,7 @@ class LibraryWindow(QMainWindow):
             selected = {now(p) for p in selected}
             expanded = {now(p): v for p, v in expanded.items()}
             self._renamed = {}
-        self._aliases = cat.Catalog(scan.base).aliases()
+        self._aliases = al.load(scan.base)
         self.tree.blockSignals(True)
         self.tree.clear()
         self._items = {}
@@ -1305,7 +1306,7 @@ class LibraryWindow(QMainWindow):
             return
         folder = Path(path)
         title = tr("Cambiar nombre (alias)", "Rename (alias)")
-        ident = al.object_id(folder.name, cat.Catalog(self.base).aliases())
+        ident = al.load(self.base).id_of(folder)
         name = self._ask_alias(title, ident, folder.name)
         if name is None or name.strip() == folder.name:
             return

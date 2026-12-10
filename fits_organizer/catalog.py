@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS objects (path TEXT PRIMARY KEY, session TEXT, camera 
 CREATE TABLE IF NOT EXISTS trains (camera TEXT, focal INTEGER, telescope TEXT, reducer TEXT,
                                    PRIMARY KEY (camera, focal));
 CREATE TABLE IF NOT EXISTS aliases (object_id TEXT PRIMARY KEY, name TEXT);
+CREATE TABLE IF NOT EXISTS alias_folders (path TEXT PRIMARY KEY, object_id TEXT);
 """
 # i18n: on
 
@@ -163,6 +164,16 @@ class Catalog:
                 con.execute("INSERT OR REPLACE INTO aliases VALUES (?, ?)", (object_id, name))
             else:
                 con.execute("DELETE FROM aliases WHERE object_id = ?", (object_id,))     # i18n: ok
+
+    def alias_folders(self) -> dict[str, str]:
+        """``{carpeta relativa: ID de objeto}`` de las carpetas con alias."""
+        return dict(self._query("SELECT path, object_id FROM alias_folders"))     # i18n: ok
+
+    def set_alias_folder(self, path: str, object_id: Optional[str]) -> None:
+        with self._db() as con:
+            con.execute("DELETE FROM alias_folders WHERE lower(path) = lower(?)", (path,))     # i18n: ok
+            if object_id:
+                con.execute("INSERT INTO alias_folders VALUES (?, ?)", (path, object_id))
 
     # ---------------------------------------------------------- índice #
     def indexed_sessions(self) -> list["Session"]:
