@@ -17,6 +17,7 @@ Reglas de seguridad:
 - Solo se escribe dentro de la librería; de la fuente solo se borra (modo mover) lo verificado en destino.
 - Nunca se sobrescribe: mismo archivo (nombre, tamaño y huella) ya presente en esa cámara → se salta; mismo nombre y
   otro contenido en la carpeta de destino → sufijo ``_1``, ``_2``…
+- Mover dentro del mismo disco es un renombrado (sin copiar). Entre discos, o al copiar:
 - Copia a ``nombre.part``, se verifica (tamaño y encabezado legible) y solo entonces se renombra.
 - Se rechazan los enlaces simbólicos que escapen de la carpeta de origen y los nombres con ``..``.
 
@@ -1270,10 +1271,13 @@ def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Opt
             "{n} archivos del origen ya están dentro de la librería: elige otro origen.",
             "{n} source file is already inside the library: pick another source.",
             "{n} source files are already inside the library: pick another source."))
-    if plan.bytes_to_write > plan.free_bytes:
+    # Mover dentro del mismo disco solo renombra: no ocupa espacio
+    needed = sum(e.item.size for e in plan.to_write
+                 if not (move and _same_volume(e.item.path, e.dest.parent)))
+    if needed > plan.free_bytes:
         plan.blockers.append(tr("No hay espacio suficiente en el destino: se necesitan {need} y quedan {free}.",
                                 "Not enough free space at the destination: {need} needed, {free} free.",
-                                need=human_size(plan.bytes_to_write), free=human_size(plan.free_bytes)))
+                                need=human_size(needed), free=human_size(plan.free_bytes)))
     if plan.renamed:
         plan.warnings.append(PlanWarning("renamed", {"n": len(plan.renamed)}))
     if plan.no_object:
@@ -1544,7 +1548,8 @@ class ImportReport:
     renamed: int = 0
     skipped: int = 0
     bytes_copied: int = 0
-    deleted: int = 0                    # borrados del origen (mover)
+    moved: int = 0                      # movidos renombrando, sin copiar (mismo disco); van también en copied/deleted
+    deleted: int = 0                    # ya no están en el origen (mover)
     kept: int = 0                       # se quedan en el origen (mover) porque no se pudo verificar / borrar
     dirs_removed: int = 0
     errors: list = field(default_factory=list)     # (ruta, texto)
@@ -1555,8 +1560,16 @@ class ImportReport:
     removed_paths: list = field(default_factory=list)  # orígenes borrados (mover); pueden estar en la librería
 
     def lines(self) -> list[str]:
-        out = [plural(self.copied, "{n} archivo copiado", "{n} archivos copiados",
-                      "{n} file copied", "{n} files copied") + f" ({human_size(self.bytes_copied)})"]
+        out = []
+        if self.moved:
+            out.append(plural(self.moved, "{n} archivo movido sin copiar (mismo disco)",
+                              "{n} archivos movidos sin copiar (mismo disco)",
+                              "{n} file moved without copying (same drive)",
+                              "{n} files moved without copying (same drive)"))
+        copied, deleted = self.copied - self.moved, self.deleted - self.moved
+        if copied or not self.moved:
+            out.append(plural(copied, "{n} archivo copiado", "{n} archivos copiados",
+                              "{n} file copied", "{n} files copied") + f" ({human_size(self.bytes_copied)})")
         if self.renamed:
             out.append(plural(self.renamed, "{n} con sufijo por nombre repetido", "{n} con sufijo por nombre repetido",
                               "{n} renamed with a suffix (same name)", "{n} renamed with a suffix (same name)"))
@@ -1565,8 +1578,8 @@ class ImportReport:
                               "{n} saltados (ya estaban en destino, mismo nombre y tamaño)",
                               "{n} skipped (already at the destination, same name and size)",
                               "{n} skipped (already at the destination, same name and size)"))
-        if self.deleted:
-            out.append(plural(self.deleted, "{n} borrado del origen tras verificarlo",
+        if deleted:
+            out.append(plural(deleted, "{n} borrado del origen tras verificarlo",
                               "{n} borrados del origen tras verificarlos",
                               "{n} deleted from the source after verification",
                               "{n} deleted from the source after verification"))
@@ -1580,13 +1593,39 @@ class ImportReport:
         if self.errors:
             out.append(plural(len(self.errors), "{n} error", "{n} errores", "{n} error", "{n} errors"))
         if self.cancelled:
-            out.append(tr("Importación cancelada: lo ya copiado queda completo y verificado.",
-                          "Import cancelled: what was already copied is complete and verified."))
+            out.append(tr("Importación cancelada: lo ya importado queda completo; lo demás no se tocó.",
+                          "Import cancelled: what was already imported is complete; the rest was not touched."))
         return out
 
 
 class _Cancel(Exception):
     pass
+
+
+def _same_volume(src: Path, folder: Path) -> bool:
+    """¿Se puede mover ``src`` a ``folder`` (exista o no todavía) solo renombrando?"""
+    while not folder.exists() and folder != folder.parent:
+        folder = folder.parent
+    try:
+        return not src.is_symlink() and src.stat().st_dev == folder.stat().st_dev
+    except OSError:
+        return False
+
+
+def _rename_move(src: Path, dest: Path) -> Optional[Path]:
+    """Mueve ``src`` renombrándolo (instantáneo, sin copiar) y devuelve el destino final. ``None`` si no se puede
+    (otro disco, enlace simbólico, archivo en uso…): entonces se copia, se verifica y se borra. No sobrescribe nunca."""
+    if src.is_symlink():                # se movería el enlace y no la toma
+        return None
+    final, k = dest, 0
+    while os.path.lexists(final):
+        k += 1
+        final = dest.with_name(f"{dest.stem}_{k}{dest.suffix}")
+    try:
+        os.rename(src, final)
+    except OSError:
+        return None
+    return final
 
 
 def _copy_verified(src: Path, dest: Path, size: int, cancelled: CancelCb, on_bytes: Callable[[int], None]) -> Path:
@@ -1683,8 +1722,8 @@ def execute_plan(plan: ImportPlan, progress: ProgressCb = _noop, cancelled: Canc
                 roots.add(Path(os.path.abspath(it.root)))
             tick(it.name)
             try:
-                verified = False
-                final, created = entry.dest, False
+                verified = moved = False
+                final = entry.dest
                 if entry.action == A_SKIP:
                     # Verificado idéntico en destino; en modo mover, byte a byte antes de borrar el origen
                     verified = entry.dest.is_file() and entry.dest.stat().st_size == src.stat().st_size == it.size \
@@ -1698,10 +1737,19 @@ def execute_plan(plan: ImportPlan, progress: ProgressCb = _noop, cancelled: Canc
                         raise OSError(tr("destino fuera de la librería", "destination outside the library"))
                     if src.stat().st_size != it.size:
                         raise OSError(tr("el archivo de origen cambió desde el escaneo", "the source file changed since the scan"))
-                    final = _copy_verified(src, entry.dest, it.size, cancelled, on_bytes)
-                    verified = created = True
+                    renamed_to = _rename_move(src, entry.dest) if plan.move else None
+                    if renamed_to is not None:
+                        final, moved = renamed_to, True
+                        rep.moved += 1
+                        rep.deleted += 1
+                        rep.removed_paths.append(src)
+                        deleted_dirs.add(src.parent)
+                        on_bytes(it.size)
+                    else:
+                        final = _copy_verified(src, entry.dest, it.size, cancelled, on_bytes)
+                        rep.bytes_copied += it.size
+                    verified = True
                     rep.copied += 1
-                    rep.bytes_copied += it.size
                     rep.new_paths.append(final)
                     if entry.action == A_RENAME or final != entry.dest:
                         rep.renamed += 1
@@ -1713,7 +1761,7 @@ def execute_plan(plan: ImportPlan, progress: ProgressCb = _noop, cancelled: Canc
                     elif it.kind in RESULT_KINDS:
                         for sub in st.OBJECT_SUBDIRS:              # <objeto>/stacked|processed/x
                             (final.parents[1] / sub).mkdir(exist_ok=True)
-                if plan.move:
+                if plan.move and not moved:
                     if verified:
                         try:
                             os.remove(src)
@@ -1730,7 +1778,7 @@ def execute_plan(plan: ImportPlan, progress: ProgressCb = _noop, cancelled: Canc
                 raise
             except OSError as exc:
                 rep.errors.append((str(src), str(exc)))
-                if plan.move:
+                if plan.move and not moved:
                     rep.kept += 1
             prog.done_files += 1
             tick()

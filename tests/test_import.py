@@ -3,6 +3,7 @@
 Sin Qt. Todo se crea en una carpeta temporal (nunca se toca ninguna unidad ni toma real).
 Uso: python tests/test_import.py <carpeta_app>
 """
+import errno
 import os
 import sys
 import tempfile
@@ -271,6 +272,61 @@ check(repc.cancelled and 0 < repc.copied < 6, f"cancelar a mitad ({repc.copied}/
 check(not list(cb.rglob("*.part")), "cancelar: sin .part")
 check(len(list((SC / "sequence" / "M_2" / "Light").glob("*.fits"))) == 6 - repc.deleted, "cancelar: origen intacto salvo lo verificado")
 check(all(im.read_header(p) for p in cb.rglob("*.fits")), "cancelar: lo copiado es legible")
+
+# --- Mover en el mismo disco: renombra sin copiar; en otro disco: copia, verifica y borra
+def one_light(name):
+    src = tmp / name / "StellaVita"
+    path = src / "sequence" / "M_3" / "Light" / "Light_M_3_20261209_051512_a.fits"
+    make_fits(path)
+    return path, im.scan_source(im.recognize_source(tmp / name)[0], tz=TZ).items
+
+
+real_copy, real_rename = im._copy_verified, os.rename
+
+
+def no_copy(*_a, **_k):
+    raise AssertionError("no debía copiar")
+
+
+path, items = one_light("same")
+ino, data = path.stat().st_ino, path.read_bytes()
+pls = im.build_plan(items, library(tmp / "base_same"), move=True)
+orig = im.free_space
+im.free_space = lambda p: 10
+check(im.build_plan(items, pls.base, move=True).ok, "mover en el mismo disco no pide espacio libre")
+im.free_space = orig
+im._copy_verified = no_copy
+reps = im.execute_plan(pls)
+im._copy_verified = real_copy
+dest = reps.new_paths[0]
+check(reps.moved == reps.copied == reps.deleted == 1 and not reps.errors and reps.bytes_copied == 0,
+      f"mismo disco: movido sin copiar {reps.errors}")
+check(not path.exists() and dest.read_bytes() == data and dest.stat().st_ino == ino, "mismo disco: es el mismo archivo")
+check(reps.removed_paths == [path] and reps.objects, "mismo disco: informe y objetos al día")
+check(any("sin copiar" in t or "without copying" in t for t in reps.lines()), "mismo disco: el informe lo dice")
+
+path, items = one_light("clash")                         # mismo nombre, otro contenido: sufijo, sin sobrescribir
+plc = im.build_plan(items, library(tmp / "base_clash"), move=True)
+plc.entries[0].dest.parent.mkdir(parents=True)
+plc.entries[0].dest.write_bytes(b"otro")
+repn = im.execute_plan(plc)
+check(plc.entries[0].dest.read_bytes() == b"otro" and repn.moved == 1 and repn.renamed == 1
+      and repn.new_paths[0].stem.endswith("_1"), "mover: nunca sobrescribe")
+
+
+def other_disk(src, dst, *a, **k):
+    if str(src).endswith(".fits"):
+        raise OSError(errno.EXDEV, "cross-device")
+    return real_rename(src, dst, *a, **k)
+
+
+path, items = one_light("xdev")
+plx = im.build_plan(items, library(tmp / "base_xdev"), move=True)
+os.rename = other_disk
+repx = im.execute_plan(plx)
+os.rename = real_rename
+check(repx.moved == 0 and repx.copied == repx.deleted == 1 and repx.bytes_copied > 0 and not repx.errors
+      and not path.exists() and repx.new_paths[0].is_file(), f"otro disco: copia, verifica y borra {repx.errors}")
 
 # --- Espacio insuficiente
 orig = im.free_space

@@ -1173,7 +1173,8 @@ class ImportDialog(QDialog):
             h.append(self._table([tr("Objeto", "Target"), "Lights", tr("Calibración", "Calibration"),
                                   tr("Apilados / procesadas", "Stacks / processed")], rows, 1))
         h.append("<p><b>" + e(tr("Acción:", "Action:")) + "</b> " + e(
-            tr("MOVER: tras verificar cada archivo en destino se borra del origen.", "MOVE: after verifying each file at the destination it is deleted from the source.")
+            tr("MOVER: en el mismo disco se mueve al momento; desde otro disco se copia, se verifica y se borra del origen.",
+               "MOVE: on the same drive files are moved instantly; from another drive they are copied, verified and deleted from the source.")
             if plan.move else tr("copiar (el origen no se toca).", "copy (the source is left untouched).")) + "<br><b>"
             + e(tr("Librería:", "Library:")) + "</b> " + e(str(plan.base)) + "<br>"
             + e(tr("Espacio libre en destino: {s}.", "Free space at the destination: {s}.", s=im.human_size(plan.free_bytes))) + "</p>")
@@ -1202,10 +1203,11 @@ class ImportDialog(QDialog):
         if plan.move:
             n_del = len(pending) + len(plan.skipped)
             h.append("<p style='color:#e8a33d'>⚠ " + e(tr(
-                "MOVER: se borrarán del origen hasta {n} archivos, y solo los que queden verificados en destino (copiados, "
-                "o ya existentes e idénticos). Lo que falle se queda en el origen.",
-                "MOVE: up to {n} files will be deleted from the source, and only those verified at the destination (copied, "
-                "or already present and identical). Anything that fails stays on the source.", n=n_del)) + "</p>")
+                "MOVER: hasta {n} archivos saldrán del origen. En el mismo disco se mueven sin copiar; si no, solo se borran "
+                "los que queden verificados en destino (copiados, o ya existentes e idénticos). Lo que falle se queda en el origen.",
+                "MOVE: up to {n} files will leave the source. On the same drive they are moved without copying; otherwise "
+                "only those verified at the destination (copied, or already present and identical) are deleted. Anything "
+                "that fails stays on the source.", n=n_del)) + "</p>")
         for w in plan.warnings:
             h.append("<p style='color:#e8a33d'>⚠ " + e(w.text()) + "</p>")
         if not pending and not plan.skipped and not plan.blockers:

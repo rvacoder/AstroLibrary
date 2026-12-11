@@ -403,7 +403,7 @@ library.
   **Create a new session** opens straight away. Warnings (focal lengths, nights, missing flats, MOVE) appear below.
 - **Where it goes**: lights to `<session>/<Target>/light/<FILTER>/`; flats and dark flats to the session; darks and bias to
   `00_MASTER_CALIBRATION/<YYYY-MM>/`.
-- **COPY FILES / MOVE FILES**, with *Remember my choice*. MOVE copies, verifies and only then deletes from the source.
+- **COPY FILES / MOVE FILES**, with *Remember my choice*. On the same drive, MOVE is instant (nothing is copied); from another drive it copies, verifies and only then deletes from the source.
   Nothing is ever overwritten: a frame already in the library is skipped; if the name matches but the content differs, it
   gets a `_1` suffix.
 - A **summary** is always shown before doing anything, and the import is blocked if there is not enough space. It can be
