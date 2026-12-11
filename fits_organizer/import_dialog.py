@@ -24,7 +24,7 @@ from types import SimpleNamespace
 from typing import Callable, Optional
 
 from PySide6.QtCore import QThread, QTimer, Qt, Signal
-from PySide6.QtGui import QPalette
+from PySide6.QtGui import QBrush, QColor, QPalette
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QCompleter, QDialog, QDialogButtonBox,
                                QDoubleSpinBox, QFileDialog, QFormLayout, QFrame,
                                QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox,
@@ -43,6 +43,23 @@ PAGE_SELECT, PAGE_SUMMARY, PAGE_PROGRESS, PAGE_REPORT = range(4)
 KEY_ROLE = Qt.UserRole
 NOOBJ_KEY = (im.KIND_LIGHT, None)       # grupo de lights sin objeto deducible: el usuario escribe el nombre
 _NEEDS_OBJECT = (im.KIND_LIGHT, *im.RESULT_KINDS)
+_SESSION_KINDS = (im.KIND_LIGHT, im.KIND_FLAT, im.KIND_DARKFLAT)    # los que deciden las sesiones (una por cámara)
+_MIXED_COLOR = "#e8a33d"
+
+
+def _camera_text(group: im.Group) -> str:
+    """``ASI2600MM``; con varias, todas con su nº de archivos. ``—``: apilados y procesadas."""
+    cameras = sorted(group.cameras.items())
+    if not cameras:
+        return "—"
+    return cameras[0][0] if len(cameras) == 1 else ", ".join(f"{c} ×{n}" for c, n in cameras)
+
+
+def _camera_tip(group: im.Group) -> str:
+    """De dónde sale cada cámara: INSTRUME y BAYERPAT del encabezado."""
+    none = tr("(no viene)", "(missing)")
+    return "\n".join(f"{camera}:  INSTRUME = {instrume or none},  BAYERPAT = {bayer or none}  ×{n}"
+                     for (camera, instrume, bayer), n in sorted(group.headers.items()))
 
 
 def _kind_text(kind: str) -> str:
@@ -90,7 +107,8 @@ class DropZone(QFrame):
         # colores del tema (paleta de la app)
         self.setStyleSheet("#dropZone { border: 2px dashed palette(highlight); border-radius: 10px; "
                            "background: palette(base); }"
-                           "#dropZone[hover=true] { background: palette(button); }")
+                           "#dropZone[hover=true] { background: palette(button); }"
+                           "#dropZone:disabled { border-color: palette(button); }")
         lay = QVBoxLayout(self)
         self.title = QLabel()
         self.title.setAlignment(Qt.AlignCenter)
@@ -430,18 +448,22 @@ class ImportDialog(QDialog):
         srow.addWidget(self.btn_scan_cancel)
         lay.addLayout(srow)
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabels([tr("Qué importar", "What to import"), tr("Archivos", "Files"),
+        self.tree.setHeaderLabels([tr("Qué importar", "What to import"), tr("Cámara", "Camera"), tr("Archivos", "Files"),
                                    tr("Tamaño", "Size"), tr("Noches", "Nights"), tr("Detalle", "Details")])
         self.tree.setRootIsDecorated(True)
         self.tree.setAlternatingRowColors(True)
         self.tree.header().setStretchLastSection(True)
-        self.tree.setColumnWidth(0, 330)
-        self.tree.setColumnWidth(1, 70)
-        self.tree.setColumnWidth(2, 90)
-        self.tree.setColumnWidth(3, 200)
+        for column, width in enumerate((210, 260, 65, 80, 170)):
+            self.tree.setColumnWidth(column, width)
         self.tree.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed)
         self.tree.itemChanged.connect(self._on_item_changed)
         lay.addWidget(self.tree, 1)
+
+        self.camera_label = QLabel()                    # aviso discreto: más de una cámara en lo marcado
+        self.camera_label.setWordWrap(True)
+        self.camera_label.setStyleSheet(f"color: {_MIXED_COLOR};")
+        self.camera_label.setVisible(False)
+        lay.addWidget(self.camera_label)
 
         self.conflict_box = QFrame()
         self.conflict_box.setObjectName("panel")
@@ -536,7 +558,7 @@ class ImportDialog(QDialog):
         lay.addWidget(self.drop_action)
         row = QHBoxLayout()
         b_back = QPushButton(tr("← Volver", "← Back"))
-        b_back.clicked.connect(lambda: self.pages.setCurrentIndex(PAGE_SELECT))
+        b_back.clicked.connect(self._back_to_select)
         self.btn_go = QPushButton()
         self.btn_go.setObjectName("primary")
         self.btn_go.clicked.connect(self.start_import)
@@ -571,6 +593,7 @@ class ImportDialog(QDialog):
         self.prog_bar = QProgressBar()
         self.prog_bar.setRange(0, 1000)
         self.prog_stats = QLabel()
+        self.prog_stats.setStyleSheet("font-weight: 700;")
         self.btn_cancel_run = QPushButton(tr("Cancelar", "Cancel"))
         self.btn_cancel_run.clicked.connect(self._cancel_run)
         for w in (self.prog_title, self.prog_file, self.prog_bar, self.prog_stats):
@@ -593,10 +616,14 @@ class ImportDialog(QDialog):
         lay.addLayout(row)
         return page
 
-    # ------------------------------------------- soltado en una sesión #
+    # ------------------------------------------- soltado en el árbol #
     def import_dropped(self, paths: list) -> None:
         """Lo arrastrado sobre una sesión (``session``): se lee y se pasa a la pantalla de confirmación, donde se
-        elige copiar o mover y se ven sesión, objetos, cámara, filtros y avisos. Nada se toca sin confirmar."""
+        elige copiar o mover y se ven sesión, objetos, cámara, filtros y avisos. Nada se toca sin confirmar.
+        Sin sesión (soltado fuera de ellas) es lo mismo que soltarlo en la zona del modo Manual."""
+        if self.session is None:
+            self.load_paths(paths)
+            return
         self._preparing = self._dropped = True
         self.prog_title.setText(tr("Revisando lo que se importará a la sesión {s}…",
                                    "Checking what will be imported into session {s}…", s=im.st.session_title(self.session)))
@@ -632,10 +659,36 @@ class ImportDialog(QDialog):
 
     # -------------------------------------------------------- origen #
     def _on_mode(self, idx: int) -> None:
+        if idx == self.mode_stack.currentIndex():    # ya se está en ese modo: no se borra lo leído
+            return
         self.mode_stack.setCurrentIndex(idx)
         self._clear_scan()
         if idx == 0:
+            if not self.btn_refresh.isEnabled():     # leer lo soltado interrumpió la búsqueda de unidades
+                self.btn_scan_cancel.setVisible(False)
+                self.refresh_sources()
             self._on_source_picked(self.source_list.currentRow())
+
+    def _set_reading(self, on: bool) -> None:
+        """Mientras se leen archivos solo se puede cancelar: cambiar de modo o de origen a media lectura mezclaba
+        los dos flujos o perdía lo leído."""
+        tip = tr("Se están leyendo los archivos: espera o pulsa Cancelar.",
+                 "The files are being read: wait or press Cancel.") if on else ""
+        for button in (self.btn_auto, self.btn_manual):
+            button.setEnabled(not on)
+            button.setToolTip(tip)
+        self.mode_stack.setEnabled(not on)
+        # en negritas y con el color del texto normal, para que se note que está trabajando
+        self.scan_label.setStyleSheet("font-weight: 700; color: palette(window-text);" if on else "")
+        self.btn_scan_cancel.setEnabled(True)
+        self.btn_scan_cancel.setVisible(on)
+
+    def _back_to_select(self) -> None:
+        """«← Volver»: si el resumen se estaba recalculando, ese plan ya no vale."""
+        self._typing.stop()
+        self._drop_worker()
+        self.pages.setCurrentIndex(PAGE_SELECT)
+        self._update_next()
 
     def _clear_scan(self) -> None:
         self._scan = self._source = None
@@ -718,7 +771,7 @@ class ImportDialog(QDialog):
         self._names, self._choices = {}, {}
         self._expanded = set()
         self.scan_label.setText(tr("Buscando archivos FITS…", "Looking for FITS files…"))
-        self.btn_scan_cancel.setVisible(True)
+        self._set_reading(True)
         self._update_next()
 
         def on_progress(p):
@@ -737,8 +790,7 @@ class ImportDialog(QDialog):
             self.scan_label.setText(tr("Cancelando…", "Cancelling…"))
 
     def _scan_done(self, result: im.ScanResult) -> None:
-        self.btn_scan_cancel.setVisible(False)
-        self.btn_scan_cancel.setEnabled(True)
+        self._set_reading(False)
         self._scan = result
         self.tree.blockSignals(True)
         self.tree.clear()
@@ -767,10 +819,11 @@ class ImportDialog(QDialog):
             if g.kind in im.RESULT_KINDS:          # no traen fecha de toma ni filtro fiables
                 types = Counter(i.path.suffix[1:].upper() for i in result.items if im.group_key(i) == g.key)
                 nights, detail = "—", ", ".join(f"{k} ×{v}" for k, v in sorted(types.items()))
-            row = QTreeWidgetItem(parent, [title, str(g.files), im.human_size(g.bytes), nights, detail])
+            row = QTreeWidgetItem(parent, [title, _camera_text(g), str(g.files), im.human_size(g.bytes), nights, detail])
             row.setData(0, KEY_ROLE, g.key)
-            row.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
+            row.setToolTip(1, _camera_tip(g))
             row.setTextAlignment(2, Qt.AlignRight | Qt.AlignVCenter)
+            row.setTextAlignment(3, Qt.AlignRight | Qt.AlignVCenter)
             row.setFlags(row.flags() | Qt.ItemIsUserCheckable)
             if g.selectable:
                 row.setCheckState(0, Qt.Checked)
@@ -845,7 +898,38 @@ class ImportDialog(QDialog):
                     keys.add(key)
         return keys
 
+    def _show_cameras(self) -> None:
+        """Avisa y resalta si lo marcado que va a una sesión (lights, flats, darkflats) es de varias cámaras: cada una
+        lleva su sesión. Con una sesión ya elegida no hace falta: lo dice el aviso de otra cámara."""
+        items = [i for i in self._selected_items() if i.kind in _SESSION_KINDS] if self.session is None else []
+        cameras = Counter(i.camera for i in items)
+        mixed = len(cameras) > 1
+        text = ""
+        if mixed:
+            names = ", ".join(f"{c} ({n})" for c, n in sorted(cameras.items()))
+            text = "⚠ " + tr("Hay {k} cámaras en lo marcado: {names}. Cada cámara va a su propia sesión.",
+                             "The checked files come from {k} cameras: {names}. Each camera gets its own session.",
+                             k=len(cameras), names=names)
+            blank = sum(1 for i in items if not i.instrume)
+            if blank:
+                text += " " + plural(blank, "{n} archivo no trae INSTRUME en el encabezado.",
+                                     "{n} archivos no traen INSTRUME en el encabezado.",
+                                     "{n} file has no INSTRUME in its header.", "{n} files have no INSTRUME in their header.")
+            text += " " + tr("Deja el cursor sobre la columna Cámara para ver el dato del encabezado.",
+                             "Hover the Camera column to see the header value.")
+        self.camera_label.setText(text)
+        self.camera_label.setVisible(mixed)
+        self.tree.blockSignals(True)                    # cambiar el color también emite itemChanged
+        for i in range(self.tree.topLevelItemCount()):
+            parent = self.tree.topLevelItem(i)
+            for j in range(parent.childCount()):
+                row = parent.child(j)
+                on = mixed and row.data(0, KEY_ROLE)[0] in _SESSION_KINDS
+                row.setData(1, Qt.ForegroundRole, QBrush(QColor(_MIXED_COLOR)) if on else None)
+        self.tree.blockSignals(False)
+
     def _update_next(self) -> None:
+        self._show_cameras()
         ok = bool(self._scan and self._scan.items and self.selected_keys() and self.base and self._worker is None)
         conflict = self._camera_conflict()
         self.conflict_label.setText(conflict)
@@ -1061,7 +1145,7 @@ class ImportDialog(QDialog):
         ui.tel = QComboBox()
         ui.tel.addItem(tr("Elige el telescopio / lente…", "Choose the telescope / lens…"), None)
         for t in telescopes:
-            ui.tel.addItem(f"{t.name} ({t.focal_mm:g} mm)", t.slug)
+            ui.tel.addItem(t.name, t.slug)           # sin su focal: la de la etiqueta es la de los archivos
         ui.tel.addItem(tr("Nuevo telescopio / lente…", "New telescope / lens…"), "+")
         if seg.telescope:
             ui.tel.setCurrentIndex(max(ui.tel.findData(seg.telescope), 0))
@@ -1362,14 +1446,23 @@ class ImportDialog(QDialog):
             self.accept()                       # ya se confirmó: el resultado se dice en la barra de estado
 
     # ------------------------------------------------------- hilos #
+    def _drop_worker(self) -> None:
+        """Cancela el hilo en curso y lo olvida: nada de lo que aún emita llega a la ventana."""
+        w, self._worker = self._worker, None
+        if w is not None:
+            w.cancel()
+            w.wait(5000)
+
     def _run(self, fn: Callable, on_result: Callable, on_progress: Optional[Callable] = None, busy: bool = True) -> None:
-        if self._worker is not None:
-            self._worker.cancel()
-            self._worker.wait(5000)
+        self._drop_worker()
         w = _Worker(fn, self)
         self._worker = w
         if on_progress:
-            w.progress.connect(on_progress)
+            def advance(p, w=w):
+                if self._worker is w:          # un avance en cola de una lectura vieja no pisa la nueva
+                    on_progress(p)
+
+            w.progress.connect(advance)
 
         def done(res, w=w):
             if self._worker is w:
@@ -1379,8 +1472,10 @@ class ImportDialog(QDialog):
 
         def failed(msg, w=w):
             error_log.write(msg)
-            if self._worker is w:
-                self._worker = None
+            if self._worker is not w:          # fallo de una lectura ya abandonada: solo se anota
+                return
+            self._worker = None
+            self._set_reading(False)
             self.btn_refresh.setEnabled(True)
             self.scan_label.setText("")
             QMessageBox.critical(self, tr("Importar", "Import"), msg)

@@ -111,8 +111,8 @@ def main():
     win.tree.expandAll()
     win.show()
     app.processEvents()
-    check(win.session_at(point(ready)) is None, "no se puede soltar archivos sobre el objeto en all/")
-    check(win.session_at(point(other)) == session, "sobre otro objeto sí")
+    check(win._drop_target(point(ready)) == (False, None), "no se puede soltar archivos sobre el objeto en all/")
+    check(win._drop_target(point(other)) == (True, session), "sobre otro objeto sí")
 
     print("restaurar")
     before = sorted(p.name for p in (ready / "all").iterdir())
@@ -129,7 +129,7 @@ def main():
     check((ready / "light" / "OIII" / "Light_M31_1.fits").is_file(), "cada una a su filtro")
     check((other / "light" / "Ha" / "Light_M42_0.fits").is_file(), "el otro objeto no se toca")
     check(action(ready, "Restaurar desde ALL") is None and len(names(ready)) > 3
-          and win.session_at(point(ready)) == session, "vuelve el menú normal y se puede soltar")
+          and win._drop_target(point(ready)) == (True, session), "vuelve el menú normal y se puede soltar")
     win.close()
 
     print("\nTODO OK" if not FAILS else f"\n{len(FAILS)} FALLOS: {FAILS}")

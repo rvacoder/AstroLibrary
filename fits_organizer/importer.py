@@ -882,6 +882,8 @@ class Group:
     nights: list = field(default_factory=list)
     filters: Counter = field(default_factory=Counter)
     naxis: set = field(default_factory=set)
+    cameras: Counter = field(default_factory=Counter)   # cámara → nº de archivos (apilados y procesadas: ninguna)
+    headers: Counter = field(default_factory=Counter)   # (cámara, INSTRUME, BAYERPAT) → nº: de dónde sale la cámara
 
     @property
     def selectable(self) -> bool:
@@ -902,6 +904,9 @@ def summarize(items: Iterable[ImportItem]) -> list[Group]:
         g.filters[it.filter or NO_FILTER] += 1
         if it.naxis:
             g.naxis.add(it.naxis)
+        if it.kind not in RESULT_KINDS:
+            g.cameras[it.camera] += 1
+            g.headers[(it.camera, it.instrume, it.bayer)] += 1
     for g in groups.values():
         g.nights.sort()
     order = {k: i for i, k in enumerate(KINDS)}

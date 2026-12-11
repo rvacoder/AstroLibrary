@@ -10,12 +10,15 @@ from __future__ import annotations
 
 from typing import Callable
 
-from PySide6.QtCore import QEventLoop, Qt
-from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QProgressBar, QVBoxLayout, QWidget
+from PySide6.QtCore import QEventLoop, Qt, QTimer
+from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout,
+                               QWidget)
 
 from . import __version__, error_log
 from .about_dialog import APP_LOGO, AUTHOR_LOGO, logo_label
 from .i18n import tr
+
+SKIP_AFTER_MS = 8000           # si la lectura tarda más, se ofrece abrir sin esperar
 
 PENDING, RUNNING, DONE, FAILED = "○", "▸", "✓", "⚠"
 
@@ -70,6 +73,12 @@ class Splash(QWidget):
         self.detail.setStyleSheet("background: transparent;")
         lay.addWidget(self.detail)
 
+        self.skip = QPushButton(tr("Abrir sin esperar", "Open without waiting"))
+        self.skip.setToolTip(tr("La lectura sigue en la pantalla principal.",
+                                "Reading continues on the main screen."))
+        self.skip.hide()
+        lay.addWidget(self.skip, 0, Qt.AlignRight)
+
         foot = QHBoxLayout()
         version = QLabel(tr("Versión {v}", "Version {v}", v=__version__))
         version.setObjectName("muted")
@@ -114,6 +123,9 @@ class Splash(QWidget):
         self.bar.setRange(0, max(total, 1))
         self.bar.setValue(done)
         self.detail.setText(self.detail.fontMetrics().elidedText(text, Qt.ElideMiddle, 460))
+
+    def offer_skip(self, after_ms: int = SKIP_AFTER_MS) -> None:
+        QTimer.singleShot(after_ms, self, self.skip.show)
 
     def finish(self) -> None:
         self._finished = True

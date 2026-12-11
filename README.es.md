@@ -95,6 +95,8 @@ motivos escritos en español, se convierten al abrirlos. Las notas de referencia
 
 - **Pantalla de inicio** que muestra lo que se va cargando y abre la app ya con la librería leída, y **Acerca de**
   (botón ⓘ o menú Ayuda) con la versión, la licencia y el enlace para [comentar en GitHub](https://github.com/rvacoder/AstroLibrary/issues).
+- **Archivos dañados**: un FITS con el encabezado roto o a medio copiar no detiene la lectura; se avisa bajo el árbol
+  con su nombre y la app no lo mueve ni lo borra. Si la lectura tarda, «Abrir sin esperar» abre la app mientras sigue.
 - **Biblioteca** como pantalla principal: tu librería ordenada por cámara, año, sesión y objeto, con tomas,
   integración, noches y calibración; desde ella se importa y se organiza.
 - **Visor Blink** con Play/Pause, velocidad de 0.1 a 2 s, zoom y estiramiento automático estilo PixInsight (STF).
@@ -329,6 +331,7 @@ MiLibreria/
     orden fijo: processed, stacked, lights y rejected, por nombre dentro de cada grupo. El encabezado **Archivo** no
     ordena; los demás ordenan dentro de cada grupo.
   - **Resumen del objeto** (centro, abajo): totales del objeto entero, con **Copiar** y **Exportar a TXT**.
+  - Al hacer clic en una carpeta con archivos queda elegido el primero del listado, así se ve al momento.
   - **Vista previa** (derecha, plegable con **Vista previa**): el FITS elegido (con auto stretch), JPG o PNG. Se lleva el
     ancho que sobra.
 - **Flats, darks, bias y darkflats** se ven y se previsualizan, pero no se organizan ni se analizan.
@@ -351,6 +354,9 @@ MiLibreria/
   archivos o carpetas a esa sesión. Siempre aparece una confirmación: eliges **copiar o mover** (empieza con tu opción por
   defecto) y ves la sesión de destino, el objeto detectado en cada archivo (cada toma va a ese objeto, no a la carpeta
   donde la sueltes), cámara, filtro, noches y avisos. Una cámara distinta no se puede confirmar.
+- **Soltar en cualquier otro punto del panel del árbol** (una cámara, un año, el espacio vacío, el buscador o los
+  botones) abre Importar y lee lo soltado, igual que la zona de arrastre de su modo Manual: los objetos se detectan en
+  los archivos y la sesión se elige o se crea en el último paso. Sobre un objeto que está en `all/` no se puede soltar.
 - **Clic derecho → Importar a esta sesión…**: sobre una sesión o cualquier carpeta dentro de ella (objeto, filtro,
   Flats…). Es el mismo Importar, pero todo va a esa sesión, sin preguntar telescopio / lente ni sesión (los darks y bias siguen
   yendo a la calibración de la cámara). Las tomas de otra cámara se bloquean; otra focal o noches lejanas solo avisan.
@@ -362,8 +368,8 @@ MiLibreria/
   En Windows también funciona con el Explorador mirando dentro de la carpeta; si un programa tiene abierto alguno de
   sus archivos, la app dice cuál es.
 - En las carpetas **processed**, la cifra del árbol es el número de archivos que contienen.
-- **🔍 Analizar Lights** (o doble clic en un objeto o filtro) abre el **Analizador** de **un** objeto: visor Blink y
-  análisis. Se abre al 80 % de la ventana principal, que queda bloqueada hasta cerrarlo. `F5` vuelve a leer la librería.
+- **🔍 Analizar Lights** abre el **Analizador** de **un** objeto (el doble clic en el árbol solo despliega o pliega la
+  carpeta): visor Blink y análisis. Se abre al 80 % de la ventana principal, que queda bloqueada hasta cerrarlo. `F5` vuelve a leer la librería.
 - **Organizar actúa sobre la carpeta elegida hacia abajo**: una cámara o una sesión abarca todos sus objetos
   (`Ctrl`/`⌘` o `Mayús` + clic para elegir varias).
 - Leer la librería no mueve ninguna toma (solo actualiza `library.db`).
@@ -386,10 +392,15 @@ elegida.
   abrirla ni la de la librería, y si está ocupada espera a quedar libre. Se apaga en **Configuración → Importar**.
 - **Manual**: arrastra carpetas, FITS o imágenes a la zona grande, o haz clic para elegir una carpeta (se abre en la última que
   elegiste).
+- **Mientras se leen los archivos** los dos modos quedan deshabilitados y el avance se ve en negritas; para cambiar de
+  origen, pulsa **Cancelar**.
 - **N.I.N.A.**: se leen sus encabezados (el objeto sale de `OBJECT`), sus plantillas de carpetas
   (`<objeto>/<fecha>/LIGHT/<filtro>/`) y, cuando el encabezado no lo dice, el tipo, filtro, exposición, ganancia y
   temperatura del nombre del archivo.
 - Las tomas son FITS (`.fits`, `.fit`, `.fts`). Los `.xisf` de PixInsight no se admiten: se avisa y se dejan donde están.
+- **Columna Cámara** en la lista de lo que se va a importar. Si lo marcado trae más de una cámara (cada una va a su
+  propia sesión), las celdas se resaltan y un aviso lo explica; al dejar el cursor encima se ven `INSTRUME` y
+  `BAYERPAT` del encabezado, de donde sale la cámara.
 - **Apilados y procesadas** (modo Manual): los FITS apilados van a `<objeto>/stacked/`; los FITS calibrados o
   registrados y las imágenes (`.png`, `.tif`, `.tiff`, `.jpg`, `.jpeg`) a `<objeto>/processed/`. No se analizan ni
   cuentan como tomas. Van a la sesión de las lights de su objeto (la de esta importación o la más reciente que lo tenga);

@@ -149,5 +149,38 @@ for lang in ("es", "en"):
         d3.grab().save(str(OUT / f"import_report_{lang}.png"))
     d3.close()
 
+# --- el telescopio elegido tiene otra focal que la de los archivos: se guardan los dos datos, sin mezclarlos
+i18n.set_language("es")
+tmp = Path(tempfile.mkdtemp(prefix="focal_", dir=os.environ.get("IMPORT_TMP") or None))
+base, src = tmp / "base", tmp / "usb"
+base.mkdir()
+cat.Catalog(base).add_telescope("SVBONY – SV550 122mm", 677)
+make_fits(src / "sequence" / "M_31" / "Light" / "Light_M_31_1.fits", FOCALLEN=860, INSTRUME="ATR2600C",
+          date_obs="2026-12-01T22:00:00")
+d4 = ImportDialog(None, {"library_base": str(base)}, lambda **kw: None, str(tmp), drives_provider=lambda: [])
+d4.show()
+d4.load_paths([str(src)])
+check(wait(lambda: d4._worker is None and d4._scan is not None), "focal distinta: escaneo")
+d4.go_summary()
+check(wait(lambda: d4._worker is None and d4.train_combos), "focal distinta: resumen")
+camera, tel = next(iter(d4.train_combos.items()))
+texts = [tel.itemText(i) for i in range(tel.count())]
+check("SVBONY – SV550 122mm" in texts and not any("677" in t for t in texts), f"opciones sin focal {texts}")
+label = tel.parentWidget().layout().labelForField(tel).text()
+check("(860 mm)" in label, f"la etiqueta muestra la focal de los archivos: {label}")
+tel.setCurrentIndex(tel.findText("SVBONY – SV550 122mm"))
+tel.activated.emit(tel.currentIndex())
+check(wait(lambda: d4._worker is None and d4.btn_go.isEnabled()), "focal distinta: se puede importar")
+name = next(iter(d4.session_boxes.values())).name_edit.text()
+d4.start_import()
+check(wait(lambda: d4.pages.currentIndex() == PAGE_REPORT), "focal distinta: importado")
+c = cat.Catalog(base)
+slug = next(t.slug for t in c.telescopes())
+check(name and list(c.session_scopes().values()) == [slug], f"se guarda el telescopio elegido ({name})")
+check(c.remembered(camera, 860) == (slug, None) and c.remembered(camera, 677) is None, "y la focal detectada, aparte")
+check([t.focal_mm for t in c.telescopes()] == [677] and [s.focal for s in cat.find_sessions(base)] == [860],
+      "ninguna focal pisa a la otra")
+d4.close()
+
 print("\nTODO OK" if not fails else "\nFALLOS: " + "; ".join(fails))
 sys.exit(1 if fails else 0)

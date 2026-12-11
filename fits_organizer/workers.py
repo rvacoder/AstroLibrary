@@ -7,6 +7,7 @@ Hilos de fondo para que la interfaz nunca se bloquee:
 * ``TaskWorker``      QThread genérico para carga de headers, movimientos y papelera.
 * ``AnalysisWorker``  QThread que reparte el análisis con ``sep`` en varios procesos.
 * ``DisplayCache`` + ``PrefetchTask``  precarga de imágenes para un Blink fluido.
+* ``LatestLoader``    carga en segundo plano de la imagen elegida: solo cuenta la última petición.
 
 Todos emiten ``progress(done, total, mensaje)`` para alimentar un ``QProgressDialog``.
 """
@@ -21,7 +22,7 @@ from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, ThreadPoolE
 from typing import Callable, Optional
 
 import numpy as np
-from PySide6.QtCore import QObject, QRunnable, QThread, Signal
+from PySide6.QtCore import QObject, QRunnable, QThread, QThreadPool, QTimer, Signal
 
 from . import error_log
 from .analysis_cache import analyze_with_fingerprint
@@ -236,3 +237,103 @@ class PrefetchTask(QRunnable):
             pass
         finally:
             self._cache.unmark_loading(key)
+
+
+# --------------------------------------------------------------------------- #
+# Solo la última imagen pedida
+# --------------------------------------------------------------------------- #
+
+LOAD_DELAY_MS = 60      # pausa antes de leer: con varios clics seguidos solo se lee el último
+
+
+class Superseded(Exception):
+    """Ya se pidió otra imagen: la carga en curso se abandona."""
+
+
+class _LatestSignals(QObject):
+    done = Signal(int, object, object)          # petición, clave, resultado (o la excepción)
+
+
+class _LatestTask(QRunnable):
+    def __init__(self, ticket: int, key, work: Callable, signals: _LatestSignals, current: Callable):
+        super().__init__()
+        self._ticket, self._key, self._work = ticket, key, work
+        self._signals, self._current = signals, current
+
+    def _check(self) -> None:
+        if self._current() != self._ticket:
+            raise Superseded
+
+    def run(self) -> None:
+        try:
+            self._check()
+            result = self._work(self._check)
+        except Superseded:
+            return
+        except Exception as exc:  # noqa: BLE001 - quien pidió la imagen muestra el error
+            result = exc
+        try:
+            self._signals.done.emit(self._ticket, self._key, result)
+        except RuntimeError:                          # la ventana ya se cerró
+            pass
+
+
+class LatestLoader(QObject):
+    """Carga en segundo plano en la que cada petición sustituye a la anterior.
+
+    ``request(clave, work)`` ejecuta ``work(check)`` tras una pausa corta; ``check()`` corta la carga si ya se pidió
+    otra. ``loaded`` solo llega para la última petición. Usa dos hilos: así la última no espera a la lectura que se
+    está abandonando (leer el archivo del disco no se puede interrumpir a la mitad).
+    """
+
+    loaded = Signal(object, object)             # clave, resultado (o la excepción)
+
+    def __init__(self, parent: Optional[QObject] = None, delay_ms: int = LOAD_DELAY_MS):
+        super().__init__(parent)
+        self._ticket = 0
+        self._pending: Optional[tuple] = None
+        self._busy = False
+        self._signals = _LatestSignals()
+        self._signals.done.connect(self._on_done)
+        self._pool = QThreadPool(self)
+        self._pool.setMaxThreadCount(2)
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(delay_ms)
+        self._timer.timeout.connect(self._start)
+
+    @property
+    def busy(self) -> bool:
+        """¿Falta por llegar la última imagen pedida?"""
+        return self._busy
+
+    def request(self, key, work: Callable) -> None:
+        self._ticket += 1
+        self._pending = (key, work)
+        self._busy = True
+        self._timer.start()
+
+    def cancel(self) -> None:
+        self._ticket += 1
+        self._pending = None
+        self._busy = False
+        self._timer.stop()
+        self._pool.clear()
+
+    def wait(self, msecs: int = -1) -> None:
+        """Olvida lo pedido y espera a que no quede ningún archivo abierto."""
+        self.cancel()
+        self._pool.waitForDone(msecs)
+
+    def _start(self) -> None:
+        if self._pending is None:
+            return
+        key, work = self._pending
+        self._pending = None
+        self._pool.start(_LatestTask(self._ticket, key, work, self._signals, lambda: self._ticket))
+
+    def _on_done(self, ticket: int, key, result) -> None:
+        if ticket != self._ticket:
+            return
+        self._busy = False
+        self.loaded.emit(key, result)

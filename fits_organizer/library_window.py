@@ -316,10 +316,6 @@ class LibraryWindow(QMainWindow):
         self.tree.setHeaderLabels([tr("Carpeta", "Folder"), tr("Tomas", "Frames")])
         self.tree.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.tree.setExpandsOnDoubleClick(False)
-        # Arrastrar desde el Explorador / Finder sobre una sesión (o lo que tenga dentro) importa a esa sesión
-        self.tree.setAcceptDrops(True)
-        self.tree.viewport().setAcceptDrops(True)
-        self.tree.viewport().installEventFilter(self)
         self._drop_item: Optional[QTreeWidgetItem] = None
         header = self.tree.header()
         header.setStretchLastSection(False)
@@ -341,6 +337,12 @@ class LibraryWindow(QMainWindow):
         self.search.setPlaceholderText(tr("Buscar objeto… (M41, NGC 7000)", "Search object… (M41, NGC 7000)"))
         left_lay.addWidget(self.search)
         left_lay.addWidget(self.tree, 1)
+        # Arrastrar desde el Explorador / Finder a cualquier punto del panel importa; sobre una sesión (o lo que tenga
+        # dentro), a esa sesión. Cada control acepta por sí mismo: si no, el buscador se quedaría con la ruta como texto
+        self._drop_widgets = [left, *left.findChildren(QWidget)]
+        for widget in self._drop_widgets:
+            widget.setAcceptDrops(True)
+            widget.installEventFilter(self)
 
         center = QWidget()
         center_lay = QVBoxLayout(center)
@@ -649,13 +651,11 @@ class LibraryWindow(QMainWindow):
     def _on_tree_selection(self) -> None:
         self._remember_view()
         self._update_buttons()
-        self._fill_files()
+        self._fill_files(first=True)
 
     def _on_tree_double_click(self, item: QTreeWidgetItem, _col: int) -> None:
-        if item.data(COL_NAME, OBJ_ROLE):
-            self.review_selected()
-        else:
-            item.setExpanded(not item.isExpanded())
+        """Solo despliega o pliega: el Analizador se abre con su botón."""
+        item.setExpanded(not item.isExpanded())
 
     def _count_text(self, shown: int) -> str:
         """Encima del listado, solo cuántos archivos se están viendo; el resto está en el resumen del objeto."""
@@ -859,11 +859,13 @@ class LibraryWindow(QMainWindow):
         return bool(item.data(COL_NAME, OBJ_ROLE)) or kind == lib.NODE_FLATS \
             or (kind in (lib.NODE_CALIB, lib.NODE_FOLDER) and not item.childCount())
 
-    def _fill_files(self) -> None:
+    def _fill_files(self, first: bool = False) -> None:
+        """Llena el listado y deja un archivo elegido, para que se vea al momento. Con ``first`` (clic en el árbol) es
+        el primero; si no (al releer las carpetas), el que ya estaba elegido, si sigue ahí."""
         folders = [item.data(COL_NAME, PATH_ROLE) for item in self.tree.selectedItems() if self._lists_files(item)]
         self.files_hint.setVisible(not folders)
         current = self.files.currentItem()
-        keep = current.data(FILE_NAME, PATH_ROLE) if current else None
+        keep = current.data(FILE_NAME, PATH_ROLE) if current and not first else None
         ignored = dict(self.scan.ignored_kinds) if self.scan else {}
         for obj in self._objects().values():
             ignored.update(obj.ignored_kinds)
@@ -911,6 +913,10 @@ class LibraryWindow(QMainWindow):
             if str(row.path) == keep:
                 chosen = item
         self.files.setSortingEnabled(True)
+        self._auto_path = None                       # elegido por la app, no por la persona
+        if chosen is None and self.files.topLevelItemCount():
+            chosen = self.files.topLevelItem(0)
+            self._auto_path = chosen.data(FILE_NAME, PATH_ROLE)
         if chosen is not None:
             self.files.setCurrentItem(chosen)
         self.files.blockSignals(False)
@@ -972,6 +978,12 @@ class LibraryWindow(QMainWindow):
                 self._set_columns(self._rows[path], data)
         if resort:
             self.files.setSortingEnabled(True)
+            # ordenado por un dato que acaba de llegar: lo que eligió la app sigue siendo la primera fila
+            current = self.files.currentItem()
+            if current is not None and current.data(FILE_NAME, PATH_ROLE) == self._auto_path \
+                    and len(self.files.selectedItems()) == 1:
+                self.files.setCurrentItem(self.files.topLevelItem(0))
+                self._auto_path = self.files.currentItem().data(FILE_NAME, PATH_ROLE)
         self.read_progress.setValue(self.read_progress.value() + len(batch))
         if last:
             self.reading_headers = False
@@ -1345,6 +1357,12 @@ class LibraryWindow(QMainWindow):
                                 "{n} FITS sueltos en la raíz (no se listan)",
                                 "{n} loose FITS in the root (not listed)",
                                 "{n} loose FITS in the root (not listed)"))
+        damaged = [p for o in scan.objects for p in o.unreadable]
+        if damaged:
+            notes.append("⚠ " + plural(len(damaged), "{n} archivo dañado o ilegible", "{n} archivos dañados o ilegibles",
+                                       "{n} damaged or unreadable file", "{n} damaged or unreadable files")
+                         + ": " + ", ".join(p.name for p in damaged[:3]) + ("…" if len(damaged) > 3 else ""))
+        self.notes.setToolTip("\n".join(str(p) for p in damaged[:30]))
         for name, text in scan.errors:
             notes.append(tr("No se pudo leer {name}: {e}", "Could not read {name}: {e}", name=name, e=text))
         self.notes.setText("  ·  ".join(notes))
@@ -1436,53 +1454,52 @@ class LibraryWindow(QMainWindow):
 
     # ------------------------------------------- arrastrar sobre el árbol #
     def eventFilter(self, obj, event) -> bool:  # noqa: N802
-        tree = getattr(self, "tree", None)
-        if tree is None or obj is not tree.viewport():
+        if obj not in getattr(self, "_drop_widgets", ()):
             return super().eventFilter(obj, event)
         kind = event.type()
-        if kind in (QEvent.DragEnter, QEvent.DragMove):
-            paths = self._dropped_paths(event)
-            session = self.session_at(event.position().toPoint()) if paths else None
-            self._highlight_drop(session)
-            if session is None:
-                event.setDropAction(Qt.IgnoreAction)
-                if kind == QEvent.DragEnter and paths:
-                    event.accept()                      # para seguir recibiendo el movimiento
-                else:
-                    event.ignore()
-            else:
-                event.setDropAction(Qt.CopyAction)      # nunca «mover»: el origen no se toca
-                event.accept()
-            return True
         if kind == QEvent.DragLeave:
             self._highlight_drop(None)
-            return True
-        if kind == QEvent.Drop:
-            paths = self._dropped_paths(event)
-            session = self.session_at(event.position().toPoint()) if paths else None
-            self._highlight_drop(None)
-            if session is None:
-                event.ignore()
+            return super().eventFilter(obj, event)
+        if kind not in (QEvent.DragEnter, QEvent.DragMove, QEvent.Drop):
+            return super().eventFilter(obj, event)
+        paths = self._dropped_paths(event)
+        if not paths:                                   # texto u otra cosa: cada control hace lo suyo
+            return super().eventFilter(obj, event)
+        # solo las filas del árbol señalan un destino concreto
+        pos = event.position().toPoint() if obj is self.tree.viewport() else None
+        accepts, session = self._drop_target(pos)
+        self._highlight_drop(None if kind == QEvent.Drop else session)
+        if not accepts:
+            event.setDropAction(Qt.IgnoreAction)
+            if kind == QEvent.DragEnter:
+                event.accept()                          # para seguir recibiendo el movimiento
             else:
-                event.setDropAction(Qt.CopyAction)
-                event.accept()
-                # después de soltar: el Explorador queda esperando mientras no se devuelva el control
-                QTimer.singleShot(0, lambda: self.open_import(session, paths))
+                event.ignore()
             return True
-        return super().eventFilter(obj, event)
+        event.setDropAction(Qt.CopyAction)              # nunca «mover»: el origen no se toca
+        event.accept()
+        if kind == QEvent.Drop:
+            # después de soltar: el Explorador queda esperando mientras no se devuelva el control
+            QTimer.singleShot(0, lambda: self.open_import(session, paths))
+        return True
 
     @staticmethod
     def _dropped_paths(event) -> list:
         data = event.mimeData()
         return [u.toLocalFile() for u in data.urls() if u.isLocalFile()] if data.hasUrls() else []
 
-    def session_at(self, pos) -> Optional[Path]:
-        """La sesión de la fila del árbol en ``pos`` (o de la que la contiene); ``None`` si ahí no hay sesión."""
-        item = self.tree.itemAt(pos)
-        if item is None or self.base is None or self._busy() \
-                or self._prepared_owner(item.data(COL_NAME, PATH_ROLE)) is not None:   # en all/: no se suelta nada
-            return None
-        return cat.session_folder(self.base, item.data(COL_NAME, PATH_ROLE))
+    def _drop_target(self, pos) -> tuple:
+        """``(se puede soltar, sesión)`` en ``pos`` del árbol (``None``: fuera de sus filas). La sesión es la de la
+        fila o la que la contiene; sin ella se importa como en el diálogo de Importar."""
+        if self._busy():
+            return False, None
+        item = self.tree.itemAt(pos) if pos is not None else None
+        if item is None or self.base is None:
+            return True, None
+        path = item.data(COL_NAME, PATH_ROLE)
+        if self._prepared_owner(path) is not None:      # en all/: no se suelta nada
+            return False, None
+        return True, cat.session_folder(self.base, path)
 
     def _highlight_drop(self, session: Optional[Path]) -> None:
         item = self.item_for(session) if session is not None else None
@@ -1501,7 +1518,7 @@ class LibraryWindow(QMainWindow):
     def open_import(self, session: Optional[Path] = None, dropped: Optional[list] = None,
                     drive: Optional[Path] = None) -> None:
         """Importar a la librería elegida (si no hay ninguna, primero se elige). Con ``session``, todo va a esa
-        carpeta de sesión."""
+        carpeta de sesión. ``dropped``: lo arrastrado sobre el árbol, que se lee nada más abrir."""
         if self._busy():
             return
         if self.base is None:
@@ -1528,7 +1545,7 @@ class LibraryWindow(QMainWindow):
             self.rescan()
         if self._worker is None:                            # nada que leer: la copia del catálogo, ya
             self._backup_catalog()
-        if dropped and report is not None and not report.errors and not report.cancelled:
+        if dropped and session is not None and report is not None and not report.errors and not report.cancelled:
             self.statusBar().showMessage(tr("Importado en {s}: {t}", "Imported into {s}: {t}",
                                             s=st.session_title(session),
                                             t=" · ".join(report.lines()[:3])), 15000)
@@ -2251,17 +2268,20 @@ def show_library(root_arg: Optional[Path] = None, splash: Optional["Splash"] = N
 
     def reveal() -> None:
         win.scan_done.disconnect(reveal)
+        splash.skip.clicked.disconnect(reveal)
         splash.done("scan", win.scan is not None or win.base is None)
         _open_window(win, root_arg)
         splash.finish()
         app.setQuitOnLastWindowClosed(True)
 
     win.scan_done.connect(reveal)
+    splash.skip.clicked.connect(reveal)           # abrir ya; la lectura sigue en la pantalla principal
     splash.begin("scan")
     if win._worker is None:                        # sin librería elegida (o inaccesible): no hay nada que leer
         reveal()
     else:
         win._worker.progress.connect(splash.progress)
+        splash.offer_skip()
     return win
 
 

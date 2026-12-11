@@ -96,6 +96,8 @@ filter table (`data/filters.json`) are only in Spanish.
 
 - **Start screen** showing what is being loaded, which opens the app with the library already read, and **About**
   (ⓘ button or Help menu) with the version, the license and the link to [comment on GitHub](https://github.com/rvacoder/AstroLibrary/issues).
+- **Damaged files**: a FITS with a broken or half-copied header does not stop the reading; it is reported under the tree
+  by name and the app neither moves nor deletes it. If reading takes long, “Open without waiting” opens the app meanwhile.
 - **Library** as the main screen: your library sorted by camera, year, session and target, with frames, integration,
   nights and calibration; from it you import and organize.
 - **Blink viewer** with Play/Pause, speed from 0.1 to 2 s, zoom and PixInsight-style automatic stretch (STF).
@@ -327,6 +329,7 @@ MyLibrary/
     fixed order: processed, stacked, lights and rejected, by name inside each group. The **File** header does not sort;
     the other headers sort inside each group.
   - **Object summary** (center, below): totals of the whole target, with **Copy** and **Export to TXT**.
+  - Clicking a folder with files selects the first one in the list, so it shows right away.
   - **Preview** (right, collapsible with **Preview**): the selected FITS (auto-stretched), JPG or PNG. It takes the
     spare width.
 - **Flats, darks, bias and dark flats** can be browsed and previewed, but they are never organized or analyzed.
@@ -349,6 +352,9 @@ MyLibrary/
   that session. A confirmation always appears: you choose **copy or move** (it starts with your default) and see the
   destination session, the target detected in each file (each frame goes to that target, not to the folder you drop it
   on), camera, filter, nights and warnings. A different camera cannot be confirmed.
+- **Dropping anywhere else on the tree panel** (a camera, a year, empty space, the search box or the buttons) opens
+  Import and reads what you dropped, exactly like the drop area of its Manual mode: targets are detected in the files
+  and the session is chosen or created in the last step. Nothing can be dropped onto a target that is in `all/`.
 - **Right-click → Import into this session…**: on a session or any folder inside it (target, filter, Flats…). It is the
   same Import, but everything goes to that session, without asking for telescope / lens or session (darks and bias still go to
   the camera calibration). Frames from another camera are blocked; a different focal length or distant nights only warn.
@@ -359,8 +365,8 @@ MyLibrary/
   On Windows it also works while Explorer is looking inside the folder; if a program has one of its files open, the
   app says which one.
 - On **processed** folders, the number in the tree is how many files they hold.
-- **🔍 Analyze Lights** (or a double-click on a target or filter) opens the **Analyzer** for **one** target: Blink viewer
-  and analysis. It opens at 80 % of the main window, which stays locked until you close it. `F5` reads the library again.
+- **🔍 Analyze Lights** opens the **Analyzer** for **one** target (a double-click in the tree only expands or collapses
+  the folder): Blink viewer and analysis. It opens at 80 % of the main window, which stays locked until you close it. `F5` reads the library again.
 - **Organizing works from the selected folder down**: a camera or session covers all its targets (`Ctrl`/`⌘` or
   `Shift` + click selects several).
 - Reading the library moves no frames (it only updates `library.db`).
@@ -383,9 +389,14 @@ library.
   the library's drive do not count, and if the app is busy it waits until it is free. Turn it off in **Settings → Import**.
 - **Manual**: drop folders or FITS files on the big area, or click it to choose a folder (it opens in the last one you
   chose).
+- **While the files are being read** both modes are disabled and the progress is shown in bold; to switch source,
+  press **Cancel**.
 - **N.I.N.A.**: its headers are read (the target comes from `OBJECT`), as are its folder templates
   (`<target>/<date>/LIGHT/<filter>/`) and, when the header lacks them, the type, filter, exposure, gain and temperature
   in the file name.
+- **Camera column** in the list of what will be imported. When the checked files come from more than one camera (each
+  one gets its own session), the cells are highlighted and a notice says so; hover one to see the header's `INSTRUME`
+  and `BAYERPAT`, which the camera comes from.
 - **Stacks and processed images** (Manual mode): stacked FITS go to `<target>/stacked/`; calibrated or registered FITS
   and images (`.png`, `.tif`, `.tiff`, `.jpg`, `.jpeg`) go to `<target>/processed/`. They are not analyzed and do not
   count as frames. They go to the session of their target's lights (the one in this import, or the most recent one that

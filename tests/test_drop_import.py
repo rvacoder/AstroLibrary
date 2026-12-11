@@ -96,10 +96,10 @@ def pos_of(path):
     return win.tree.visualItemRect(item).center()
 
 
-def drag(paths, pos, drop=True):
+def drag(paths, pos, drop=True, widget=None):
     data = QMimeData()
     data.setUrls([QUrl.fromLocalFile(str(p)) for p in paths])
-    actions, view = Qt.CopyAction | Qt.MoveAction, win.tree.viewport()
+    actions, view = Qt.CopyAction | Qt.MoveAction, widget or win.tree.viewport()
     app.sendEvent(view, QDragEnterEvent(pos, actions, data, Qt.LeftButton, Qt.NoModifier))
     move = QDragMoveEvent(pos, actions, data, Qt.LeftButton, Qt.NoModifier)
     app.sendEvent(view, move)
@@ -124,8 +124,14 @@ def source(name, obj, night, cam=CAM, focal=854):
 
 # ------------------------------------------------------------ dónde se puede #
 good, good_dir = source("bien", "M42", "2026-12-02")
-event, over = drag([good_dir], pos_of(base / "ATR2600C"), drop=False)
-check(over is None and not event.isAccepted(), "sobre la cámara no se puede soltar")
+empty = QPoint(5, win.tree.viewport().height() - 5)
+for where, pos, widget in (("la cámara", pos_of(base / "ATR2600C"), None), ("el año", pos_of(session.parent), None),
+                           ("la zona vacía", empty, None), ("el buscador", QPoint(5, 5), win.search),
+                           ("la cabecera", QPoint(5, 5), win.tree.header().viewport()),
+                           ("un botón", QPoint(5, 5), win.btn_expand)):
+    event, over = drag([good_dir], pos, drop=False, widget=widget)
+    check(over is None and event.isAccepted() and event.dropAction() == Qt.CopyAction,
+          f"sobre {where} se puede soltar, sin sesión resaltada")
 event, over = drag([good_dir], pos_of(m31), drop=False)
 check(over is win.item_for(session) and event.isAccepted() and event.dropAction() == Qt.CopyAction,
       "sobre un objeto: se resalta su sesión y es copia")
@@ -203,6 +209,38 @@ loose = make_fits(tmp / "a" / "001.fits", filt="Ha", date_obs="2026-12-02T22:00:
 drag([loose], pos_of(session))
 finish()
 check(shown[-1]["page"] == D.PAGE_SELECT and loose.is_file(), "solo archivos sin objeto: hay que nombrarlos")
+
+# ------------------------------------------------- fuera de las sesiones #
+# como en la zona del diálogo de Importar: lee, queda en la selección y la sesión se elige al final
+opened: list = []
+
+
+def peek_exec(self):
+    self.show()
+    wait(lambda: self._scan is not None and self._worker is None)
+    state = {"session": self.session, "page": self.pages.currentIndex(), "manual": self.btn_manual.isChecked(),
+             "keys": len(self.selected_keys())}
+    self.btn_next.click()
+    wait(lambda: self._worker is None)
+    state["next"] = self.pages.currentIndex()
+    self.btn_auto.click()
+    wait(lambda: self._worker is None)
+    state["drives_ready"] = self.btn_refresh.isEnabled()
+    opened.append(state)
+    self.reject()
+    return self.result()
+
+
+D.ImportDialog.exec = peek_exec
+far, far_dir = source("fuera", "M51", "2026-12-05")
+for where, pos, widget in (("la cámara", pos_of(base / "ATR2600C"), None), ("el buscador", QPoint(5, 5), win.search)):
+    opened.clear()
+    event, _ = drag([far_dir], pos, widget=widget)
+    check(event.isAccepted() and event.dropAction() == Qt.CopyAction, f"{where}: copia")
+    finish()
+    check(opened == [{"session": None, "page": D.PAGE_SELECT, "manual": True, "keys": 1,
+                      "next": D.PAGE_SUMMARY, "drives_ready": True}], f"{where}: importa como en el diálogo {opened}")
+check(far.is_file() and not win.search.text(), "cancelar no toca nada; el buscador no se queda la ruta")
 
 win.close()
 print("\nTODO OK" if not fails else "\nFALLOS: " + "; ".join(fails))

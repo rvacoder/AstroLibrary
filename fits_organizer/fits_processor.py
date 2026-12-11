@@ -15,7 +15,7 @@ import re
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 import numpy as np
 from astropy.io import fits
@@ -279,6 +279,35 @@ def _find_image_hdu(hdul: fits.HDUList) -> int:
     raise NoImageError(tr("El archivo no contiene ninguna imagen", "The file contains no image"))
 
 
+MAX_HEADER_BLOCKS = 2048          # ~5,9 MB: muy por encima de cualquier encabezado real (HISTORY incluido)
+_PRINTABLE = bytes(range(32, 127)) + b"\t\n\r"
+
+
+class CorruptHeaderError(ValueError):
+    """El encabezado no termina (falta ``END``): archivo dañado o a medio escribir."""
+
+
+def check_header(path: Path) -> None:
+    """Comprueba, leyendo solo el principio del archivo, que el encabezado primario tiene su ``END``.
+
+    Sin él, astropy sigue leyendo la imagen como si fuera encabezado y tarda indefinidamente (la app parecía
+    colgada). Se llama antes de abrir cualquier FITS. Los comprimidos (gzip, zip) se dejan a astropy.
+    """
+    with open(path, "rb") as fh:
+        block = fh.read(2880)
+        if block[:2] in (b"\x1f\x8b", b"PK"):
+            return
+        for _ in range(MAX_HEADER_BLOCKS):
+            if any(block[i:i + 8] == b"END     " for i in range(0, len(block), 80)):
+                return
+            # más de un 10 % de bytes no imprimibles: ya es la imagen (o basura), no encabezado
+            if len(block) < 2880 or len(block.translate(None, _PRINTABLE)) > 288:
+                break
+            block = fh.read(2880)
+    raise CorruptHeaderError(tr("Encabezado FITS dañado o incompleto (sin END)",
+                                "Damaged or incomplete FITS header (no END)"))
+
+
 def read_frame_info(path: Path, root: Optional[Path] = None) -> FrameInfo:
     """Lee SOLO los headers y construye un ``FrameInfo``.
 
@@ -288,6 +317,7 @@ def read_frame_info(path: Path, root: Optional[Path] = None) -> FrameInfo:
     """
     info = FrameInfo(path=Path(path))
     try:
+        check_header(info.path)
         # memmap=False: no dejar el archivo abierto (en Windows impediría moverlo)
         with fits.open(path, memmap=False, lazy_load_hdus=True,
                        ignore_missing_end=True, ignore_missing_simple=True) as hdul:
@@ -323,6 +353,7 @@ def load_image_data(path: Path) -> np.ndarray:
 
     Devuelve 2D (H, W) para mono/CFA o 3D (H, W, 3) si el FITS ya es RGB.
     """
+    check_header(path)
     with fits.open(path, memmap=False, ignore_missing_end=True, ignore_missing_simple=True) as hdul:
         idx = _find_image_hdu(hdul)
         data = hdul[idx].data
@@ -483,19 +514,26 @@ def _bin_for_display(img: np.ndarray) -> np.ndarray:
     return img.reshape(h // factor, factor, w // factor, factor, c).mean(axis=(1, 3), dtype=np.float32)
 
 
-def prepare_display_image(frame: FrameInfo, stretch: bool = True) -> np.ndarray:
+def prepare_display_image(frame: FrameInfo, stretch: bool = True,
+                          check: Callable[[], None] = lambda: None) -> np.ndarray:
     """Carga, debayeriza (si OSC), reduce y estira una toma.
 
-    Devuelve ``uint8`` (H, W) o (H, W, 3) listo para pyqtgraph.
+    Devuelve ``uint8`` (H, W) o (H, W, 3) listo para pyqtgraph. ``check`` se llama entre paso y paso: si lanza
+    una excepción, la carga se abandona ahí (ya no hace falta la imagen).
     """
-    return stretch_to_display(load_display_data(frame), stretch)
+    data = load_display_data(frame, check)
+    check()
+    return stretch_to_display(data, stretch)
 
 
-def load_display_data(frame: FrameInfo) -> np.ndarray:
+def load_display_data(frame: FrameInfo, check: Callable[[], None] = lambda: None) -> np.ndarray:
     """Los datos, sin estirar, con la geometría con que se muestran (debayerizados y reducidos)."""
+    check()
     data = load_image_data(frame.path)
+    check()
     if data.ndim == 2 and frame.bayer_pattern:
         data = debayer_superpixel(data, frame.bayer_pattern)
+        check()
     return _bin_for_display(data)
 
 

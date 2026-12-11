@@ -4,7 +4,7 @@ library_preview.py
 
 Panel de **vista previa** de la pantalla principal: la imagen del archivo elegido en el listado (FITS con auto
 stretch, o JPG/PNG) y sus datos de encabezado. Solo lee. La imagen se prepara en un hilo aparte; si mientras
-tanto se elige otro archivo, el resultado anterior se descarta.
+tanto se elige otro archivo, la carga anterior se abandona (``workers.LatestLoader``).
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Optional
 
 import numpy as np
-from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, Signal
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import QFrame, QLabel, QSizePolicy, QVBoxLayout
 
@@ -22,6 +22,7 @@ from . import importer as im
 from .fits_processor import prepare_display_image, read_frame_info
 from .i18n import tr
 from .importer import human_size
+from .workers import LatestLoader, Superseded
 
 PICTURE_SUFFIXES = (".jpg", ".jpeg", ".png", ".bmp", ".gif", ".tif", ".tiff")
 
@@ -55,39 +56,28 @@ def _describe(path: Path, info=None) -> str:
     return "\n".join(lines)
 
 
-class _Signals(QObject):
-    done = Signal(int, object, str)          # petición, QImage | None, texto
-
-
-class _Load(QRunnable):
-    def __init__(self, ticket: int, path: Path, signals: _Signals, current):
-        super().__init__()
-        self._ticket, self._path, self._signals, self._current = ticket, path, signals, current
-
-    def run(self) -> None:
-        if self._current() != self._ticket:          # ya se pidió otro
-            return
-        image: Optional[QImage] = None
-        path = self._path
-        try:
-            if im.is_fits_name(path.name):
-                info = read_frame_info(path)
-                text = _describe(path, info)
-                if info.error:
-                    text += "\n" + info.error
-                else:
-                    image = _to_qimage(prepare_display_image(info, True))
+def _load(path: Path, check) -> tuple:
+    """``(QImage | None, texto)`` del archivo; ``check`` corta la carga si ya se eligió otro."""
+    image: Optional[QImage] = None
+    try:
+        if im.is_fits_name(path.name):
+            info = read_frame_info(path)
+            text = _describe(path, info)
+            if info.error:
+                text += "\n" + info.error
             else:
-                text = _describe(path)
-                if path.suffix.lower() in PICTURE_SUFFIXES:
-                    picture = QImage(str(path))
-                    image = None if picture.isNull() else picture
-        except Exception as exc:  # noqa: BLE001 - un archivo dañado solo se queda sin vista previa
-            text = f"{path.name}\n{type(exc).__name__}: {exc}"
-        try:
-            self._signals.done.emit(self._ticket, image, text)
-        except RuntimeError:                          # la ventana ya se cerró
-            pass
+                image = _to_qimage(prepare_display_image(info, True, check))
+        else:
+            text = _describe(path)
+            if path.suffix.lower() in PICTURE_SUFFIXES:
+                check()
+                picture = QImage(str(path))
+                image = None if picture.isNull() else picture
+    except Superseded:
+        raise
+    except Exception as exc:  # noqa: BLE001 - un archivo dañado solo se queda sin vista previa
+        text = f"{path.name}\n{type(exc).__name__}: {exc}"
+    return image, text
 
 
 class _Picture(QLabel):
@@ -123,11 +113,8 @@ class PreviewPanel(QFrame):
         super().__init__(parent)
         self.setObjectName("panel")
         self.path: Optional[Path] = None
-        self._ticket = 0
-        self._signals = _Signals()
-        self._signals.done.connect(self._on_done)
-        self._pool = QThreadPool(self)
-        self._pool.setMaxThreadCount(1)
+        self._loader = LatestLoader(self)
+        self._loader.loaded.connect(self._on_loaded)
         self.picture = _Picture()
         self.info = QLabel()
         self.info.setObjectName("muted")
@@ -142,7 +129,7 @@ class PreviewPanel(QFrame):
         self.show_file(None)
 
     def show_file(self, path: Optional[Path]) -> None:
-        self._ticket += 1
+        self._loader.cancel()
         self.path = Path(path) if path else None
         self.info.setText("")
         if self.path is None:
@@ -150,17 +137,18 @@ class PreviewPanel(QFrame):
                                               "Select a file to see its image"))
             return
         self.picture.show_pixmap(None, tr("Cargando…", "Loading…"))
-        self._pool.start(_Load(self._ticket, self.path, self._signals, lambda: self._ticket))
+        target = self.path
+        self._loader.request(target, lambda check: _load(target, check))
 
-    def _on_done(self, ticket: int, image, text: str) -> None:
-        if ticket != self._ticket:
+    def _on_loaded(self, path, result) -> None:
+        if path != self.path:
             return
+        image, text = (None, f"{path.name}\n{result}") if isinstance(result, Exception) else result
         self.info.setText(text)
         self.picture.show_pixmap(None if image is None else QPixmap.fromImage(image),
                                  tr("Sin vista previa", "No preview"))
 
     def release(self) -> None:
         """Termina las lecturas en curso y olvida el archivo (antes de mover archivos o cerrar)."""
-        self._pool.clear()
-        self._pool.waitForDone(10000)
+        self._loader.wait(10000)
         self.show_file(None)

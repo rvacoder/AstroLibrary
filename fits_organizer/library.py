@@ -101,6 +101,7 @@ class LibraryObject:
     path: Path
     total: Stats = field(default_factory=Stats)
     filters: dict = field(default_factory=dict)      # nombre canónico del filtro → Stats
+    unreadable: list = field(default_factory=list)   # rutas de los FITS dañados o ilegibles (no detienen el escaneo)
     calibration_inside: int = 0                      # darks/flats/bias sueltos en la carpeta: no cuentan como tomas
     ignored: int = 0                                 # apilados, masters, procesados (los que el visor ignora)
     ignored_kinds: dict = field(default_factory=dict)  # ruta de cada uno → stack_detect.KIND_*
@@ -207,6 +208,7 @@ def scan_object(folder: Path, progress: ProgressCb = _noop, cancelled: CancelCb 
         obj.camera = folder.parent.parent.parent.name
     profile = (cache.session or {}).get("filter_profile")
     settings = eq.FilterSettings.from_dict(profile)
+    obj.unreadable = [f.path for f in frames if f.error]
     for f in frames:
         kind = im.kind_from_imagetyp(getattr(f.detection, "imagetyp", ""))
         if kind in CALIB_KINDS:
@@ -322,9 +324,8 @@ def scan_library(base: Path, progress: ProgressCb = _noop, cancelled: CancelCb =
             break
 
         def inner(done: int, count: int, _msg: str, n=n, folder=folder) -> None:
-            if done % 25 == 0:
-                progress(n, total, tr("{obj}: {done} de {count} archivos", "{obj}: {done} of {count} files",
-                                      obj=folder.name, done=done, count=count))
+            progress(n, total, tr("{obj}: {done} de {count} archivos", "{obj}: {done} of {count} files",
+                                  obj=folder.name, done=done, count=count))
 
         progress(n, total, folder.name)
         try:

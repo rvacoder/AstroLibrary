@@ -83,6 +83,21 @@ def main():
                                (session / "Flats", 1), (camera / "00_MASTER_CALIBRATION" / "2026-12" / "Darks", 1)):
             n = pick(path)
             check(n == expected and not win.files_hint.isVisibleTo(win), f"{path.name}: {n} archivos")
+            first = win.files.topLevelItem(0)
+            check(win.files.currentItem() is first and first.isSelected()
+                  and str(win.preview.path) == first.data(L.FILE_NAME, L.PATH_ROLE),
+                  f"{path.name}: primer archivo elegido y en el visor")
+        pick(obj)
+        second = win.files.topLevelItem(1).data(L.FILE_NAME, L.PATH_ROLE)
+        win.files.setCurrentItem(win.files.topLevelItem(1))
+        win._fill_files()                       # releer las carpetas no mueve la elección
+        check(win.files.currentItem().data(L.FILE_NAME, L.PATH_ROLE) == second, "al releer se conserva el elegido")
+        pick(obj / "light" / "Ha")
+        check(win.files.currentItem() is win.files.topLevelItem(0), "otra carpeta: otra vez el primero")
+        win.files.header().setSortIndicator(L.FILE_SIZE, L.Qt.DescendingOrder)
+        pick(obj)
+        check(win.files.currentItem() is win.files.topLevelItem(0), "ordenado por otra columna: la primera fila")
+        win.files.header().setSortIndicator(L.FILE_NAME, L.Qt.AscendingOrder)
         pick(obj)
         win.tree.clearSelection()
         win.item_for(session).setSelected(True)

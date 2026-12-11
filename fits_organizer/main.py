@@ -58,7 +58,7 @@ from .ignored_dialog import IgnoredFilesDialog
 from .library_ops import LEGACY_SESSION_KEYS, _nested_objects, is_calibration, resolve_session
 from .optics_dialog import OpticsDialog, ask_corrector, session_trains, warn_spacing
 from .rejection_panel import RejectionPanel
-from .workers import AnalysisWorker, DisplayCache, PrefetchSignals, PrefetchTask, TaskWorker
+from .workers import AnalysisWorker, DisplayCache, LatestLoader, PrefetchSignals, PrefetchTask, TaskWorker
 
 APP_NAME = "Astro Library"
 ORGANIZE_TEXT = "ORGANIZE FILES"
@@ -218,6 +218,7 @@ QPushButton:hover {{ border-color: {ACCENT}; }}
 QPushButton:pressed {{ background: {c['pressed']}; }}
 QPushButton:disabled {{ color: {c['disabled_text']}; border-color: {c['disabled_border']}; }}
 QPushButton:checked {{ background: {ACCENT}; color: white; border-color: {ACCENT}; }}
+QPushButton:checked:disabled {{ background: {c['primary_off']}; color: {c['primary_off_text']}; border-color: {c['primary_off']}; }}
 QPushButton#primary {{ background: {ACCENT}; color: white; border-color: {ACCENT}; font-weight: 600; }}
 QPushButton#primary:disabled {{ background: {c['primary_off']}; color: {c['primary_off_text']}; }}
 QPushButton#toggle {{ font-weight: 600; }}
@@ -1068,8 +1069,9 @@ class BlinkViewer(QFrame):
         self.stf.setChecked(True)
         self.stf.setFocusPolicy(Qt.NoFocus)
 
+        self.loading: Callable[[], bool] = lambda: False      # ¿falta por llegar la imagen pedida?
         self.timer = QTimer(self)
-        self.timer.timeout.connect(self.next_requested)
+        self.timer.timeout.connect(self._on_tick)
 
         controls = QHBoxLayout()
         controls.addWidget(self.btn_prev)
@@ -1111,6 +1113,10 @@ class BlinkViewer(QFrame):
             self.timer.start()
         else:
             self.timer.stop()
+
+    def _on_tick(self) -> None:
+        if not self.loading():                 # Play no salta tomas que aún no se han visto
+            self.next_requested.emit()
 
     def toggle_play(self) -> None:
         self.btn_play.toggle()
@@ -1201,6 +1207,13 @@ class BlinkViewer(QFrame):
         self._apply_limits()
         if self._fitted and self._fit_rect is not None:
             self.view.getView().setRange(rect=self._fit_rect, padding=0)
+
+    def set_loading(self, f: FrameInfo, index: int, total: int) -> None:
+        """Mientras llega la imagen: se conserva la anterior (y el zoom) y la línea de datos lo dice."""
+        self._info_frame = None
+        self.info.setToolTip(f.name)
+        self.info.setText(html.escape(f"{index}/{total}  |  " + tr("Cargando {name}…", "Loading {name}…",
+                                                                  name=f.name)))
 
     def set_info(self, f: FrameInfo, index: int, total: int) -> None:
         self._info_frame = (f, index, total)
@@ -1362,6 +1375,8 @@ class MainWindow(QMainWindow):
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(2)
         self.prefetch_signals = PrefetchSignals()
+        self.loader = LatestLoader(self)          # la toma elegida; cada clic sustituye al anterior
+        self.loader.loaded.connect(self._on_image_loaded)
 
         self.model = FramesModel(self)
         self.proxy = FramesProxy(self)
@@ -1527,6 +1542,7 @@ class MainWindow(QMainWindow):
         right_lay.setContentsMargins(0, 0, 0, 0)
         self.viewer = BlinkViewer()
         self.viewer.metric_fn = self.model.shown
+        self.viewer.loading = lambda: self.loader.busy
         right_lay.addWidget(self.viewer, 1)
 
         # Proporción pedida por el usuario: lista 2/5 · visor 3/5 (se mantiene al redimensionar / maximizar;
@@ -1818,7 +1834,8 @@ class MainWindow(QMainWindow):
         ``note`` es una línea fija que se añade bajo el mensaje de cada avance (p. ej. "420 desde caché").
         """
         self.viewer.stop()
-        self.pool.waitForDone()           # no mover archivos mientras se leen
+        self.loader.wait()                # no mover archivos mientras se leen
+        self.pool.waitForDone()
         if cancel_text is None:
             cancel_text = tr("Cancelar", "Cancel")
         if verb is None:
@@ -2184,23 +2201,34 @@ class MainWindow(QMainWindow):
         stretch = self.viewer.stf.isChecked()
         key = (f.uid, stretch)
         img = self.cache.get(key)
-        if img is None:
-            try:
-                QApplication.setOverrideCursor(Qt.WaitCursor)
-                img = prepare_display_image(f, stretch)
-                self.cache.put(key, img)
-            except Exception as exc:  # noqa: BLE001
-                self.viewer.clear(f"<span style='color:{BAD_TEXT}'>"
-                                  + tr("No se pudo leer {name}: {err}", "Could not read {name}: {err}",
-                                       name=f.name, err=exc) + "</span>")
-                return
-            finally:
-                QApplication.restoreOverrideCursor()
-        self.viewer.show_image(img)
         order = self._frames_in_view_order()
         pos = next((i for i, x in enumerate(order) if x.uid == f.uid), 0)
+        if img is None:                        # se lee aparte: la lista sigue respondiendo
+            self.viewer.set_loading(f, pos + 1, len(order))
+            tmp, cache = FrameInfo(path=f.path, bayer_pattern=f.bayer_pattern, uid=f.uid), self.cache
+
+            def work(check) -> np.ndarray:
+                data = prepare_display_image(tmp, stretch, check)
+                cache.put(key, data)
+                return data
+
+            self.loader.request(key, work)
+            return
+        self.loader.cancel()
+        self.viewer.show_image(img)
         self.viewer.set_info(f, pos + 1, len(order))
         self._prefetch_around(order, pos, stretch)
+
+    def _on_image_loaded(self, key, result) -> None:
+        f = self._current_frame()
+        if f is None or key != (f.uid, self.viewer.stf.isChecked()):
+            return
+        if isinstance(result, Exception):
+            self.viewer.clear(f"<span style='color:{BAD_TEXT}'>"
+                              + tr("No se pudo leer {name}: {err}", "Could not read {name}: {err}",
+                                   name=f.name, err=result) + "</span>")
+            return
+        self._show_current()
 
     def _prefetch_around(self, order: list[FrameInfo], pos: int, stretch: bool) -> None:
         if self._busy or not order:
@@ -2973,6 +3001,7 @@ class MainWindow(QMainWindow):
                     self._worker.wait(5000)
             except RuntimeError:
                 pass   # el QThread ya fue destruido
+        self.loader.wait(3000)
         self.pool.waitForDone(3000)
         # Marcas o nivel cambiados tras analizar: las tomas quedan en su carpeta al salir
         if self._layout_dirty and not self._busy:
