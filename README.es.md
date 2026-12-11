@@ -405,9 +405,10 @@ elegida.
   Si hay sesiones de ese año no viene nada marcado y no se importa hasta elegir; si no hay ninguna, se abre
   directamente **Crear nueva sesión**. Los avisos (focales, noches, flats que faltan, MOVER) salen debajo.
 - **Destino**: lights en `<sesión>/<Objeto>/light/<FILTRO>/`; flats y dark flats en la sesión; darks y bias en `00_MASTER_CALIBRATION/<AAAA-MM>/`.
-- **COPIAR ARCHIVOS / MOVER ARCHIVOS**, con *Recordar mi elección*. Dentro del mismo disco, MOVER es instantáneo (no copia nada); desde otro disco copia, verifica y solo entonces borra del
+- **COPIAR ARCHIVOS / MOVER ARCHIVOS**, con *Recordar mi elección* (se guarda al marcarlo, aunque canceles). Dentro del mismo disco, MOVER es instantáneo (no copia nada); desde otro disco copia, verifica y solo entonces borra del
   origen. Nunca se sobrescribe: una toma que ya está en la librería se salta; si coincide el nombre pero el contenido es
   otro, recibe el sufijo `_1`.
+- **Continuar** muestra una pantalla de análisis con su avance (lectura de la librería, comparación de archivos); se puede cancelar.
 - Siempre se muestra un **resumen** antes de hacer nada y se bloquea si no hay espacio. Se puede cancelar sin dejar
   archivos a medias.
 - Importar no analiza ni pregunta qué analizar: se hace después, un objeto cada vez, con **Analizar Lights**.

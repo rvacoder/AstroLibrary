@@ -403,9 +403,10 @@ library.
   **Create a new session** opens straight away. Warnings (focal lengths, nights, missing flats, MOVE) appear below.
 - **Where it goes**: lights to `<session>/<Target>/light/<FILTER>/`; flats and dark flats to the session; darks and bias to
   `00_MASTER_CALIBRATION/<YYYY-MM>/`.
-- **COPY FILES / MOVE FILES**, with *Remember my choice*. On the same drive, MOVE is instant (nothing is copied); from another drive it copies, verifies and only then deletes from the source.
+- **COPY FILES / MOVE FILES**, with *Remember my choice* (saved as soon as you tick it, even if you cancel). On the same drive, MOVE is instant (nothing is copied); from another drive it copies, verifies and only then deletes from the source.
   Nothing is ever overwritten: a frame already in the library is skipped; if the name matches but the content differs, it
   gets a `_1` suffix.
+- **Continue** shows an analysis screen with its progress (reading the library, comparing the files); you can cancel it.
 - A **summary** is always shown before doing anything, and the import is blocked if there is not enough space. It can be
   cancelled without leaving partial files.
 - Importing does not analyze or ask what to analyze: do it afterwards, one target at a time, with **Analyze Lights**.

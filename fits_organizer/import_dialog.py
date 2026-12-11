@@ -16,6 +16,7 @@ from __future__ import annotations
 import dataclasses
 import html
 import threading
+import time
 import traceback
 from collections import Counter
 from pathlib import Path
@@ -46,6 +47,10 @@ _NEEDS_OBJECT = (im.KIND_LIGHT, *im.RESULT_KINDS)
 
 def _kind_text(kind: str) -> str:
     return {im.KIND_STACKED: tr("Apilado", "Stack"), im.KIND_PROCESSED: tr("Procesada", "Processed")}.get(kind, kind)
+
+
+class _Stopped(Exception):
+    """El usuario canceló el análisis de los archivos."""
 
 
 class _Worker(QThread):
@@ -466,6 +471,9 @@ class ImportDialog(QDialog):
         r2.addStretch(1)
         r2.addWidget(self.chk_remember)
         bl.addLayout(r2)
+        # se guarda al momento: aunque la importación se cancele, la próxima vez empieza igual
+        self.rb_move.toggled.connect(self._remember_choice)
+        self.chk_remember.toggled.connect(self._remember_choice)
         lay.addWidget(box)
 
         btns = QHBoxLayout()
@@ -852,6 +860,14 @@ class ImportDialog(QDialog):
     def action(self) -> str:
         return im.ACTION_MOVE if self.rb_move.isChecked() else im.ACTION_COPY
 
+    def _remember_choice(self, *_args) -> None:
+        """Copiar / mover solo se recuerda si el usuario lo marca. Lo elegido al soltar sobre una sesión no cambia
+        el valor por defecto."""
+        if self._dropped:
+            return
+        remember = self.chk_remember.isChecked()
+        self._save(import_remember=remember, import_action=(self.action() if remember else None))
+
     # ------------------------------------------------------- resumen #
     def go_summary(self) -> None:
         if not (self._scan and self.base):
@@ -861,7 +877,16 @@ class ImportDialog(QDialog):
         self._items = self._selected_items()
         self._sessions = None
         self.btn_next.setEnabled(False)
-        self.scan_label.setText(tr("Preparando el resumen…", "Preparing the summary…"))
+        self.scan_label.setText("")
+        if not self._preparing:                  # al soltar ya se está en la pantalla de progreso
+            self._stop = False
+            self.prog_title.setText(tr("Analizando los archivos…", "Analyzing the files…"))
+        self.prog_file.setText(tr("Revisando la librería. Con muchas tomas puede tardar.",
+                                  "Checking the library. With many frames this can take a while."))
+        self.prog_stats.setText("")
+        self.prog_bar.setRange(0, 0)
+        self.btn_cancel_run.setEnabled(True)
+        self.pages.setCurrentIndex(PAGE_PROGRESS)
         self._replan()
 
     def _replan(self, rebuild: bool = True) -> None:
@@ -876,18 +901,62 @@ class ImportDialog(QDialog):
         names = dict(self._names)
 
         def work(progress, cancelled):
-            if session is not None:
-                return im.build_plan(items, base, move, scan=scan, source=src,
-                                     target=target or read_session(session))
-            cameras = None if any(i.kind in im.RESULT_KINDS for i in items) else {i.camera for i in items}
-            sessions = known if known is not None else find_sessions(base, cameras)
-            return im.build_plan(items, base, move, scan=scan, source=src, trains=trains, choices=choices,
-                                 sessions=sessions, names=names)
+            last = [0.0, ""]
+            read = [0]
+
+            def step(phase: str, done: int, total: int) -> None:
+                if cancelled():
+                    raise _Stopped()
+                now = time.monotonic()
+                if phase != last[1] or done == total or now - last[0] >= 0.1:     # sin inundar de señales
+                    last[0], last[1] = now, phase
+                    progress((phase, done, total))
+
+            def on_file() -> None:
+                read[0] += 1
+                step("library", read[0], 0)
+
+            try:
+                if session is not None:
+                    return im.build_plan(items, base, move, scan=scan, source=src,
+                                         target=target or read_session(session, on_file), progress=step)
+                cameras = None if any(i.kind in im.RESULT_KINDS for i in items) else {i.camera for i in items}
+                sessions = known if known is not None else find_sessions(base, cameras, on_file)
+                return im.build_plan(items, base, move, scan=scan, source=src, trains=trains, choices=choices,
+                                     sessions=sessions, names=names, progress=step)
+            except _Stopped:
+                return None
 
         self.btn_go.setEnabled(False)
-        self._run(work, self._plan_ready)
+        self._run(work, self._plan_ready, on_progress=self._on_plan_progress)
 
-    def _plan_ready(self, plan: im.ImportPlan) -> None:
+    def _on_plan_progress(self, p: tuple) -> None:
+        """Avance del análisis (solo se ve en la pantalla de progreso; al replanificar desde el resumen no)."""
+        if self.pages.currentIndex() != PAGE_PROGRESS or self._stop:
+            return
+        phase, done, total = p
+        if phase == "library":
+            self.prog_bar.setRange(0, 0)
+            self.prog_file.setText(tr("Leyendo las sesiones de la librería…", "Reading the sessions in the library…"))
+            self.prog_stats.setText(plural(done, "{n} toma leída", "{n} tomas leídas", "{n} frame read", "{n} frames read"))
+            return
+        self.prog_bar.setRange(0, total)
+        self.prog_bar.setValue(done)
+        self.prog_file.setText(tr("Comparando con la librería…", "Comparing with the library…") if phase == "compare"
+                               else tr("Preparando las carpetas de destino…", "Preparing the destination folders…"))
+        self.prog_stats.setText(tr("{d} de {t} archivos", "{d} of {t} files", d=done, t=total))
+
+    def _plan_ready(self, plan: Optional[im.ImportPlan]) -> None:
+        analyzing = self.pages.currentIndex() == PAGE_PROGRESS
+        if plan is None or analyzing and self._stop:          # cancelado: se vuelve a la selección
+            if self._preparing:
+                self.reject()
+                return
+            self.prog_bar.setRange(0, 1000)
+            self.pages.setCurrentIndex(PAGE_SELECT)
+            self._describe_scan(self._scan)
+            self._update_next()
+            return
         self._plan = plan
         self._sessions = plan.sessions
         if self.session is not None and plan.sessions:
@@ -917,11 +986,10 @@ class ImportDialog(QDialog):
                 radio.blockSignals(True)
                 radio.setChecked(on)
                 radio.blockSignals(False)
-        if self._preparing and self._stop:
-            self.reject()
-        elif self._preparing:
+        if self._preparing:
             self._need_user(PAGE_SUMMARY)
-        else:
+        elif analyzing:
+            self.prog_bar.setRange(0, 1000)
             self.pages.setCurrentIndex(PAGE_SUMMARY)
 
     # ------------------------------------- confirmar equipo y sesión #
@@ -1239,14 +1307,10 @@ class ImportDialog(QDialog):
         plan = self._plan
         if plan is None or not plan.ok:
             return
-        # Ajustes: la elección de copiar/mover solo se recuerda si el usuario lo marca
-        remember = self.chk_remember.isChecked()
-        if self._dropped:                       # lo elegido al soltar no cambia el valor por defecto
-            self._save(library_base=str(plan.base))
-        else:
-            self._save(import_remember=remember, import_action=(self.action() if remember else None),
-                       library_base=str(plan.base))
+        self._remember_choice()
+        self._save(library_base=str(plan.base))
         self._stop = False
+        self.prog_bar.setRange(0, 1000)
         self.prog_title.setText(tr("Moviendo…", "Moving…") if plan.move else tr("Copiando…", "Copying…"))
         self.prog_file.setText("")
         self.prog_bar.setValue(0)
@@ -1271,7 +1335,8 @@ class ImportDialog(QDialog):
         if self._worker is not None:
             self._worker.cancel()
             self.btn_cancel_run.setEnabled(False)
-            self.prog_title.setText(tr("Cancelando… (se termina el archivo en curso)", "Cancelling… (finishing the current file)"))
+            self.prog_title.setText(tr("Cancelando… (se termina el archivo en curso)", "Cancelling… (finishing the current file)")
+                                    if self._ran else tr("Cancelando…", "Cancelling…"))
 
     def _finished(self, rep: im.ImportReport) -> None:
         self._report = rep

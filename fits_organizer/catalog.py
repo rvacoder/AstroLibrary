@@ -18,7 +18,7 @@ import sqlite3
 import statistics
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from . import catalog_backup as bk
 from . import structure as st
@@ -302,11 +302,11 @@ def session_folder(root: Path, path) -> Optional[Path]:
     return folder if folder.is_dir() else None
 
 
-def read_session(folder: Path) -> Session:
+def read_session(folder: Path, on_file: Optional[Callable] = None) -> Session:
     """La sesión de ``folder`` tal como está en disco (lee los encabezados de sus tomas)."""
     folder = Path(folder)
     year = folder.parent.name
-    session = _read_session(folder, folder.parent.parent.name, year, st.parse_session_name(folder.name, year))
+    session = _read_session(folder, folder.parent.parent.name, year, st.parse_session_name(folder.name, year), on_file)
     _apply_scopes(folder.parents[2], [session])
     return session
 
@@ -320,7 +320,7 @@ def _apply_scopes(root: Path, sessions: list) -> None:
             s.telescope = scopes[rel]
 
 
-def _read_session(path: Path, camera: str, year: str, parsed: tuple) -> Session:
+def _read_session(path: Path, camera: str, year: str, parsed: tuple, on_file: Optional[Callable] = None) -> Session:
     date, telescope, reducer = parsed
     session = Session(path, camera, year, date, telescope, reducer)
     nights, focals = [], []
@@ -334,6 +334,8 @@ def _read_session(path: Path, camera: str, year: str, parsed: tuple) -> Session:
                 if not is_fits_name(name):
                     continue
                 file = Path(dirpath) / name
+                if on_file is not None:
+                    on_file()
                 header = read_header(file)
                 if header is None:
                     continue
@@ -356,8 +358,9 @@ def _read_session(path: Path, camera: str, year: str, parsed: tuple) -> Session:
     return session
 
 
-def find_sessions(root: Path, cameras: Optional[set] = None) -> list[Session]:
-    """Sesiones que hay en disco (lee los encabezados para saber qué noches abarca cada una). No escribe."""
+def find_sessions(root: Path, cameras: Optional[set] = None, on_file: Optional[Callable] = None) -> list[Session]:
+    """Sesiones que hay en disco (lee los encabezados para saber qué noches abarca cada una). No escribe.
+    ``on_file()`` se llama antes de leer cada toma (progreso; si lanza, se interrumpe la lectura)."""
     out = []
     for camera in camera_dirs(root):
         if cameras is not None and camera.name not in cameras:
@@ -368,6 +371,6 @@ def find_sessions(root: Path, cameras: Optional[set] = None) -> list[Session]:
             for folder in _subdirs(year):
                 parsed = st.parse_session_name(folder.name, year.name)
                 if parsed:
-                    out.append(_read_session(folder, camera.name, year.name, parsed))
+                    out.append(_read_session(folder, camera.name, year.name, parsed, on_file))
     _apply_scopes(Path(root), out)
     return out

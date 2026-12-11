@@ -1153,7 +1153,7 @@ def _master_months(items: list, gap: int = ss.GAP_DAYS) -> dict:
 def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Optional[ScanResult] = None,
                source: Optional[SourceInfo] = None, trains: Optional[dict] = None,
                choices: Optional[dict] = None, sessions: Optional[list] = None, target=None,
-               names: Optional[dict] = None) -> ImportPlan:
+               names: Optional[dict] = None, progress: Optional[Callable] = None) -> ImportPlan:
     """Plan de importación de ``items`` (ya filtrados por el usuario) a la librería ``base``. No escribe nada.
 
     ``trains`` = ``{TrainGroup.key: (tubo, reductor | None)}`` confirmados; lo que no venga se resuelve con lo
@@ -1165,8 +1165,18 @@ def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Opt
     yendo a la calibración maestra de la cámara.
 
     Los resultados (apilados / procesadas) no traen cámara ni fecha fiables: van a la sesión de las lights de su objeto
-    (de esta importación o, si no, la más reciente que lo tenga)."""
+    (de esta importación o, si no, la más reciente que lo tenga).
+
+    ``progress(fase, hechos, total)``: ``"library"`` (tomas de la librería que se van leyendo, sin total),
+    ``"compare"`` y ``"plan"``. Si lanza una excepción, el plan se interrumpe (así se cancela)."""
     from .catalog import Catalog, find_sessions
+    report = progress or (lambda _phase, _done, _total: None)
+    read = [0]
+
+    def on_file() -> None:
+        read[0] += 1
+        report("library", read[0], 0)
+
     base = Path(base)
     plan = ImportPlan(base=base, move=move)
     items = list(items)
@@ -1212,12 +1222,14 @@ def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Opt
         plan.target, plan.sessions = target.path, [target]
     else:
         cameras = None if any(i.kind in RESULT_KINDS for i in usable) else {i.camera for i in usable}
-        plan.sessions = sessions if sessions is not None else find_sessions(base, cameras)
+        plan.sessions = sessions if sessions is not None else find_sessions(base, cameras, on_file)
     indexes: dict = {}                            # cámara → nombres que ya hay
     # Lo que ya está en la librería no cuenta para las noches ni el nombre de la sesión (una tarjeta acumula noches)
     present: dict = {}                            # id(toma) → archivo idéntico que ya hay
     if target is None:
-        for it in (i for i in usable if i.kind in (KIND_LIGHT, KIND_FLAT, KIND_DARKFLAT)):
+        compare = [i for i in usable if i.kind in (KIND_LIGHT, KIND_FLAT, KIND_DARKFLAT)]
+        for n, it in enumerate(compare, 1):
+            report("compare", n, len(compare))
             if it.camera not in indexes:
                 indexes[it.camera] = _names_index(base / it.camera) if (base / it.camera).is_dir() else {}
             found = next((p for p, _s in indexes[it.camera].get(it.name.lower(), []) if _same_file(it, p)), None)
@@ -1234,7 +1246,9 @@ def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Opt
 
     planned: dict = {}                            # destino (minúsculas) → toma, para repetidos dentro de la fuente
     labels: dict = {}
-    for it in (i for i in usable if i.kind not in RESULT_KINDS):
+    originals = [i for i in usable if i.kind not in RESULT_KINDS]
+    for n, it in enumerate(originals, 1):
+        report("plan", n, len(originals))
         camera = it.camera
         if target is not None and not it.instrume:
             camera = target.camera                # sin INSTRUME no se puede saber: la de la sesión
