@@ -22,10 +22,10 @@ APP = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().paren
 sys.path.insert(0, str(APP))
 DATA = Path(__file__).resolve().parent / "data"
 
-from fits_organizer.fits_processor import FrameInfo          # noqa: E402
-from fits_organizer import field_check as fc                      # noqa: E402
-from fits_organizer import rejection as rj                        # noqa: E402
-from fits_organizer.filter_names import canonical_filter_name  # noqa: E402
+from astro_library.fits_processor import FrameInfo          # noqa: E402
+from astro_library import field_check as fc                      # noqa: E402
+from astro_library import rejection as rj                        # noqa: E402
+from astro_library.filter_names import canonical_filter_name  # noqa: E402
 
 METRICS = ("fwhm", "eccentricity", "background", "bg_rate", "star_count", "snr", "ecc_std", "bg_noise",
            "regions", "zones", "doubles")

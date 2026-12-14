@@ -24,13 +24,13 @@ def check(ok, what):
 
 def main():
     from PySide6.QtWidgets import QApplication, QDialog
-    from fits_organizer import drive_watch as dw
-    from fits_organizer import import_dialog as idg
-    from fits_organizer import i18n
-    from fits_organizer import importer as im
-    from fits_organizer import library_window as L
-    from fits_organizer import main as M
-    from fits_organizer import settings_dialog as sd
+    from astro_library import drive_watch as dw
+    from astro_library import import_dialog as idg
+    from astro_library import i18n
+    from astro_library import importer as im
+    from astro_library import library_window as L
+    from astro_library import main as M
+    from astro_library import settings_dialog as sd
 
     app = QApplication.instance() or QApplication([])
     M.apply_dark_theme(app)

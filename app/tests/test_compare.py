@@ -43,10 +43,10 @@ def moved(stars, degrees, dx=0.0, dy=0.0):
 
 def main():
     from PySide6.QtWidgets import QApplication, QLabel, QMenu
-    from fits_organizer import frame_score, i18n, star_align
-    from fits_organizer import main as M
-    from fits_organizer.compare_dialog import CompareDialog
-    from fits_organizer.fits_processor import FrameInfo
+    from astro_library import frame_score, i18n, star_align
+    from astro_library import main as M
+    from astro_library.compare_dialog import CompareDialog
+    from astro_library.fits_processor import FrameInfo
 
     i18n.set_language("es")
     app = QApplication.instance() or QApplication([])

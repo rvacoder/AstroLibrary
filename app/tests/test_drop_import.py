@@ -18,8 +18,8 @@ from make_fits import make_fits                                                 
 from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl                      # noqa: E402
 from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent                # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox                              # noqa: E402
-from fits_organizer import catalog_backup as bk, i18n, import_dialog as D            # noqa: E402
-from fits_organizer import library_window as L, main as M                            # noqa: E402
+from astro_library import catalog_backup as bk, i18n, import_dialog as D            # noqa: E402
+from astro_library import library_window as L, main as M                            # noqa: E402
 
 fails = []
 

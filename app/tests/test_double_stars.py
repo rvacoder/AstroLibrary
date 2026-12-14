@@ -20,10 +20,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import numpy as np            # noqa: E402
 import sep                    # noqa: E402
 
-from fits_organizer import batch_analyzer as ba   # noqa: E402
-from fits_organizer import field_check as fc      # noqa: E402
-from fits_organizer import file_organizer as fo   # noqa: E402
-from fits_organizer import rejection as rj        # noqa: E402
+from astro_library import batch_analyzer as ba   # noqa: E402
+from astro_library import field_check as fc      # noqa: E402
+from astro_library import file_organizer as fo   # noqa: E402
+from astro_library import rejection as rj        # noqa: E402
 import test_rejection_json as tj  # noqa: E402
 
 DATA = Path(__file__).resolve().parent / "data"
@@ -130,8 +130,8 @@ def test_reveal_commands():
 
 def test_table_and_menu(tmp):
     from PySide6.QtWidgets import QApplication, QMenu
-    from fits_organizer import main as M
-    from fits_organizer.fits_processor import FrameInfo
+    from astro_library import main as M
+    from astro_library.fits_processor import FrameInfo
     app = QApplication.instance() or QApplication([])  # noqa: F841
     win = M.MainWindow()
     a = FrameInfo(path=tmp / "A b" / "L_#0001_ok.fits", filter_name="L")

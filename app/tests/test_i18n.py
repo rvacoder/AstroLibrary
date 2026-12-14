@@ -118,7 +118,7 @@ def check_pairs(path: Path) -> list[str]:
 
 
 def main():
-    files = sorted(p for p in (APP / "fits_organizer").glob("*.py") if p.name not in SKIP_FILES)
+    files = sorted(p for p in (APP / "astro_library").glob("*.py") if p.name not in SKIP_FILES)
     bad, pairs = [], []
     for p in files:
         bad += scan_file(p)
@@ -132,13 +132,13 @@ def main():
     assert not bad and not pairs, f"{len(bad)} sin traducir, {len(pairs)} pares mal"
     print(f"1 {len(files)} archivos sin textos en español fuera de tr(); pares es/en con los mismos marcadores")
 
-    from fits_organizer import i18n
+    from astro_library import i18n
     assert i18n.language_for_system("es_ES") == "es" and i18n.language_for_system("es-419") == "es"
     assert i18n.language_for_system("en_GB") == "en" and i18n.language_for_system("fr_FR") == "en"
     assert i18n.language_for_system(None) == "en" and i18n.language_for_system("C") == "en"
     print("2 idioma del sistema: es_* → es, en_* → en, otro → en")
 
-    from fits_organizer import rejection as rj
+    from astro_library import rejection as rj
     legacy = ["Excentricidad 0.73 > 0.65", "FWHM 5.25″ > 4.83″", "SNR baja (31 vs mediana 270)",
               "Fondo alto (812.40 vs mediana 640.10)", "BG Rate 3.10 > 1.4 × mediana",
               "Estrellas dobles (salto del guiado): 97 % de las estrellas repetidas a 17 px",

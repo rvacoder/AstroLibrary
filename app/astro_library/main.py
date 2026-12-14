@@ -1,12 +1,12 @@
 """
-fits_organizer/main.py
+astro_library/main.py
 ======================
 
 Astro Library: inspección Blink, análisis en batch, curación y organización
 de tomas FITS de astrofotografía (MONO LRGB/SHO y OSC).
 
 Ejecutar (desde la carpeta de la app):
-    python -m fits_organizer [carpeta]
+    python -m astro_library [carpeta]
 """
 
 from __future__ import annotations

@@ -9,7 +9,7 @@ from pathlib import Path
 APP = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
 sys.path.insert(0, str(APP))
 
-from fits_organizer import drive_types as dt  # noqa: E402
+from astro_library import drive_types as dt  # noqa: E402
 
 failed = []
 

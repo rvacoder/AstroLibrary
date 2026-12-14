@@ -16,11 +16,11 @@ sys.path.insert(0, str(Path(app_dir) / "tests"))
 
 from make_fits import make_fits                                   # noqa: E402
 from PySide6.QtWidgets import QApplication, QPushButton           # noqa: E402
-from fits_organizer import importer as im                         # noqa: E402
-from fits_organizer.import_dialog import ImportDialog, PAGE_SELECT, PAGE_SUMMARY  # noqa: E402
+from astro_library import importer as im                         # noqa: E402
+from astro_library.import_dialog import ImportDialog, PAGE_SELECT, PAGE_SUMMARY  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
-from fits_organizer.main import apply_dark_theme                  # noqa: E402
+from astro_library.main import apply_dark_theme                  # noqa: E402
 apply_dark_theme(app)
 fails, errors = [], []
 sys.excepthook = lambda *a: errors.append(a[1])      # las excepciones de los slots también cuentan

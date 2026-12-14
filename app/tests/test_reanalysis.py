@@ -47,8 +47,8 @@ def build(root: Path, seed0: int) -> int:
 
 def main() -> None:
     tmp = Path(tempfile.mkdtemp(prefix="reanalysis_"))
-    from fits_organizer import analysis_cache as ac, file_organizer as fo, i18n, library as lib
-    from fits_organizer import library_delete as ld, object_summary as osum, reanalysis as ra, scan_snapshot as snap
+    from astro_library import analysis_cache as ac, file_organizer as fo, i18n, library as lib
+    from astro_library import library_delete as ld, object_summary as osum, reanalysis as ra, scan_snapshot as snap
     snap.CACHE_DIR = tmp / "scan_cache"
 
     bin_dir = tmp / "bin"
@@ -80,7 +80,7 @@ def main() -> None:
     # ------------------------------------------------------------ 2 Analizador #
     from PySide6.QtCore import QEventLoop, QTimer
     from PySide6.QtWidgets import QApplication, QMessageBox
-    from fits_organizer import main as M
+    from astro_library import main as M
     M.SETTINGS_PATH = tmp / "settings.json"
     app = QApplication.instance() or QApplication([])
     M.apply_dark_theme(app)

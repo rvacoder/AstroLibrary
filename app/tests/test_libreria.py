@@ -15,9 +15,9 @@ sys.path.insert(0, str(APP))
 sys.path.insert(0, str(APP / "tests"))
 
 from make_fits import make_fits                                                       # noqa: E402
-from fits_organizer import analysis_cache as ac, catalog as cat, file_organizer as fo   # noqa: E402
-from fits_organizer import importer as im, library as lib            # noqa: E402
-from fits_organizer import library_ops as ops, sessions as ss, structure as st         # noqa: E402
+from astro_library import analysis_cache as ac, catalog as cat, file_organizer as fo   # noqa: E402
+from astro_library import importer as im, library as lib            # noqa: E402
+from astro_library import library_ops as ops, sessions as ss, structure as st         # noqa: E402
 
 OSC = {"INSTRUME": "ATR2600C", "BAYERPAT": "RGGB"}
 MONO = {"INSTRUME": "ZWO ASI2600MM Pro"}
@@ -141,7 +141,7 @@ def test_se_ofrecen_las_de_la_camara_y_el_ano(tmp_path, root):
 
 
 def test_nombre_corto_del_telescopio():
-    from fits_organizer import equipment as eq
+    from astro_library import equipment as eq
     for name, short in (("William Optics – RedCat 51", "WORedCat51"), ("William Optics RedCat 51", "WORedCat51"),
                         ("ZWO – Seestar S50", "ZWOSeestarS50"), ("Sigma – 14mm Art", "Sigma14mmArt"),
                         ("Sky-Watcher – Heliostar 76Ha", "SkyWatcherHeliostar76Ha"),

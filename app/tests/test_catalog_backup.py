@@ -15,7 +15,7 @@ APP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(APP))
 sys.path.insert(0, str(APP / "tests"))
 
-from fits_organizer import catalog as cat, catalog_backup as bk, library as lib      # noqa: E402
+from astro_library import catalog as cat, catalog_backup as bk, library as lib      # noqa: E402
 
 T0 = datetime(2026, 12, 9, 12, 0)
 

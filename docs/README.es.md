@@ -241,7 +241,7 @@ python -m venv .venv            # en macOS: python3.12 -m venv .venv
 # Windows:  .venv\Scripts\activate
 # macOS:    source .venv/bin/activate
 pip install -r requirements.txt
-python -m fits_organizer       # o: python -m fits_organizer "/ruta/a/la/sesion"
+python -m astro_library       # o: python -m astro_library "/ruta/a/la/sesion"
 ```
 
 ## Guía de uso
@@ -654,7 +654,7 @@ columna **Filtro**, y no cuentan como tomas.
 
 ## Estructura del código
 
-Todo el código está en el paquete `app/fits_organizer/` (se arranca con `python -m fits_organizer` desde `app/`). El núcleo no depende de Qt; la interfaz está en `main.py` y los diálogos.
+Todo el código está en el paquete `app/astro_library/` (se arranca con `python -m astro_library` desde `app/`). El núcleo no depende de Qt; la interfaz está en `main.py` y los diálogos.
 
 | Archivo | Contenido |
 |---|---|

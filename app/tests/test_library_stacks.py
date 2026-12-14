@@ -20,9 +20,9 @@ sys.path.insert(0, str(APP))
 sys.path.insert(0, str(APP / "tests"))
 
 from make_fits import make_fits                         # noqa: E402
-from fits_organizer import i18n                         # noqa: E402
-from fits_organizer import library as lib               # noqa: E402
-from fits_organizer import stack_detect as sd           # noqa: E402
+from astro_library import i18n                         # noqa: E402
+from astro_library import library as lib               # noqa: E402
+from astro_library import stack_detect as sd           # noqa: E402
 
 fails = []
 
@@ -72,7 +72,7 @@ check(sum(r.state == lib.ST_NEW for r in rows.values()) == 3, "las tomas siguen 
 from PySide6.QtWidgets import QApplication              # noqa: E402
 
 app = QApplication.instance() or QApplication([])
-from fits_organizer import main as M, library_window as L   # noqa: E402
+from astro_library import main as M, library_window as L   # noqa: E402
 
 M.SETTINGS_PATH = tmp / "settings.json"                 # no tocar los ajustes reales
 for lang, label in (("es", "Apilado"), ("en", "Stack")):

@@ -10,9 +10,9 @@ sys.path.insert(0, str(Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from make_fits import make_fits                                  # noqa: E402
-from fits_organizer import importer as im                         # noqa: E402
-from fits_organizer import library as lib                         # noqa: E402
-from fits_organizer.name_parser import parse_name                 # noqa: E402
+from astro_library import importer as im                         # noqa: E402
+from astro_library import library as lib                         # noqa: E402
+from astro_library.name_parser import parse_name                 # noqa: E402
 
 FAILS = []
 

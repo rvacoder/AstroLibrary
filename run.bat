@@ -22,7 +22,7 @@ goto parse
 :parsed
 
 set "APP_DIR=%~dp0app\"
-if not exist "%APP_DIR%fits_organizer\__main__.py" (
+if not exist "%APP_DIR%astro_library\__main__.py" (
     echo [ERROR] The "app" folder is missing next to run.bat.
     echo         Extract the whole .zip before running it.
     goto fail
@@ -97,11 +97,11 @@ goto launch
 :launch
 if "%CONSOLE%"=="1" goto launch_console
 if not exist "%VPYW%" goto launch_console
-start "" "%VPYW%" -m fits_organizer %ARGS%
+start "" "%VPYW%" -m astro_library %ARGS%
 exit /b 0
 
 :launch_console
-"%VPY%" -m fits_organizer %ARGS%
+"%VPY%" -m astro_library %ARGS%
 if errorlevel 1 (
     echo.
     echo [ERROR] The app ended with an error, see the message above.

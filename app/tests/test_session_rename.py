@@ -16,11 +16,11 @@ if os.path.isdir("C:/Windows/Fonts"):
 
 from make_fits import make_fits  # noqa: E402
 
-from fits_organizer import catalog as cat  # noqa: E402
-from fits_organizer import catalog_backup as bk  # noqa: E402
-from fits_organizer import folder_move as fm  # noqa: E402
-from fits_organizer import session_rename as sr  # noqa: E402
-from fits_organizer import structure as st  # noqa: E402
+from astro_library import catalog as cat  # noqa: E402
+from astro_library import catalog_backup as bk  # noqa: E402
+from astro_library import folder_move as fm  # noqa: E402
+from astro_library import session_rename as sr  # noqa: E402
+from astro_library import structure as st  # noqa: E402
 
 FAILS = []
 
@@ -138,9 +138,9 @@ def core() -> None:
 def window() -> None:
     from PySide6.QtWidgets import QApplication, QDialog
 
-    from fits_organizer import i18n
-    from fits_organizer import library_window as L
-    from fits_organizer import main as M
+    from astro_library import i18n
+    from astro_library import library_window as L
+    from astro_library import main as M
 
     app = QApplication.instance() or QApplication([])
     M.apply_dark_theme(app)

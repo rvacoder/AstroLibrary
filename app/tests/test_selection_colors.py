@@ -17,8 +17,8 @@ def main():
     from PySide6.QtWidgets import QApplication
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QColor, QImage, QPainter
-    from fits_organizer import main as M
-    from fits_organizer.fits_processor import FrameInfo, MANUAL_USER
+    from astro_library import main as M
+    from astro_library.fits_processor import FrameInfo, MANUAL_USER
 
     app = QApplication.instance() or QApplication([])
     M.apply_dark_theme(app)

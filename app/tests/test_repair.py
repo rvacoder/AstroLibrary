@@ -32,11 +32,11 @@ def files(base):
 
 def main():
     from PySide6.QtWidgets import QApplication, QMessageBox
-    from fits_organizer import i18n
-    from fits_organizer import library_ops as ops
-    from fits_organizer import library_window as L
-    from fits_organizer import main as M
-    from fits_organizer import repair
+    from astro_library import i18n
+    from astro_library import library_ops as ops
+    from astro_library import library_window as L
+    from astro_library import main as M
+    from astro_library import repair
 
     app = QApplication.instance() or QApplication([])
     tmp = Path(tempfile.mkdtemp(prefix="repair_"))

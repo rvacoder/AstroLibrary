@@ -1,6 +1,6 @@
 """Astro Library: revisión, análisis de calidad y organización de tomas FITS de astrofotografía.
 
-Arranque:  ``python -m fits_organizer [carpeta]`` desde ``app/`` (lo hacen ``run.bat`` / ``run.command``, en la raíz).
+Arranque:  ``python -m astro_library [carpeta]`` desde ``app/`` (lo hacen ``run.bat`` / ``run.command``, en la raíz).
 
 ``APP_DIR`` es la carpeta ``app/``, la que contiene este paquete; en ella están ``data/`` y ``assets/`` (``RESOURCE_DIR``)
 y en ella se escriben las preferencias, los respaldos y las cachés (``USER_DIR``). La raíz del proyecto queda solo

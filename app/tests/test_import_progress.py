@@ -16,8 +16,8 @@ sys.path.insert(0, str(Path(app_dir) / "tests"))
 from make_fits import make_fits                                   # noqa: E402
 from PySide6.QtCore import QTimer                                 # noqa: E402
 from PySide6.QtWidgets import QApplication                        # noqa: E402
-from fits_organizer import catalog as cat, importer as im         # noqa: E402
-from fits_organizer.import_dialog import ImportDialog, PAGE_PROGRESS, PAGE_SELECT, PAGE_SUMMARY  # noqa: E402
+from astro_library import catalog as cat, importer as im         # noqa: E402
+from astro_library.import_dialog import ImportDialog, PAGE_PROGRESS, PAGE_SELECT, PAGE_SUMMARY  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
 fails = []

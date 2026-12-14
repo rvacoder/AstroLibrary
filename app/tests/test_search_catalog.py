@@ -16,10 +16,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from make_fits import make_fits                                  # noqa: E402
 from PySide6.QtWidgets import QApplication, QHeaderView          # noqa: E402
 
-from fits_organizer import equipment as eq                        # noqa: E402
-from fits_organizer import i18n, main as M, structure as st       # noqa: E402
-from fits_organizer import library_window as lw                   # noqa: E402
-from fits_organizer.import_dialog import EquipmentDialog          # noqa: E402
+from astro_library import equipment as eq                        # noqa: E402
+from astro_library import i18n, main as M, structure as st       # noqa: E402
+from astro_library import library_window as lw                   # noqa: E402
+from astro_library.import_dialog import EquipmentDialog          # noqa: E402
 
 OUT = Path(sys.argv[2]) if len(sys.argv) > 2 else None
 FAILS = []

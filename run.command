@@ -44,7 +44,7 @@ fail() {
     exit 1
 }
 
-[ -f "$APP_DIR/fits_organizer/__main__.py" ] || fail "The 'app' folder is missing next to run.command. Extract the whole .zip first."
+[ -f "$APP_DIR/astro_library/__main__.py" ] || fail "The 'app' folder is missing next to run.command. Extract the whole .zip first."
 cd "$APP_DIR" || exit 1
 
 # Files downloaded from the internet: remove the quarantine flag from this folder so macOS does not
@@ -127,7 +127,7 @@ if [ "$NEED_INSTALL" = 1 ]; then
 fi
 
 if [ "$CONSOLE" = 1 ]; then
-    "$VPY" -m fits_organizer ${ARGS[@]+"${ARGS[@]}"}
+    "$VPY" -m astro_library ${ARGS[@]+"${ARGS[@]}"}
     rc=$?
     if [ $rc -ne 0 ]; then
         fail "The app ended with an error (code $rc), see the message above."
@@ -137,7 +137,7 @@ fi
 
 # Normal mode: the app stays open even if this Terminal window is closed.
 mkdir -p "$APP_DIR/.cache"
-nohup "$VPY" -m fits_organizer ${ARGS[@]+"${ARGS[@]}"} >"$LOG" 2>&1 </dev/null &
+nohup "$VPY" -m astro_library ${ARGS[@]+"${ARGS[@]}"} >"$LOG" 2>&1 </dev/null &
 disown 2>/dev/null || true
 echo
 echo "Astro Library is opening. You can close this window."

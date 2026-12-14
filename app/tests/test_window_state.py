@@ -30,12 +30,12 @@ def main():
     from PySide6.QtCore import QRect
     from PySide6.QtGui import QPalette
     from PySide6.QtWidgets import QApplication
-    from fits_organizer import about_dialog as ab
-    from fits_organizer import library_window as L
-    from fits_organizer import main as M
-    from fits_organizer import splash as sp
-    from fits_organizer import themes
-    from fits_organizer import window_state as ws
+    from astro_library import about_dialog as ab
+    from astro_library import library_window as L
+    from astro_library import main as M
+    from astro_library import splash as sp
+    from astro_library import themes
+    from astro_library import window_state as ws
 
     app = QApplication.instance() or QApplication([])
     M.apply_dark_theme(app)

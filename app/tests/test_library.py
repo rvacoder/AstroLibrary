@@ -18,9 +18,9 @@ sys.path.insert(0, str(APP))
 sys.path.insert(0, str(APP / "tests"))
 
 from make_fits import make_fits                         # noqa: E402
-from fits_organizer import analysis_cache as ac         # noqa: E402
-from fits_organizer import i18n                         # noqa: E402
-from fits_organizer import library as lib               # noqa: E402
+from astro_library import analysis_cache as ac         # noqa: E402
+from astro_library import i18n                         # noqa: E402
+from astro_library import library as lib               # noqa: E402
 
 fails = []
 
@@ -117,7 +117,7 @@ check((lib.format_duration(0), lib.format_duration(45), lib.format_duration(600)
 from PySide6.QtWidgets import QApplication              # noqa: E402
 
 app = QApplication.instance() or QApplication([])
-from fits_organizer import main as M, library_window as L   # noqa: E402
+from astro_library import main as M, library_window as L   # noqa: E402
 
 M.SETTINGS_PATH = tmp / "settings.json"                 # no tocar los ajustes reales
 M.apply_dark_theme(app)

@@ -26,12 +26,12 @@ def main():
     from PySide6.QtCore import QTimer
     from PySide6.QtGui import QDesktopServices
     from PySide6.QtWidgets import QApplication, QDialog, QLabel
-    from fits_organizer import about_dialog as ab
-    from fits_organizer import i18n
-    from fits_organizer import library_window as L
-    from fits_organizer import main as M
-    from fits_organizer import scan_snapshot as snap
-    from fits_organizer import splash as sp
+    from astro_library import about_dialog as ab
+    from astro_library import i18n
+    from astro_library import library_window as L
+    from astro_library import main as M
+    from astro_library import scan_snapshot as snap
+    from astro_library import splash as sp
 
     app = QApplication.instance() or QApplication([])
     M.apply_dark_theme(app)

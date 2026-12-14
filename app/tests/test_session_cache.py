@@ -13,8 +13,8 @@ APP = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
 sys.path.insert(0, str(APP))
 sys.path.insert(0, str(APP / "tests"))
 from make_fits import make_fits as _make_fits                    # noqa: E402
-from fits_organizer import catalog as cat, importer as im        # noqa: E402
-from fits_organizer import scan_snapshot as snap, session_cache as sc   # noqa: E402
+from astro_library import catalog as cat, importer as im        # noqa: E402
+from astro_library import scan_snapshot as snap, session_cache as sc   # noqa: E402
 
 make_fits = partial(_make_fits, FOCALLEN=854)
 fails = []

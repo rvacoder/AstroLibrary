@@ -18,9 +18,9 @@ sys.path.insert(0, str(APP / "tests"))
 from PySide6.QtWidgets import QApplication               # noqa: E402
 
 from make_fits import make_fits                          # noqa: E402
-from fits_organizer import file_organizer as fo          # noqa: E402
-from fits_organizer import library_window as lw          # noqa: E402
-from fits_organizer import main as M                     # noqa: E402
+from astro_library import file_organizer as fo          # noqa: E402
+from astro_library import library_window as lw          # noqa: E402
+from astro_library import main as M                     # noqa: E402
 
 FAILS = []
 

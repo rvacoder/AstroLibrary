@@ -24,9 +24,9 @@ sys.path.insert(0, str(APP))
 import numpy as np          # noqa: E402
 import sep                  # noqa: E402
 
-from fits_organizer import batch_analyzer as ba                                     # noqa: E402
-from fits_organizer.fits_processor import cfa_luminance, load_image_data       # noqa: E402
-from fits_organizer.rejection import DOUBLE_STARS_MIN_FRACTION                 # noqa: E402
+from astro_library import batch_analyzer as ba                                     # noqa: E402
+from astro_library.fits_processor import cfa_luminance, load_image_data       # noqa: E402
+from astro_library.rejection import DOUBLE_STARS_MIN_FRACTION                 # noqa: E402
 
 
 def doubles_of(path: str, bayer):

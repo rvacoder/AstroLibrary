@@ -19,11 +19,11 @@ sys.path.insert(0, str(APP))
 sys.path.insert(0, str(APP / "tests"))
 
 from make_fits import make_fits                         # noqa: E402
-from fits_organizer import file_organizer as fo         # noqa: E402
-from fits_organizer import i18n                         # noqa: E402
-from fits_organizer import importer as im               # noqa: E402
-from fits_organizer import library as lib               # noqa: E402
-from fits_organizer import scan_snapshot as snap        # noqa: E402
+from astro_library import file_organizer as fo         # noqa: E402
+from astro_library import i18n                         # noqa: E402
+from astro_library import importer as im               # noqa: E402
+from astro_library import library as lib               # noqa: E402
+from astro_library import scan_snapshot as snap        # noqa: E402
 
 fails = []
 
@@ -157,7 +157,7 @@ check(cancelled.cancelled, "cancelada: no guarda")
 from PySide6.QtWidgets import QApplication              # noqa: E402
 
 app = QApplication.instance() or QApplication([])
-from fits_organizer import main as M, library_window as L   # noqa: E402
+from astro_library import main as M, library_window as L   # noqa: E402
 
 M.SETTINGS_PATH = tmp / "settings.json"
 M.apply_dark_theme(app)

@@ -241,7 +241,7 @@ python -m venv .venv            # on macOS: python3.12 -m venv .venv
 # Windows:  .venv\Scripts\activate
 # macOS:    source .venv/bin/activate
 pip install -r requirements.txt
-python -m fits_organizer       # or: python -m fits_organizer "/path/to/session"
+python -m astro_library       # or: python -m astro_library "/path/to/session"
 ```
 
 ## User guide
@@ -653,7 +653,7 @@ type in the **Filter** column, and they don't count as frames.
 
 ## Code structure
 
-All the code is in the `app/fits_organizer/` package (started with `python -m fits_organizer` from `app/`). The core does not depend on Qt; the interface is in `main.py` and the dialogs. Source
+All the code is in the `app/astro_library/` package (started with `python -m astro_library` from `app/`). The core does not depend on Qt; the interface is in `main.py` and the dialogs. Source
 code comments are in Spanish.
 
 | File | Contents |

@@ -3,7 +3,7 @@ import tempfile
 sys.path.insert(0, os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else ".")); os.chdir(tempfile.gettempdir())
 from PySide6.QtWidgets import QApplication
 from PySide6.QtCore import QTimer
-from fits_organizer import main as m
+from astro_library import main as m
 app = QApplication([]); ic = m.app_icon()
 assert not ic.isNull(), "icono vacío"
 app.setWindowIcon(ic)

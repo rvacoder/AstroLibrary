@@ -19,7 +19,7 @@ fail() {
     exit 1
 }
 
-[ -f "$APP_DIR/fits_organizer/__main__.py" ] || fail "The 'app' folder is missing next to this file. Extract the whole .zip first."
+[ -f "$APP_DIR/astro_library/__main__.py" ] || fail "The 'app' folder is missing next to this file. Extract the whole .zip first."
 [ -f "$ROOT_DIR/run.command" ] || fail "run.command is missing next to this file."
 chmod +x "$ROOT_DIR/run.command" 2>/dev/null || true
 
@@ -53,7 +53,7 @@ PLIST
     cat <<'LAUNCHER'
 APP_DIR="$ROOT_DIR/app"
 VPY="$APP_DIR/.venv/bin/python"
-if [ ! -f "$APP_DIR/fits_organizer/__main__.py" ]; then
+if [ ! -f "$APP_DIR/astro_library/__main__.py" ]; then
     /usr/bin/osascript -e 'display alert "Astro Library" message "The app folder was not found (did you move it?). Run create_desktop_shortcut.command again from its new location." as critical' >/dev/null 2>&1
     exit 1
 fi
@@ -63,7 +63,7 @@ if [ -x "$VPY" ] && cmp -s "$APP_DIR/requirements.txt" "$APP_DIR/.venv/requireme
    && "$VPY" -c "import PySide6, pyqtgraph, numpy, astropy, sep, send2trash" >/dev/null 2>&1; then
     export PYTHONNOUSERSITE=1
     mkdir -p "$APP_DIR/.cache"
-    exec "$VPY" -m fits_organizer "$@" >"$APP_DIR/.cache/astro_library.log" 2>&1
+    exec "$VPY" -m astro_library "$@" >"$APP_DIR/.cache/astro_library.log" 2>&1
 fi
 # First run or requirements.txt changed: install in Terminal so the progress is visible.
 exec /usr/bin/open -a Terminal "$ROOT_DIR/run.command"

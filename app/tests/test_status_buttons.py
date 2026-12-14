@@ -14,8 +14,8 @@ sys.path.insert(0, str(APP))
 
 def main():
     from PySide6.QtWidgets import QApplication
-    from fits_organizer import main as M
-    from fits_organizer.fits_processor import FrameInfo
+    from astro_library import main as M
+    from astro_library.fits_processor import FrameInfo
 
     app = QApplication.instance() or QApplication([])
     win = M.MainWindow()

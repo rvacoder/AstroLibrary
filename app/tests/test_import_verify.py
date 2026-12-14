@@ -13,7 +13,7 @@ sys.path.insert(0, app_dir)
 sys.path.insert(0, str(Path(app_dir) / "tests"))
 
 from make_fits import make_fits                                   # noqa: E402
-from fits_organizer import catalog as cat, importer as im, i18n   # noqa: E402
+from astro_library import catalog as cat, importer as im, i18n   # noqa: E402
 
 fails = []
 

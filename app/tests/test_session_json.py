@@ -67,7 +67,7 @@ def main():
 
     from PySide6.QtWidgets import QApplication, QMessageBox
     from PySide6.QtCore import QEventLoop, QTimer
-    from fits_organizer import library_ops as ops, main as M, analysis_cache as ac, file_organizer as fo, rejection as rj, equipment as eq, field_check as fc
+    from astro_library import library_ops as ops, main as M, analysis_cache as ac, file_organizer as fo, rejection as rj, equipment as eq, field_check as fc
     M.SETTINGS_PATH = settings
     app = QApplication([]); M.apply_dark_theme(app)
     QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.Yes)

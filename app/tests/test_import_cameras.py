@@ -16,11 +16,11 @@ sys.path.insert(0, str(APP / "tests"))
 from make_fits import make_fits                                 # noqa: E402
 from PySide6.QtCore import Qt                                   # noqa: E402
 from PySide6.QtWidgets import QApplication                      # noqa: E402
-from fits_organizer import i18n                                 # noqa: E402
-from fits_organizer.import_dialog import ImportDialog           # noqa: E402
+from astro_library import i18n                                 # noqa: E402
+from astro_library.import_dialog import ImportDialog           # noqa: E402
 
 app = QApplication.instance() or QApplication([])
-from fits_organizer.main import apply_dark_theme                # noqa: E402
+from astro_library.main import apply_dark_theme                # noqa: E402
 apply_dark_theme(app)
 fails = []
 

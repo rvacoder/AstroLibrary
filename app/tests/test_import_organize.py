@@ -16,7 +16,7 @@ sys.path.insert(0, str(APP))
 sys.path.insert(0, str(APP / "tests"))
 from make_fits import make_fits                                  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox          # noqa: E402
-from fits_organizer import file_organizer as fo, i18n, library_ops as ops, library_window as L, main as M  # noqa: E402
+from astro_library import file_organizer as fo, i18n, library_ops as ops, library_window as L, main as M  # noqa: E402
 
 
 def run() -> None:

@@ -12,8 +12,8 @@ sys.path.insert(0, sys.argv[1] if len(sys.argv) > 1 else ".")
 import numpy as np
 from astropy.io import fits
 
-from fits_organizer import library as lib
-from fits_organizer.fits_processor import CorruptHeaderError, check_header, load_image_data, read_frame_info
+from astro_library import library as lib
+from astro_library.fits_processor import CorruptHeaderError, check_header, load_image_data, read_frame_info
 
 FAILS = []
 
