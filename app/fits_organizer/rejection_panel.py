@@ -155,6 +155,14 @@ class RejectionPanel(QDialog):
         self.tabs.addTab(self._build_equipment(), tr("Datos del equipo", "Equipment data"))
         lay.addWidget(self.tabs, 1)
 
+        note = QLabel(tr("Los rechazos son relativos al conjunto: al quitar las peores tomas el umbral se aprieta. "
+                         "Repite borrar y analizar hasta que los rechazos sean muy pocos.",
+                         "Rejections are relative to the set: removing the worst frames tightens the threshold. "
+                         "Repeat deleting and analyzing until there are very few rejections."))
+        note.setWordWrap(True)
+        note.setObjectName("muted")
+        lay.addWidget(note)
+
         bottom = QHBoxLayout()
         self.summary = QLabel()
         self.summary.setWordWrap(True)

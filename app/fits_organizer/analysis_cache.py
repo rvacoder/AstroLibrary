@@ -68,7 +68,7 @@ SESSION_FORMAT = "fits-organizer-session"
 LEGACY_FORMAT = "fits-organizer-analysis-cache"
 CACHE_FORMAT = SESSION_FORMAT
 SCHEMA_VERSION = 2
-SESSION_KEYS = ("rejection", "filter_profile", "optics", "layout")
+SESSION_KEYS = ("rejection", "filter_profile", "optics", "layout", "reanalysis")
 
 QUICK_HASH_CHUNK = 1024 * 1024        # 1 MB al principio y 1 MB al final
 MTIME_TOLERANCE_S = 0.001
@@ -566,6 +566,8 @@ def session_has_choices(session: Optional[dict]) -> bool:
         return True
     fp = session.get("filter_profile") or {}
     if fp.get("enabled") or fp.get("assignments"):
+        return True
+    if session.get("reanalysis"):
         return True
     op = session.get("optics") or {}
     if op.get("trains") or op.get("central_pct") not in (None, _default_central()):

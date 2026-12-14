@@ -41,6 +41,7 @@ from .filter_names import canonical_filter_name
 from .fits_processor import read_frame_info
 from .i18n import tr
 from .name_parser import parse_name
+from . import reanalysis as ra
 
 ACCEPTED, REJECTED, UNANALYZED = "accepted", "rejected", "unanalyzed"
 CALIB_KINDS = (im.KIND_DARK, im.KIND_DARKFLAT, im.KIND_FLAT, im.KIND_BIAS)
@@ -112,6 +113,7 @@ class LibraryObject:
     ignored_kinds: dict = field(default_factory=dict)  # ruta de cada uno → stack_detect.KIND_*
     has_session: bool = False
     session_error: Optional[str] = None
+    reanalysis: Optional[dict] = None                # rondas de rechazo (``reanalysis.py``)
     layout: str = fo.MODE_NONE                       # disposición guardada en su JSON
     camera: str = ""                                 # vacíos en la disposición anterior
     year: str = ""
@@ -209,6 +211,7 @@ def scan_object(folder: Path, progress: ProgressCb = _noop, cancelled: CancelCb 
     cache.match_and_restore(frames, cancelled=cancelled)
     obj.ignored_kinds = {str(i.path): i.kind for i in ignored if i.is_fits and i.override != "frame"}
     obj.ignored = len(obj.ignored_kinds)
+    obj.reanalysis = ra.clean((cache.session or {}).get(ra.KEY))
     layout = (cache.session or {}).get("layout")
     if cache.legacy and cache.entries and not layout:
         layout = fo.detect_mode(folder, frames)

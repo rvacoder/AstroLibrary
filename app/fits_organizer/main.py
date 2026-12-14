@@ -45,6 +45,7 @@ from . import importer
 from . import rejection_panel as rp
 from . import sessions
 from . import themes
+from . import reanalysis as ra
 from . import rejection as rj
 from . import stack_detect as sd
 from . import i18n
@@ -1267,6 +1268,20 @@ def clear_manual_text() -> str:
     return tr("Quitar marca manual (volver al criterio automático)", "Remove manual mark (back to automatic criterion)")
 
 
+def ask_reanalyze(parent, deleted: int) -> bool:
+    """Aviso tras borrar rechazadas. True = «Analizar de nuevo»; False = «Más tarde» (queda la marca)."""
+    box = QMessageBox(parent)
+    box.setIcon(QMessageBox.Information)
+    box.setWindowTitle(ra.recommended_text() + f" · {APP_NAME}")
+    box.setText(ra.deleted_text(deleted))
+    now = box.addButton(tr("Analizar de nuevo", "Analyze again"), QMessageBox.ActionRole)
+    later = box.addButton(tr("Más tarde", "Later"), QMessageBox.RejectRole)
+    box.setDefaultButton(now)
+    box.setEscapeButton(later)
+    box.exec()
+    return box.clickedButton() is now
+
+
 def trash_key_text() -> str:
     """Botón por defecto del diálogo de Supr."""
     return tr("Enviar a Papelera", "Move to Trash")
@@ -1357,6 +1372,8 @@ class MainWindow(QMainWindow):
         self._asking = False
         self.reject_panel: Optional[RejectionPanel] = None
         # Sesión de la carpeta abierta (fits_organizer_session.json en la raíz): única fuente de verdad
+        self.reanalysis: Optional[dict] = None        # rondas de rechazo (reanalysis.py)
+        self.analyze_after_load = False
         self.acache: Optional[ac.AnalysisCache] = None
         self._cache_info = ""                 # "420 de 425 tomas desde el caché" (línea del resumen)
         # Archivos que no son tomas (apilados, masters, no FITS…): solo para listarlos, nunca se tocan
@@ -1513,6 +1530,19 @@ class MainWindow(QMainWindow):
         trash_lay.addWidget(self.btn_trash_rejected)
         self.trash_row.setVisible(False)
         left_lay.addWidget(self.trash_row)
+
+        # Rondas de rechazo: «Re-análisis recomendado» o el resultado de la última ronda
+        self.reanalysis_row = QWidget()
+        re_lay = QHBoxLayout(self.reanalysis_row)
+        re_lay.setContentsMargins(0, 0, 0, 0)
+        self.reanalysis_label = QLabel()
+        self.reanalysis_label.setWordWrap(True)
+        re_lay.addWidget(self.reanalysis_label, 1)
+        self.btn_reanalyze_round = QPushButton(tr("Analizar de nuevo", "Analyze again"))
+        self.btn_reanalyze_round.setFocusPolicy(Qt.NoFocus)
+        re_lay.addWidget(self.btn_reanalyze_round)
+        self.reanalysis_row.setVisible(False)
+        left_lay.addWidget(self.reanalysis_row)
 
         # Resumen del análisis por filtro (sustituye al antiguo "FILTRO: aceptadas/total" de la barra superior)
         sum_head = QHBoxLayout()
@@ -1677,6 +1707,7 @@ class MainWindow(QMainWindow):
         self.status_group.idClicked.connect(self.proxy.set_status)
         self.status_group.idClicked.connect(lambda i: self.trash_row.setVisible(i == 2))
         self.btn_trash_rejected.clicked.connect(self.trash_rejected)
+        self.btn_reanalyze_round.clicked.connect(lambda: self.run_analysis())
         self.btn_compare.clicked.connect(self.compare_current)
         self.filter_combo.currentIndexChanged.connect(
             lambda _i: self.proxy.set_filter_name(self.filter_combo.currentData()))
@@ -1708,6 +1739,7 @@ class MainWindow(QMainWindow):
         frames = self.model.frames
         self._update_status_counts()
         self._update_compare_button()
+        self._update_reanalysis_row()
         self.summary.set_rows(summarize_by_filter(frames), self._field_modes)
         if not frames:
             self.summary_status.setText(tr("Sin tomas cargadas", "No frames loaded"))
@@ -1728,6 +1760,15 @@ class MainWindow(QMainWindow):
         if self._cache_info:
             text += f" · {self._cache_info}"
         self.summary_status.setText(text)
+
+    def _update_reanalysis_row(self) -> None:
+        pending = ra.is_pending(self.reanalysis)
+        text = "⟳ " + ra.recommended_text() if pending else ra.round_text(self.reanalysis)
+        self.reanalysis_label.setText(text)
+        self.reanalysis_label.setStyleSheet("color:#e0a33c; font-weight:600;" if pending else "")
+        self.btn_reanalyze_round.setVisible(pending)
+        self.btn_reanalyze_round.setEnabled(not self._busy)
+        self.reanalysis_row.setVisible(bool(text) and bool(self.model.frames))
 
     def _fit_left_panel(self) -> None:
         """El panel de la lista nunca es más estrecho que su fila de filtros, para que no se corten los botones."""
@@ -1776,7 +1817,7 @@ class MainWindow(QMainWindow):
         box.setEscapeButton(cancel)
         box.exec()
         if box.clickedButton() is ok:
-            self._trash(bad)
+            self._trash(bad, notify=True)
 
     def _on_summary_filter_clicked(self, name: Optional[str]) -> None:
         idx = self.filter_combo.findData(name) if name else 0
@@ -1810,6 +1851,7 @@ class MainWindow(QMainWindow):
             self.act_review_filters.setEnabled(idle and has)
         self._update_trash_button()
         self._update_compare_button()
+        self.btn_reanalyze_round.setEnabled(idle)
 
     def _set_busy(self, busy: bool) -> None:
         self._busy = busy
@@ -1940,7 +1982,9 @@ class MainWindow(QMainWindow):
         analyzed_before = report.with_metrics > 0
         self._load_changes = report.changes_text() if analyzed_before else ""
         if any(f.analyzed for f in frames):
-            self._apply_rejection()       # los umbrales actuales se aplican encima del caché
+            # los umbrales actuales se aplican encima del caché; con re-análisis pendiente los estados
+            # guardados se quedan como están hasta que el usuario vuelva a analizar
+            self._apply_rejection(labels=not ra.is_pending(self.reanalysis))
         self.model.set_frames(frames)
         self.root_label.setText(str(self.root))
         self.root_label.setToolTip(str(self.root))
@@ -2025,6 +2069,9 @@ class MainWindow(QMainWindow):
             # Política: con caché previo, las tomas nuevas o modificadas se miden solas al abrir (solo esas;
             # el resto sale del JSON). Version/e-/ADU distintas NO se disparan solas: quedan para el botón.
             QTimer.singleShot(0, lambda u=auto_uids, r=self.root: self._auto_analyze_changes(u, r))
+        if self.analyze_after_load:          # «Analizar de nuevo» pedido desde la Biblioteca
+            self.analyze_after_load = False
+            QTimer.singleShot(0, self._analyze_when_idle)
         self._current_uid = None
         pending, self._pending_path = self._pending_path, None
         if frames:
@@ -2039,11 +2086,13 @@ class MainWindow(QMainWindow):
         return {"rejection": self.rej_config.to_dict(),
                 "filter_profile": eq.get_filter_settings().to_dict(),
                 "optics": fc.get_optics_settings().to_dict(),
-                "layout": self.mode}
+                "layout": self.mode,
+                **({ra.KEY: self.reanalysis} if self.reanalysis else {})}
 
     def _set_session_config(self, session: Optional[dict]) -> None:
         """Pone en la app la configuración de una sesión (None → valores por defecto)."""
         session = session or {}
+        self.reanalysis = ra.clean(session.get(ra.KEY))
         # Primero el filtro: las claves por filtro del rechazo se migran con los nombres canónicos
         eq.set_filter_settings(eq.FilterSettings.from_dict(session.get("filter_profile")))
         fc.set_optics_settings(fc.OpticsSettings.from_dict(session.get("optics")))
@@ -2488,6 +2537,13 @@ class MainWindow(QMainWindow):
             return
         self.run_analysis(only_uids=uids, changes=self._load_changes)
 
+    def _analyze_when_idle(self, tries: int = 0) -> None:
+        if self._busy:                    # el hilo anterior termina un instante después de su señal
+            if tries < 6000:
+                QTimer.singleShot(50, lambda: self._analyze_when_idle(tries + 1))
+            return
+        self.run_analysis()
+
     def run_analysis(self, force: bool = False, only_uids: Optional[set] = None, changes: str = "") -> None:
         """Analiza las tomas. Sin ``force`` reutiliza el caché: solo mide las nuevas, las cambiadas en
         disco y las de otra versión del algoritmo (o con otra e-/ADU para la SNR).
@@ -2601,6 +2657,11 @@ class MainWindow(QMainWindow):
         if manual:
             msg += " · " + tr("{n} con estado manual respetado", "{n} with manual state kept", n=manual)
         self._an_stats = None
+        if completed:
+            self.reanalysis = ra.after_evaluation(self.reanalysis, self._rejected_count(),
+                                                  new_data=bool(st) and st["total"] > st["cached"])
+            if ra.round_text(self.reanalysis):
+                msg = ra.round_text(self.reanalysis) + " · " + msg
         self._save_cache()
         self._update_counters()
         self._refresh_analysis_button()
@@ -2614,12 +2675,12 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(0, self._maybe_ask_corrector)
 
     # ------------------------------------------------------- rechazo #
-    def _apply_rejection(self) -> int:
+    def _apply_rejection(self, labels: bool = True) -> int:
         modes, notes = {}, {}
         result = rj.run(self.model.frames, self.rej_config, modes_out=modes, notes=notes)
         self._field_modes, self._field_notes = modes, notes
         self.model.central_pct = {n: m.central_pct for n, m in modes.items() if m.central_pct}
-        return rj.apply_labels(self.model.frames, result)
+        return rj.apply_labels(self.model.frames, result) if labels else 0
 
     # ------------------------------------------------ coma de campo #
     def _field_short(self) -> str:
@@ -2797,6 +2858,7 @@ class MainWindow(QMainWindow):
     def relabel(self) -> None:
         if any(f.analyzed for f in self.model.frames):
             rejected = self._apply_rejection()
+            self.reanalysis = ra.after_evaluation(self.reanalysis, self._rejected_count())
             self.model.refresh_all()
             self._on_model_data_changed()
             prof = " · " + (tr("con perfil del filtro", "with filter profile") if eq.get_filter_settings().use_filter
@@ -2911,7 +2973,18 @@ class MainWindow(QMainWindow):
         if box.clickedButton() is b_cur:
             self._trash([cur])
 
-    def _trash(self, frames: list[FrameInfo]) -> None:
+    def _rejected_count(self) -> int:
+        return sum(1 for f in self.model.frames if f.analyzed and not f.useful)
+
+    def _ask_after_delete(self, deleted: int, root: Optional[Path], tries: int = 0) -> None:
+        if self._busy:
+            if tries < 200:
+                QTimer.singleShot(50, lambda: self._ask_after_delete(deleted, root, tries + 1))
+            return
+        if root == self.root and self.isVisible() and ask_reanalyze(self, deleted):
+            self.run_analysis()
+
+    def _trash(self, frames: list[FrameInfo], notify: bool = False) -> None:
         """Envía ``frames`` a la Papelera (ya confirmado) y los quita de la sesión."""
         if not frames:
             return
@@ -2925,6 +2998,8 @@ class MainWindow(QMainWindow):
                 rest = [f for f in order[pos + 1:] if f.uid not in uids] or \
                        [f for f in reversed(order[:pos]) if f.uid not in uids]
                 next_uid = rest[0].uid if rest else None
+        rejected_before = self._rejected_count()
+        rejected_uids = {f.uid for f in frames if f.analyzed and not f.useful}
         self.files_moving.emit()
         worker = TaskWorker(fo.trash_frames, frames, parent=self)
 
@@ -2934,6 +3009,11 @@ class MainWindow(QMainWindow):
                 self.cache.invalidate(uid)
             keep_uid = next_uid if next_uid not in removed else None
             self.model.remove_uids(removed)
+            gone = len(removed & rejected_uids)
+            if gone and any(f.analyzed for f in self.model.frames):
+                self.reanalysis = ra.after_delete(self.reanalysis, rejected_before)
+            else:
+                gone = 0
             self._save_cache()            # las enviadas a la Papelera salen del caché
             self._refresh_panel()
             self._update_filter_combo()
@@ -2948,6 +3028,10 @@ class MainWindow(QMainWindow):
                                     + "\n\n"
                                     + "\n".join(res.errors[:30]))
             self._select_uid(keep_uid)
+            self._update_reanalysis_row()
+            # Aviso al borrar en bloque, o con Supr cuando ya no queda ninguna rechazada (no en cada toma)
+            if gone and (notify or not self._rejected_count()):
+                QTimer.singleShot(0, lambda n=gone, r=self.root: self._ask_after_delete(n, r))
 
         self._run_task(worker, tr("Enviando a la Papelera…", "Sending to Trash…"), done,
                        verb=tr("Enviando a la Papelera", "Sending to Trash"))

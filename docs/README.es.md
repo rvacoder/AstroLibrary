@@ -508,6 +508,13 @@ archivos se pueden recuperar desde la papelera del sistema.
 - Los darks, flats o bias sueltos dentro de un objeto no se mueven (ni se analizan). Nunca se sobrescribe: si el nombre existe, se añade
   `_1`, `_2`…
 
+**Rondas de rechazo.** Los rechazos son relativos al conjunto: los límites salen de la estadística de cada filtro, así
+que al quitar las peores tomas el umbral se aprieta y un nuevo análisis puede rechazar algunas más. Al borrar tomas
+rechazadas la app lo avisa y ofrece **Analizar de nuevo**. Con **Más tarde**, el objeto queda con la marca
+**Re-análisis recomendado** (en el árbol de la Biblioteca, en su resumen y en el Analizador) hasta que lo vuelvas a
+analizar; entonces se muestra el resultado de la ronda, p. ej. *Ronda 2: 4 rechazadas, antes 18*. Repite hasta que los
+rechazos sean muy pocos.
+
 ### Aceptar o rechazar a mano (✋)
 `Espacio`/`X`, la casilla, el clic derecho o *Edición → Aceptar / Rechazar manualmente* fijan el estado de una toma
 con la marca **✋ Manual**. Esa marca se mantiene al reanalizar, cambiar el nivel, organizar y reabrir, y sirve, por

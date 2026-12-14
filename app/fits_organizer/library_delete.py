@@ -22,6 +22,7 @@ from . import analysis_cache as ac
 from . import catalog as cat
 from . import file_organizer as fo
 from . import importer as im
+from . import reanalysis as ra
 from . import structure as st
 from .i18n import tr
 
@@ -55,6 +56,7 @@ class DeleteReport:
     deleted: list = field(default_factory=list)
     failed: list = field(default_factory=list)       # rutas que no se pudieron borrar (enteras o en parte)
     errors: list = field(default_factory=list)
+    reanalyze: dict = field(default_factory=dict)    # objeto → (rechazadas borradas, registro de ``reanalysis.py``)
 
 
 def _is_inside(path: Path, folder: Path) -> bool:
@@ -107,15 +109,17 @@ def _owner(path: Path, base: Path) -> Optional[Path]:
     return None
 
 
-def _prune_session(root: Path, removed: list) -> None:
+def _prune_session(root: Path, removed: list) -> Optional[tuple]:
     """Quita del JSON de sesión de ``root`` lo borrado (rutas relativas, archivo o carpeta). Un JSON ilegible o
-    ajeno no se toca. Escritura atómica."""
+    ajeno no se toca. Escritura atómica. Si se fueron rechazadas y quedan tomas analizadas, marca el re-análisis
+    y devuelve ``(cuántas, registro)``."""
     gone = [os.path.normcase(p.relative_to(root).as_posix()) for p in removed]
 
     def keep(rel: str) -> bool:
         text = os.path.normcase(rel)
         return not any(text == g or text.startswith(g + os.sep) for g in gone)
 
+    marked = None
     for name in (ac.SESSION_FILENAME, ac.LEGACY_FILENAME):
         path = root / name
         if not path.is_file():
@@ -129,6 +133,13 @@ def _prune_session(root: Path, removed: list) -> None:
         kept = {k: v for k, v in overrides.items() if keep(k)} if isinstance(overrides, dict) else overrides
         if len(frames) == len(data["frames"]) and kept == overrides:
             continue
+        rejected = sum(1 for e in data["frames"] if _rejected(e))
+        gone_rejected = rejected - sum(1 for e in frames if _rejected(e))
+        if gone_rejected and any(isinstance(e, dict) and e.get("metrics") for e in frames):
+            session = data["session"] if isinstance(data.get("session"), dict) else {}
+            session[ra.KEY] = ra.after_delete(session.get(ra.KEY), rejected)
+            data["session"] = session
+            marked = (gone_rejected, session[ra.KEY])
         data["frames"] = frames
         if kept is not None:
             data["ignore_overrides"] = kept
@@ -138,6 +149,15 @@ def _prune_session(root: Path, removed: list) -> None:
             fh.flush()
             os.fsync(fh.fileno())
         os.replace(tmp, path)
+    return marked
+
+
+def _rejected(entry) -> bool:
+    """Toma analizada y rechazada según su entrada del JSON."""
+    if not isinstance(entry, dict) or not entry.get("metrics"):
+        return False
+    state = entry.get("state")
+    return isinstance(state, dict) and state.get("useful") is False
 
 
 def delete(plan: DeletePlan, progress: ProgressCb = _noop, cancelled: CancelCb = _never) -> DeleteReport:
@@ -161,7 +181,9 @@ def delete(plan: DeletePlan, progress: ProgressCb = _noop, cancelled: CancelCb =
             owners.setdefault(owner, []).append(path)
     for root, removed in owners.items():
         try:
-            _prune_session(root, removed)
+            marked = _prune_session(root, removed)
+            if marked:
+                report.reanalyze[root] = marked
             fo.trim_all_journal(root)
         except (OSError, ValueError) as exc:
             report.errors.append(tr("{obj}: no se pudo guardar {f}: {err}", "{obj}: could not save {f}: {err}",

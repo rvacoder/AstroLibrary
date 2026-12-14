@@ -20,6 +20,7 @@ from statistics import median
 from typing import Callable
 
 from . import library as lib
+from . import reanalysis as ra
 from . import structure as st
 from .i18n import plural, tr
 from .importer import human_size, is_fits_name
@@ -121,6 +122,10 @@ def build_text(obj: "lib.LibraryObject", disk: Disk, ident: str = "", others: tu
     if obj.session:
         out.append(tr("Sesión: {s}", "Session: {s}", s=st.with_year(obj.session, obj.year)))
     out += _equipment(obj)
+    if ra.is_pending(obj.reanalysis):
+        out.append("⟳ " + ra.recommended_text())
+    elif ra.round_text(obj.reanalysis):
+        out.append(ra.round_text(obj.reanalysis))
     nights = sorted(obj.total.nights)
     if nights:
         span = nights[0] if len(nights) == 1 else tr("del {a} al {b}", "{a} to {b}", a=nights[0], b=nights[-1])

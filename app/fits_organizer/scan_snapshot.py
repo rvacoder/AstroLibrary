@@ -99,7 +99,8 @@ def _stats_from(lib, data: dict):
 
 _PLAIN_OBJECT_FIELDS = ("name", "calibration_inside", "ignored", "has_session", "session_error", "layout", "camera",
                         "year", "session", "gear", "prepared", "calibration_bytes", "unreadable_reasons",
-                        "ignored_kinds", "calibration_files")
+                        "ignored_kinds", "calibration_files",
+                        "reanalysis")
 
 
 def _object_to(obj) -> dict:
@@ -116,7 +117,7 @@ def _object_to(obj) -> dict:
 def _object_from(lib, data: dict):
     obj = lib.LibraryObject(data["name"], Path(data["path"]))
     for k in _PLAIN_OBJECT_FIELDS[1:]:
-        setattr(obj, k, data[k])
+        setattr(obj, k, data.get(k) if k == "reanalysis" else data[k])     # lecturas anteriores no lo traen
     obj.total = _stats_from(lib, data["total"])
     obj.filters = {k: _stats_from(lib, v) for k, v in data["filters"].items()}
     obj.unreadable = [Path(p) for p in data["unreadable"]]

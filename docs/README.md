@@ -508,6 +508,12 @@ recovered from the system Trash.
 - Loose darks, flats or bias inside a target are not moved (nor analyzed). Nothing is overwritten: if the name exists, `_1`, `_2`… is
   appended.
 
+**Rejection rounds.** Rejections are relative to the set: the limits come from the statistics of each filter, so once
+the worst frames are gone the threshold tightens and a new analysis may reject some more. After deleting rejected frames
+the app says so and offers **Analyze again**. With **Later**, the target keeps a **Re-analysis recommended** mark (in the
+Library tree, its summary and the Analyzer) until you analyze it again; then the result of the round is shown, e.g.
+*Round 2: 4 rejected, previously 18*. Repeat until there are very few rejections.
+
 ### Accept or reject by hand (✋)
 `Space`/`X`, the checkbox, the right-click menu or *Edit → Accept / Reject manually* set the status of a frame with the
 **✋ Manual** mark. That mark is kept when you reanalyze, change the level, organize and reopen the folder, and it is

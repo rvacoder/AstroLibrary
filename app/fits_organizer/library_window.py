@@ -45,6 +45,7 @@ from . import i18n
 from . import library as lib
 from . import library_delete as ld
 from . import library_ops as ops
+from . import reanalysis as ra
 from . import main as M
 from .about_dialog import AboutDialog
 from .drive_watch import DriveWatcher
@@ -1447,6 +1448,9 @@ class LibraryWindow(QMainWindow):
             if obj.prepared:
                 name += "  ⚠ all/"
                 tip.append(tr("tomas en all/ (preparado para apilar)", "frames in all/ (prepared for stacking)"))
+            if ra.is_pending(obj.reanalysis):
+                name += "  ⟳ " + tr("re-analizar", "re-analyze")
+                tip.append(ra.recommended_text())
             if not obj.has_session:
                 tip.append(tr("sin sesión de análisis", "no analysis session"))
             if obj.session_error:
@@ -2367,6 +2371,20 @@ class LibraryWindow(QMainWindow):
                                 + "\n\n" + "\n".join(rep.errors[:30]))
         self._backup_pending = True
         self._show_deleted(rep)
+        if rep.reanalyze:
+            QTimer.singleShot(0, lambda: self._ask_after_delete(dict(rep.reanalyze)))
+
+    def _ask_after_delete(self, marked: dict, tries: int = 0) -> None:
+        """Aviso tras borrar rechazadas desde la Biblioteca. «Analizar de nuevo» abre el Analizador del objeto."""
+        if self._busy():
+            if tries < 600:
+                QTimer.singleShot(100, lambda: self._ask_after_delete(marked, tries + 1))
+            return
+        if M.ask_reanalyze(self, sum(n for n, _record in marked.values())):
+            root = next(iter(marked))                     # con varios objetos, los demás quedan marcados
+            self.open_review(Path(root))
+            if self.review is not None:
+                self.review.analyze_after_load = True
 
     def _show_deleted(self, rep: "ld.DeleteReport") -> None:
         """Quita lo borrado del árbol y del listado sin volver a leer la librería. Solo se relee un objeto si se
@@ -2375,6 +2393,9 @@ class LibraryWindow(QMainWindow):
             self.rescan()
             return
         self.scan = lib.delete_from_scan(self.scan, rep.deleted)
+        records = {os.path.normcase(str(root)): record for root, (_n, record) in rep.reanalyze.items()}
+        for obj in self.scan.objects:
+            obj.reanalysis = records.get(os.path.normcase(os.path.abspath(obj.path)), obj.reanalysis)
         unsure = [p for p in rep.deleted if p.name in (ac.SESSION_FILENAME, ac.LEGACY_FILENAME)]
         unsure += [p for p in rep.failed if p.is_dir()]
         reread = [str(o.path) for o in self.scan.objects

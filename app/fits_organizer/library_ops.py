@@ -37,6 +37,7 @@ from . import equipment as eq
 from . import field_check as fc
 from . import file_organizer as fo
 from . import importer as im
+from . import reanalysis as ra
 from . import rejection as rj
 from .filter_names import refresh_filter_names
 from .i18n import tr
@@ -145,13 +146,14 @@ def load_object(root: Path, legacy: Optional[dict] = None, progress: ProgressCb 
     fc.set_optics_settings(optics)
     config = rj.RejectionConfig.from_dict(session.get("rejection"))
     refresh_filter_names(frames)
-    if any(f.analyzed for f in frames):
+    rounds = ra.clean(session.get(ra.KEY))
+    if any(f.analyzed for f in frames) and not ra.is_pending(rounds):   # pendiente: valen los estados guardados
         rj.apply_labels(frames, rj.run(frames, config, modes_out={}, notes={}))
     layout = session.get("layout")
     state.frames, state.cache, state.ignored = frames, cache, list(report.ignored)
     state.mode = layout if layout in (fo.MODE_ORGANIZED, fo.MODE_ALL) else fo.MODE_NONE
     state.session = {"rejection": config.to_dict(), "filter_profile": settings.to_dict(),
-                     "optics": optics.to_dict(), "layout": state.mode}
+                     "optics": optics.to_dict(), "layout": state.mode, **({ra.KEY: rounds} if rounds else {})}
     state.level = config.label
     return state
 
