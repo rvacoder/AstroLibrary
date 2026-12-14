@@ -30,12 +30,14 @@ def main():
     from fits_organizer import i18n
     from fits_organizer import library_window as L
     from fits_organizer import main as M
+    from fits_organizer import scan_snapshot as snap
     from fits_organizer import splash as sp
 
     app = QApplication.instance() or QApplication([])
     M.apply_dark_theme(app)
     tmp = Path(tempfile.mkdtemp(prefix="about_"))
     M.SETTINGS_PATH = tmp / "settings.json"
+    snap.CACHE_DIR = tmp / "cache"                          # no tocar la carpeta de la app
     base = tmp / "lib"
     for i in range(3):
         make_fits(base / "M31" / "light" / "Ha" / f"Light_M31_{i}.fits", filt="Ha", extra_bytes=80 * (i + 1))
@@ -86,6 +88,7 @@ def main():
         dlg.close()
 
         print(f"[{lang}] inicio")
+        snap.forget(base)                                   # sin lectura guardada: el inicio espera a leer
         splash = sp.Splash()
         splash.show()
         splash.done("settings")

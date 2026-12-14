@@ -942,6 +942,15 @@ class PlanWarning:
         p = self.params
         if self.code == "missing_flats":
             return tr("{s}: faltan flats del filtro {f}.", "{s}: no flats for filter {f}.", s=p["session"], f=p["filter"])
+        if self.code == "verify_repeated":
+            return plural(p["n"], "{n} archivo repetido ({size}): se compara byte a byte con el que se queda antes de "
+                                  "borrarlo del origen. Esto sí tarda.",
+                          "{n} archivos repetidos ({size}): se comparan byte a byte con los que se quedan antes de "
+                          "borrarlos del origen. Esto sí tarda.",
+                          "{n} repeated file ({size}): it is compared byte by byte with the one that stays before it is "
+                          "deleted from the source. This does take a while.",
+                          "{n} repeated files ({size}): they are compared byte by byte with the ones that stay before "
+                          "they are deleted from the source. This does take a while.", size=p["size"])
         if self.code == "mixed_focal":
             return tr("{c}: hay tomas con focales distintas ({f} mm) y van a la misma sesión. Si son equipos distintos, "
                       "impórtalas por separado.", "{c}: frames with different focal lengths ({f} mm) go to the same "
@@ -1297,6 +1306,9 @@ def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Opt
         plan.blockers.append(tr("No hay espacio suficiente en el destino: se necesitan {need} y quedan {free}.",
                                 "Not enough free space at the destination: {need} needed, {free} free.",
                                 need=human_size(needed), free=human_size(plan.free_bytes)))
+    if move and plan.skipped:
+        plan.warnings.append(PlanWarning("verify_repeated", {
+            "n": len(plan.skipped), "size": human_size(sum(e.item.size for e in plan.skipped))}))
     if plan.renamed:
         plan.warnings.append(PlanWarning("renamed", {"n": len(plan.renamed)}))
     if plan.no_object:
@@ -1550,6 +1562,7 @@ class ImportProgress:
     total_bytes: int = 0
     current: str = ""
     elapsed: float = 0.0
+    verifying: bool = False             # comparando un repetido antes de borrarlo del origen (mover)
 
     @property
     def speed(self) -> float:
@@ -1629,6 +1642,20 @@ def _same_volume(src: Path, folder: Path) -> bool:
         return not src.is_symlink() and src.stat().st_dev == folder.stat().st_dev
     except OSError:
         return False
+
+
+def _same_content(a: Path, b: Path, cancelled: CancelCb, on_bytes: Callable[[int], None]) -> bool:
+    """Comparación byte a byte, con avance y cancelable (``filecmp`` no ofrece ninguna de las dos cosas)."""
+    with open(a, "rb") as fa, open(b, "rb") as fb:
+        while True:
+            if cancelled():
+                raise _Cancel()
+            chunk = fa.read(4 * 1024 * 1024)
+            if chunk != fb.read(4 * 1024 * 1024):
+                return False
+            if not chunk:
+                return True
+            on_bytes(len(chunk))
 
 
 def _rename_move(src: Path, dest: Path) -> Optional[Path]:
@@ -1716,7 +1743,12 @@ def execute_plan(plan: ImportPlan, progress: ProgressCb = _noop, cancelled: Canc
         return rep
     base_real = Path(os.path.realpath(plan.base))
     t0 = time.monotonic()
-    prog = ImportProgress(total_files=len(plan.entries), total_bytes=plan.bytes_to_write)
+    # Los bytes del avance son solo los que hay que leer (copiar o comprobar): renombrar es instantáneo y, si contara,
+    # falsearía la velocidad y el tiempo restante
+    renames = {id(e) for e in plan.to_write if plan.move and _same_volume(e.item.path, e.dest.parent)}
+    prog = ImportProgress(total_files=len(plan.entries),
+                          total_bytes=sum(e.item.size for e in plan.to_write if id(e) not in renames)
+                          + (sum(e.item.size for e in plan.skipped) if plan.move else 0))
     deleted_dirs: set[Path] = set()
     roots: set[Path] = set()
 
@@ -1739,6 +1771,7 @@ def execute_plan(plan: ImportPlan, progress: ProgressCb = _noop, cancelled: Canc
             src = it.path
             if it.root is not None:
                 roots.add(Path(os.path.abspath(it.root)))
+            prog.verifying = plan.move and entry.action == A_SKIP
             tick(it.name)
             try:
                 verified = moved = False
@@ -1746,7 +1779,7 @@ def execute_plan(plan: ImportPlan, progress: ProgressCb = _noop, cancelled: Canc
                 if entry.action == A_SKIP:
                     # Verificado idéntico en destino; en modo mover, byte a byte antes de borrar el origen
                     verified = entry.dest.is_file() and entry.dest.stat().st_size == src.stat().st_size == it.size \
-                        and (not plan.move or filecmp.cmp(src, entry.dest, shallow=False))
+                        and (not plan.move or _same_content(src, entry.dest, cancelled, on_bytes))
                     rep.skipped += 1
                 else:
                     if not _inside(entry.dest.parent, base_real) or ".." in entry.dest.parts:
@@ -1763,8 +1796,11 @@ def execute_plan(plan: ImportPlan, progress: ProgressCb = _noop, cancelled: Canc
                         rep.deleted += 1
                         rep.removed_paths.append(src)
                         deleted_dirs.add(src.parent)
-                        on_bytes(it.size)
+                        if id(entry) not in renames:
+                            prog.total_bytes -= it.size
                     else:
+                        if id(entry) in renames:                  # no se pudo renombrar: hay que copiarlo
+                            prog.total_bytes += it.size
                         final = _copy_verified(src, entry.dest, it.size, cancelled, on_bytes)
                         rep.bytes_copied += it.size
                     verified = True

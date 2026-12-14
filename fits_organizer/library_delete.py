@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
@@ -52,6 +53,7 @@ class DeletePlan:
 @dataclass
 class DeleteReport:
     deleted: list = field(default_factory=list)
+    failed: list = field(default_factory=list)       # rutas que no se pudieron borrar (enteras o en parte)
     errors: list = field(default_factory=list)
 
 
@@ -152,6 +154,7 @@ def delete(plan: DeletePlan, progress: ProgressCb = _noop, cancelled: CancelCb =
             fo.send_to_trash(path)
         except Exception as exc:  # noqa: BLE001 - se informa y se sigue
             report.errors.append(f"{path.name}: {exc}")
+            report.failed.append(path)
             continue
         report.deleted.append(path)
         if owner is not None:
@@ -163,5 +166,9 @@ def delete(plan: DeletePlan, progress: ProgressCb = _noop, cancelled: CancelCb =
         except (OSError, ValueError) as exc:
             report.errors.append(tr("{obj}: no se pudo guardar {f}: {err}", "{obj}: could not save {f}: {err}",
                                     obj=root.name, f=ac.SESSION_FILENAME, err=exc))
+    try:
+        cat.Catalog(plan.base).remove_paths([p.relative_to(plan.base).as_posix() for p in report.deleted])
+    except (OSError, sqlite3.Error) as exc:
+        report.errors.append(f"{cat.DB_NAME}: {exc}")
     progress(total, total, "")
     return report

@@ -298,7 +298,7 @@ MiLibreria/
   `_imports`, `_Calibracion` → `_Calibration`, `00_CALIBRACION_MAESTRA` → `00_MASTER_CALIBRATION`) sin sobrescribir
   ni borrar ningún archivo.
 - **Después de importar** solo se leen los objetos y sesiones que han recibido archivos, y el árbol sigue a la vista
-  mientras tanto. **Actualizar** (F5) sí relee la librería entera, también sin vaciar el árbol.
+  mientras tanto. **Actualizar** (F5) revisa en segundo plano qué cambió en el disco y lee solo lo nuevo o modificado; **Verificar biblioteca** (Ctrl+Mayús+F5) relee todas las tomas, también sin vaciar el árbol.
 - **Respaldos del catálogo**: tras importar, organizar o borrar, y al cerrar la app, si el catálogo cambió y pasó al
   menos una hora desde la última copia. Se guardan en `_catalog/backups/` y en `backups/<nombre de la librería>/` junto
   a la app: las 10 más recientes y, además, la última de cada uno de los últimos 7 días. Si el disco de la librería no
@@ -335,6 +335,9 @@ MiLibreria/
   - **Vista previa** (derecha, plegable con **Vista previa**): el FITS elegido (con auto stretch), JPG o PNG. Se lleva el
     ancho que sobra.
 - **Flats, darks, bias y darkflats** se ven y se previsualizan, pero no se organizan ni se analizan.
+- **FITS dañados**: si algún archivo no se puede leer, bajo el árbol sale un aviso. Al hacer clic, la app va a él y lo
+  deja elegido en el listado (con varios, cada clic pasa al siguiente). Sale con icono de aviso, «Dañado» y el motivo al
+  pasar el ratón; la vista previa lo explica y se puede enviar a la Papelera con `Supr` o clic derecho.
 - **Borrar como en un explorador**: `Supr` (`⌫` o `⌘⌫` en macOS) o clic derecho envían los archivos o carpetas elegidos a
   la **Papelera del sistema**, nunca de forma permanente y siempre con confirmación. Si la unidad no tiene Papelera (red,
   unidad extraíble, Papelera desactivada o demasiado pequeña), no se borra nada. El JSON de sesión del objeto se
@@ -369,7 +372,7 @@ MiLibreria/
   sus archivos, la app dice cuál es.
 - En las carpetas **processed**, la cifra del árbol es el número de archivos que contienen.
 - **🔍 Analizar Lights** abre el **Analizador** de **un** objeto (el doble clic en el árbol solo despliega o pliega la
-  carpeta): visor Blink y análisis. Se abre al 80 % de la ventana principal, que queda bloqueada hasta cerrarlo. `F5` vuelve a leer la librería.
+  carpeta; también en el clic derecho sobre el objeto): visor Blink y análisis. Se abre al 80 % de la ventana principal, que queda bloqueada hasta cerrarlo. `F5` revisa si hay cambios en la librería.
 - **Organizar actúa sobre la carpeta elegida hacia abajo**: una cámara o una sesión abarca todos sus objetos
   (`Ctrl`/`⌘` o `Mayús` + clic para elegir varias).
 - Leer la librería no mueve ninguna toma (solo actualiza `library.db`).
@@ -419,6 +422,8 @@ elegida.
 - **COPIAR ARCHIVOS / MOVER ARCHIVOS**, con *Recordar mi elección* (se guarda al marcarlo, aunque canceles). Dentro del mismo disco, MOVER es instantáneo (no copia nada); desde otro disco copia, verifica y solo entonces borra del
   origen. Nunca se sobrescribe: una toma que ya está en la librería se salta; si coincide el nombre pero el contenido es
   otro, recibe el sufijo `_1`.
+  Al MOVER, antes de borrar del origen una toma que ya estaba en la librería se comparan las dos byte a byte: con
+  muchas repetidas tarda unos minutos (el resumen lo avisa, se ve el avance y se puede cancelar).
 - **Continuar** muestra una pantalla de análisis con su avance (lectura de la librería, comparación de archivos); se puede cancelar.
 - Siempre se muestra un **resumen** antes de hacer nada y se bloquea si no hay espacio. Se puede cancelar sin dejar
   archivos a medias.
@@ -459,7 +464,8 @@ botones **Todas · Aceptadas · Rechazadas** filtran la lista por estado.
 | `Ctrl+R` (`⌘R` en macOS) | Panel de rechazo |
 | `Ctrl+Shift+A` / `Ctrl+Shift+R` (`⌘⇧A` / `⌘⇧R`) | Aceptar / Rechazar manualmente |
 | `Ctrl+Shift+Z` (`⌘⇧Z`) | Quitar la marca manual |
-| `F5` | Recargar la carpeta |
+| `F5` | Revisar cambios de la librería (rápido) |
+| `Ctrl+Mayús+F5` | Verificar biblioteca: releer todas las tomas |
 | `Ctrl+W` (`⌘W`) | Volver a la Biblioteca |
 
 El clic derecho en la lista ofrece además «Mostrar en el Explorador/Finder», «Copiar nombre» y «Copiar ruta completa».

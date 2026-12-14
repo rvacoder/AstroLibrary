@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -33,6 +33,8 @@ from . import disk_names as dn
 from . import equipment as eq
 from . import file_organizer as fo
 from . import importer as im
+from . import scan_snapshot as snap
+from . import session_rename as sr
 from . import stack_detect as sd
 from . import structure as st
 from .filter_names import canonical_filter_name
@@ -93,6 +95,8 @@ class Shot:
     temperature: Optional[float] = None
     camera: str = ""                                 # INSTRUME / TELESCOP: solo si las carpetas no lo dicen
     telescope: str = ""
+    path: str = ""                                   # con la noche, para rehacer los totales al borrar sin releer
+    night: str = ""
 
 
 @dataclass
@@ -102,6 +106,7 @@ class LibraryObject:
     total: Stats = field(default_factory=Stats)
     filters: dict = field(default_factory=dict)      # nombre canónico del filtro → Stats
     unreadable: list = field(default_factory=list)   # rutas de los FITS dañados o ilegibles (no detienen el escaneo)
+    unreadable_reasons: dict = field(default_factory=dict)  # ruta de cada uno → por qué no se pudo leer
     calibration_inside: int = 0                      # darks/flats/bias sueltos en la carpeta: no cuentan como tomas
     ignored: int = 0                                 # apilados, masters, procesados (los que el visor ignora)
     ignored_kinds: dict = field(default_factory=dict)  # ruta de cada uno → stack_detect.KIND_*
@@ -116,6 +121,7 @@ class LibraryObject:
     columns: dict = field(default_factory=dict)      # (ruta, fecha, tamaño) → FrameColumns, ya leído al escanear
     shots: list = field(default_factory=list)        # Shot por toma
     calibration_bytes: int = 0
+    calibration_files: dict = field(default_factory=dict)  # ruta de cada toma de calibración suelta → bytes
 
 
 @dataclass
@@ -148,6 +154,12 @@ class LibraryScan:
     cancelled: bool = False
     sessions: list = field(default_factory=list)          # SessionRow
     ignored_kinds: dict = field(default_factory=dict)     # los de carpetas que solo tienen ignorados
+    fingerprints: dict = field(default_factory=dict)      # carpeta de objeto → firma al leerla (``scan_snapshot``)
+    from_snapshot: bool = False                           # viene de la última lectura guardada, sin tocar el disco
+    offline: bool = False                                 # la carpeta base no se pudo leer (disco desconectado)
+    changed: int = 0                                      # objetos que la verificación tuvo que leer de nuevo
+    tree: Optional[list] = None                           # árbol de carpetas ya armado (``build_tree``); None = armarlo al pintar
+    tree_changed: bool = False                            # la verificación encontró otro árbol que el guardado
 
 
 def _subdirs(folder: Path) -> list[Path]:
@@ -209,14 +221,16 @@ def scan_object(folder: Path, progress: ProgressCb = _noop, cancelled: CancelCb 
     profile = (cache.session or {}).get("filter_profile")
     settings = eq.FilterSettings.from_dict(profile)
     obj.unreadable = [f.path for f in frames if f.error]
+    obj.unreadable_reasons = {str(f.path): f.error for f in frames if f.error}
     for f in frames:
         kind = im.kind_from_imagetyp(getattr(f.detection, "imagetyp", ""))
         if kind in CALIB_KINDS:
             obj.calibration_inside += 1
             try:
-                obj.calibration_bytes += f.path.stat().st_size
+                obj.calibration_files[str(f.path)] = f.path.stat().st_size
             except OSError:
-                pass
+                obj.calibration_files[str(f.path)] = 0
+            obj.calibration_bytes += obj.calibration_files[str(f.path)]
             continue
         name = canonical_filter_name(f.folder_filter or f.filter_raw, settings)
         size = 0
@@ -234,7 +248,7 @@ def scan_object(folder: Path, progress: ProgressCb = _noop, cancelled: CancelCb 
         obj.total.add(seconds, state, night)
         obj.filters.setdefault(name, Stats()).add(seconds, state, night)
         obj.shots.append(Shot(name, seconds, state, size, f.fwhm, f.snr, f.focal_mm, f.gain_setting, f.temperature,
-                              f.instrume or "", f.telescope or ""))
+                              f.instrume or "", f.telescope or "", str(f.path), night))
     return obj
 
 
@@ -328,10 +342,12 @@ def scan_library(base: Path, progress: ProgressCb = _noop, cancelled: CancelCb =
                                   obj=folder.name, done=done, count=count))
 
         progress(n, total, folder.name)
+        scan.fingerprints[str(folder)] = snap.fingerprint(folder, cancelled)     # antes de leer: un cambio en curso se verá
         try:
             obj = scan_object(folder, inner, cancelled)
         except Exception as exc:  # noqa: BLE001 - una carpeta rara no debe tumbar la biblioteca
             scan.errors.append((folder.name, f"{type(exc).__name__}: {exc}"))
+            scan.fingerprints.pop(str(folder), None)                              # se reintenta en la próxima verificación
             continue
         if cancelled():
             break
@@ -345,11 +361,13 @@ def scan_library(base: Path, progress: ProgressCb = _noop, cancelled: CancelCb =
     if not scan.objects and not scan.sessions and scan.loose_files and not cancelled() \
             and not (base / im.CALIB_DIR).is_dir():
         try:
+            scan.fingerprints[str(base)] = snap.fingerprint(base, cancelled)
             obj = scan_object(base, cancelled=cancelled)
             if obj.total.frames:
                 scan.objects, scan.loose_files, scan.other_folders = [obj], 0, []
         except Exception as exc:  # noqa: BLE001
             scan.errors.append((base.name, f"{type(exc).__name__}: {exc}"))
+            scan.fingerprints.pop(str(base), None)
     if not cancelled():
         try:
             scan.calibration = scan_calibration(base, cancelled)
@@ -366,29 +384,45 @@ def scan_library(base: Path, progress: ProgressCb = _noop, cancelled: CancelCb =
             scan.errors.append((cat.DB_NAME, str(exc)))
     scan.cancelled = cancelled()
     progress(total, total, "")
+    if not scan.cancelled:
+        scan.tree = _tree_of(scan)
+        snap.save(scan)                               # la próxima vez se muestra al instante (ver ``verify_scan``)
     return scan
 
 
-def update_scan(previous: LibraryScan, paths: list, progress: ProgressCb = _noop,
-                cancelled: CancelCb = _never) -> LibraryScan:
-    """``previous`` puesto al día tras importar: solo se leen los objetos en los que cambió algún archivo de
-    ``paths``; los demás se quedan como estaban. No modifica ``previous`` ni toca ``library.db`` (ya lo hizo Importar).
-    Si la carpeta elegida era un solo objeto, se escanea entera."""
-    base = previous.base
-    if any(o.path == base for o in previous.objects) or is_object_folder(base):
-        return scan_library(base, progress, cancelled)
-    scan = LibraryScan(base, loose_files=previous.loose_files, ignored_kinds=dict(previous.ignored_kinds))
+def _tree_of(scan: LibraryScan) -> Optional[list]:
+    """El árbol de carpetas de ``scan`` armado aquí (en el hilo del escaneo) para que pintar no toque el disco."""
     try:
-        scan.sessions, folders = scan_sessions(base)
-        cameras = set(cat.camera_dirs(base))
-        folders += [p for p in object_dirs(base) if p not in cameras]
-    except OSError as exc:
-        previous.errors.append((base.name, str(exc)))
-        return previous
-    changed: set = set()
-    for path in map(Path, paths):
-        changed.update(path.parents)
-    touched = [f for f in folders if f in changed]
+        return build_tree(scan)
+    except OSError:
+        return None
+
+
+def _enumerate(base: Path, single: bool) -> tuple[list, list]:
+    """``(sesiones, carpetas de objeto)`` de la librería, solo con listados de carpetas (no abre ningún FITS)."""
+    if single:
+        return [], [base]
+    sessions, folders = scan_sessions(base)
+    cameras = set(cat.camera_dirs(base))
+    folders += [p for p in object_dirs(base) if p not in cameras]
+    return sessions, folders
+
+
+def _rescan_folders(previous: LibraryScan, folders: list, touched: list, fingerprints: dict, sessions: list,
+                    progress: ProgressCb = _noop, cancelled: CancelCb = _never,
+                    recount_loose: bool = False) -> LibraryScan:
+    """``previous`` con solo las carpetas de ``touched`` leídas de nuevo (``folders``: todas las de objeto que hay ahora;
+    ``fingerprints``: su firma, ya tomada antes de leer). Las demás se quedan como estaban."""
+    base = previous.base
+    prefixes = tuple(str(f) + os.sep for f in touched)
+    scan = LibraryScan(base, loose_files=previous.loose_files, sessions=sessions,
+                       ignored_kinds={p: k for p, k in previous.ignored_kinds.items() if not str(p).startswith(prefixes)})
+    if recount_loose:
+        try:
+            with os.scandir(base) as it:
+                scan.loose_files = sum(1 for e in it if e.is_file() and im.is_fits_name(e.name))
+        except OSError:
+            pass
     known = {o.path: o for o in previous.objects}
     empty, failed = set(), []
     for n, folder in enumerate(touched):
@@ -399,6 +433,7 @@ def update_scan(previous: LibraryScan, paths: list, progress: ProgressCb = _noop
             obj = scan_object(folder, cancelled=cancelled)
         except Exception as exc:  # noqa: BLE001 - ese objeto se queda como estaba
             failed.append((folder.name, f"{type(exc).__name__}: {exc}"))
+            fingerprints.pop(str(folder), None)
             continue
         if cancelled():
             break
@@ -413,14 +448,194 @@ def update_scan(previous: LibraryScan, paths: list, progress: ProgressCb = _noop
     names = {f.name for f in touched}
     scan.errors = [e for e in previous.errors if e[0] not in names] + failed
     outside = {f.name for f in folders if f not in known and not st.parse_session_name(f.parent.name)}
-    scan.other_folders = [n for n in previous.other_folders if n in outside and n not in names]         + sorted(empty)
+    scan.other_folders = [n for n in previous.other_folders if n in outside and n not in names] + sorted(empty)
+    scan.fingerprints = {str(f): fingerprints[str(f)] for f in folders if fingerprints.get(str(f))}
     try:
         scan.calibration = scan_calibration(base, cancelled)
     except OSError as exc:
         scan.errors.append((base.name, str(exc)))
     scan.cancelled = cancelled()
-    progress(len(touched), len(touched), "")
+    if not scan.cancelled:
+        scan.tree = _tree_of(scan)
     return scan
+
+
+def update_scan(previous: LibraryScan, paths: list, progress: ProgressCb = _noop,
+                cancelled: CancelCb = _never) -> LibraryScan:
+    """``previous`` puesto al día tras importar: solo se leen los objetos en los que cambió algún archivo de
+    ``paths``; los demás se quedan como estaban. No modifica ``previous`` ni toca ``library.db`` (ya lo hizo Importar).
+    Si la carpeta elegida era un solo objeto, se escanea entera."""
+    base = previous.base
+    if any(o.path == base for o in previous.objects) or is_object_folder(base):
+        return scan_library(base, progress, cancelled)
+    try:
+        sessions, folders = _enumerate(base, False)
+    except OSError as exc:
+        previous.errors.append((base.name, str(exc)))
+        return previous
+    changed: set = set()
+    for path in map(Path, paths):
+        changed.update(path.parents)
+    touched = [f for f in folders if f in changed]
+    fingerprints = dict(previous.fingerprints)
+    for folder in touched:
+        fingerprints[str(folder)] = snap.fingerprint(folder, cancelled)
+    scan = _rescan_folders(previous, folders, touched, fingerprints, sessions, progress, cancelled)
+    progress(len(touched), len(touched), "")
+    snap.save(scan)
+    return scan
+
+
+def load_snapshot(base: Path) -> Optional[LibraryScan]:
+    """Lo que encontró la última lectura de ``base``, sin tocar la librería (``None`` si no hay o no sirve)."""
+    return snap.load(base)
+
+
+def verify_scan(previous: LibraryScan, progress: ProgressCb = _noop, cancelled: CancelCb = _never) -> LibraryScan:
+    """Verificación rápida en segundo plano de ``previous`` (la última lectura guardada o lo que se muestra):
+    compara con listados de carpetas el tamaño y la fecha de cada archivo de cada objeto y **solo lee de nuevo
+    los objetos que cambiaron** (nuevos, modificados o desaparecidos). No abre ningún FITS de los que no cambiaron.
+    Si la carpeta base no se puede leer (disco desconectado), devuelve ``previous`` con ``offline=True`` sin más.
+    No modifica ``previous``. Es lo que se hace al arrancar y con «Actualizar»; leer todo es ``scan_library``."""
+    base = previous.base
+    if not snap.is_available(base):
+        return replace(previous, offline=True, changed=0, cancelled=cancelled())
+    single = is_object_folder(base)
+    try:
+        sessions, folders = _enumerate(base, single)
+    except OSError as exc:
+        return replace(previous, errors=[(base.name, str(exc))], offline=False, changed=0)
+    total = len(folders)
+    fingerprints: dict = {}
+    for n, folder in enumerate(folders):
+        if cancelled():
+            return replace(previous, cancelled=True)
+        progress(n, total, tr("Verificando {obj}", "Verifying {obj}", obj=folder.name))
+        fingerprints[str(folder)] = snap.fingerprint(folder, cancelled)
+    stale = [f for f in folders if not fingerprints[str(f)] or fingerprints[str(f)] != previous.fingerprints.get(str(f))]
+    gone = [o for o in previous.objects if o.path not in set(folders)]
+    scan = _rescan_folders(previous, folders, stale, fingerprints, sessions,
+                           lambda d, t, m: progress(d, max(t, 1), m), cancelled, recount_loose=not single)
+    scan.offline, scan.changed = False, len(stale) + len(gone)
+    scan.tree_changed = scan.tree != previous.tree
+    if scan.cancelled:
+        return scan
+    try:
+        catalog = cat.Catalog(base)
+        if not single:
+            catalog.recover()
+            if scan.sessions or catalog.exists:
+                if not catalog.has_index():
+                    catalog.refresh()
+                else:                                  # solo las sesiones de lo que cambió
+                    stale_sessions = sorted({f.parent for f in stale if st.parse_session_name(f.parent.name)
+                                             and f.parent.is_dir()})
+                    if stale_sessions:
+                        catalog.update_sessions(stale_sessions)
+        scopes = {k.casefold(): v for k, v in catalog.session_scopes().items()}
+        for obj in scan.objects:
+            if obj.session:
+                obj.gear = scopes.get(obj.path.parent.relative_to(base).as_posix().casefold(), "")
+    except (OSError, sqlite3.Error) as exc:
+        scan.errors.append((cat.DB_NAME, str(exc)))
+    if scan.changed or scan.tree_changed or set(scan.fingerprints) != set(previous.fingerprints) \
+            or not previous.from_snapshot:
+        snap.save(scan)
+    return scan
+
+
+def rename_scan(previous: LibraryScan, renames: list) -> LibraryScan:
+    """``previous`` con las carpetas de objeto de ``renames`` (``[(antes, después)]``, alias) en su nombre nuevo.
+    No lee el disco: cambian las rutas, y el análisis y las columnas ya leídas siguen valiendo. No modifica
+    ``previous``; ``library.db`` ya lo puso al día ``aliases.apply_rename``."""
+    pairs = [(Path(old), Path(new)) for old, new in renames]
+    new_names = {old: new.name for old, new in pairs}
+    base = previous.base
+
+    def moved(path):
+        return type(path)(sr.remap(str(path), pairs))
+
+    objects = []
+    for obj in previous.objects:
+        new_path = moved(obj.path)
+        if new_path != obj.path or new_path.name != obj.name:
+            obj = replace(obj, path=new_path, name=new_path.name,
+                          columns=renamed_columns(obj.columns, pairs),
+                          unreadable=[moved(p) for p in obj.unreadable],
+                          unreadable_reasons={moved(p): why for p, why in obj.unreadable_reasons.items()},
+                          ignored_kinds={moved(p): kind for p, kind in obj.ignored_kinds.items()},
+                          calibration_files={moved(p): size for p, size in obj.calibration_files.items()},
+                          shots=[replace(s, path=moved(s.path)) for s in obj.shots])
+        objects.append(obj)
+    order: dict = {}                                  # el orden del escaneo: por carpeta madre y, dentro, por nombre
+    for obj in objects:
+        order.setdefault(obj.path.parent, len(order))
+    objects.sort(key=lambda o: (order[o.path.parent], o.name.lower()))
+    root_names = {old.name: name for old, name in new_names.items() if old.parent == base}
+    return replace(previous, objects=objects, tree=None,
+                   other_folders=[root_names.get(n, n) for n in previous.other_folders],
+                   ignored_kinds={moved(p): kind for p, kind in previous.ignored_kinds.items()})
+
+
+def delete_from_scan(previous: LibraryScan, deleted: list) -> LibraryScan:
+    """``previous`` sin ``deleted`` (archivos o carpetas ya enviados a la Papelera): los totales se rehacen con lo
+    que ya se había leído, sin abrir ningún FITS. Solo se vuelven a listar sesiones y calibración. No modifica
+    ``previous``; el JSON de sesión y ``library.db`` ya los puso al día ``library_delete.delete``."""
+    base = previous.base
+    gone = {os.path.normcase(str(p)) for p in deleted}
+
+    def lost(path) -> bool:
+        path = Path(path)
+        return any(os.path.normcase(str(p)) in gone for p in (path, *path.parents))
+
+    def kept(by_path: dict) -> dict:
+        return {path: value for path, value in by_path.items() if not lost(path)}
+
+    scan = replace(previous, objects=[], tree=None, ignored_kinds=kept(previous.ignored_kinds))
+    emptied: list = []
+    for obj in previous.objects:
+        if lost(obj.path):
+            continue
+        if not any(Path(p).is_relative_to(obj.path) for p in deleted):
+            scan.objects.append(obj)
+            continue
+        shots = [s for s in obj.shots if not lost(s.path)]
+        total, filters = Stats(), {}
+        for shot in shots:
+            total.add(shot.seconds, shot.state, shot.night)
+            filters.setdefault(shot.filter, Stats()).add(shot.seconds, shot.state, shot.night)
+        calibration, ignored = kept(obj.calibration_files), kept(obj.ignored_kinds)
+        new = replace(obj, total=total, filters=filters, shots=shots,
+                      columns={key: data for key, data in obj.columns.items() if not lost(key[0])},
+                      unreadable=[p for p in obj.unreadable if not lost(p)],
+                      unreadable_reasons=kept(obj.unreadable_reasons),
+                      calibration_files=calibration, calibration_inside=len(calibration),
+                      calibration_bytes=sum(calibration.values()),
+                      ignored=len(ignored), ignored_kinds=ignored, prepared=obj.prepared and fo.is_prepared(obj.path))
+        if total.frames:
+            scan.objects.append(new)
+            continue
+        scan.ignored_kinds.update(ignored)
+        if not obj.session:
+            emptied.append(obj.name)
+    names = {Path(p).name for p in deleted}
+    scan.errors = [e for e in previous.errors if e[0] not in names]
+    scan.other_folders = [n for n in previous.other_folders if not lost(base / n)] + emptied
+    if any(o.path == base for o in previous.objects):          # la carpeta elegida es un solo objeto
+        return scan
+    try:
+        scan.sessions = scan_sessions(base)[0]
+        scan.calibration = scan_calibration(base)
+        with os.scandir(base) as it:
+            scan.loose_files = sum(1 for e in it if e.is_file() and im.is_fits_name(e.name))
+    except OSError as exc:
+        scan.errors.append((base.name, str(exc)))
+    return scan
+
+
+def renamed_columns(columns: dict, renames: list) -> dict:
+    """Las columnas ya leídas (``(ruta, fecha, tamaño)`` → datos) con las carpetas renombradas en sus rutas."""
+    return {(sr.remap(path, renames), mtime, size): data for (path, mtime, size), data in columns.items()}
 
 
 # --------------------------------------------------------------------------- #

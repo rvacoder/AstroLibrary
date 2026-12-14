@@ -79,6 +79,19 @@ def main():
         check(len(names(other)) > 3 and len(names(session)) > 2, "fuera, el menú normal")
     i18n.set_language("es")
 
+    print("Analizar en el clic derecho del objeto")
+    opened = []
+    win.open_review = lambda p: opened.append(p)
+    win.tree.setCurrentItem(win.item_for(other))
+    first = names(other)[0]
+    check(first == "Analizar Lights", f"primero en un objeto ({first})")
+    check("Analizar Lights" not in names(session) + names(ready),
+          "no en la sesión ni en un objeto en all/")
+    menu = win.context_menu_for(win.tree, win.item_for(other))
+    menu.actions()[0].trigger()
+    check(opened == [other], f"abre el Analizador con ese objeto ({opened})")
+    del win.open_review
+
     print("tomas, atajos y arrastrar")
     from PySide6.QtWidgets import QMessageBox
     warned = []

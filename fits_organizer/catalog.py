@@ -195,6 +195,41 @@ class Catalog:
         with self._db() as con:
             con.execute("INSERT OR REPLACE INTO session_scopes VALUES (?, ?)", (path, telescope))
 
+    def rename_objects(self, pairs: list) -> None:
+        """Carpetas de objeto renombradas (rutas relativas): solo sus filas del índice, sin releer ninguna toma."""
+        if not self.exists:
+            return
+        with self._db() as con:
+            for old, new in pairs:
+                con.execute("UPDATE OR REPLACE objects SET path = ?, name = ? WHERE lower(path) = lower(?)",   # i18n: ok
+                            (new, new.rsplit("/", 1)[-1], old))
+
+    def remove_paths(self, paths: list) -> None:
+        """Archivos o carpetas borrados (rutas relativas): salen del índice sus sesiones y objetos, y el objeto que
+        contenía un archivo ajusta su número de tomas listando solo su carpeta, sin leer ninguna."""
+        if not self.exists or not paths:
+            return
+        gone = [p.casefold() for p in paths]
+
+        def under(path: str, folder: str) -> bool:
+            return path == folder or path.startswith(folder + "/")
+
+        with self._db() as con:
+            for (session,) in con.execute("SELECT path FROM sessions").fetchall():     # i18n: ok
+                if any(under(session.casefold(), g) for g in gone):
+                    con.execute("DELETE FROM sessions WHERE path = ?", (session,))     # i18n: ok
+            for path, frames in con.execute("SELECT path, frames FROM objects").fetchall():     # i18n: ok
+                low = path.casefold()
+                if any(under(low, g) for g in gone):
+                    con.execute("DELETE FROM objects WHERE path = ?", (path,))     # i18n: ok
+                elif any(under(g, low) for g in gone):
+                    count = 0
+                    for dirpath, dirs, names in os.walk(self.root / path):
+                        if Path(dirpath) == self.root / path:
+                            dirs[:] = [d for d in dirs if d not in (st.STACKED_DIR, st.PROCESSED_DIR)]
+                        count += sum(1 for n in names if is_fits_name(n))
+                    con.execute("UPDATE objects SET frames = ? WHERE path = ?", (min(frames, count), path))   # i18n: ok
+
     def move_paths(self, pairs: list) -> None:
         """Carpetas de sesión renombradas (rutas relativas): todo lo que las nombra, en una sola transacción."""
         if not self.exists:
@@ -210,6 +245,10 @@ class Catalog:
                                         (new + value[len(old):], value))
 
     # ---------------------------------------------------------- índice #
+    def has_index(self) -> bool:
+        """¿Hay sesiones en el índice? (sin leer ninguna toma)"""
+        return bool(self._query("SELECT 1 FROM sessions LIMIT 1"))     # i18n: ok
+
     def indexed_sessions(self) -> list["Session"]:
         """Sesiones según el índice, sin leer las tomas; si todavía no hay índice, se leen del disco."""
         rows = self._query("SELECT path, camera, year, date, telescope, reducer, first_night, last_night "     # i18n: ok

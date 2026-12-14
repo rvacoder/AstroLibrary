@@ -19,6 +19,7 @@ La librería elegida se recuerda en ``astro_library_settings.json`` (``library_b
 
 from __future__ import annotations
 
+import html
 import os
 import sqlite3
 import sys
@@ -30,10 +31,11 @@ from PySide6.QtCore import QEvent, QObject, QRunnable, QStandardPaths, Qt, QThre
 from PySide6.QtGui import QAction, QBrush, QColor, QImageReader, QKeySequence, QPalette
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QDialog, QDialogButtonBox, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit,
                                QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QProgressDialog,
-                               QPushButton, QSplitter,
+                               QPushButton, QSplitter, QStyle,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from . import aliases as al
+from . import analysis_cache as ac
 from . import catalog as cat
 from . import catalog_backup as bk
 from . import disk_names as dn
@@ -229,7 +231,7 @@ class _FileItem(QTreeWidgetItem):
 class LibraryWindow(QMainWindow):
     scan_done = Signal()                             # el árbol ya tiene el resultado de un escaneo (o su error)
 
-    def __init__(self, base: Optional[str] = None):
+    def __init__(self, base: Optional[str] = None, remembered: Optional[tuple] = None):
         super().__init__()
         self.setWindowTitle(M.APP_NAME)
         self.resize(1280, 760)
@@ -237,8 +239,13 @@ class LibraryWindow(QMainWindow):
         set_colors(themes.colors(settings))
         if base is None:
             base = settings.get("library_base") or settings.get("import_base") or ""
-        self.base: Optional[Path] = Path(base) if base and Path(base).is_dir() else None
+        # Sin tocar el disco: si hay una lectura guardada de esa librería se muestra ya (la verificación va después,
+        # en segundo plano); si no hay, solo entonces se comprueba que la carpeta exista.
+        self._snapshot: Optional[lib.LibraryScan] = lib.load_snapshot(Path(base)) if base else None
+        self.base: Optional[Path] = Path(base) if base and (self._snapshot is not None or Path(base).is_dir()) \
+            else None
         self.scan: Optional[lib.LibraryScan] = None
+        self._offline = False                            # la carpeta base no se pudo leer (disco desconectado)
         self.review: Optional["M.MainWindow"] = None     # ventana de revisión abierta
         self._aliases: Optional["al.Book"] = None        # alias de la librería que se muestra
         self._renamed: dict = {}                         # carpeta anterior → nueva, para conservar la selección
@@ -247,7 +254,7 @@ class LibraryWindow(QMainWindow):
         self.drives_used: set = set()                    # unidades leídas en Importar (``drive_watch``)
         self._items: dict = {}                           # carpeta → fila del árbol
         self._before_search: Optional[dict] = None       # carpetas abiertas antes de empezar a buscar
-        self._remembered: tuple = (set(), {})            # selección y carpetas abiertas al volver a escanear
+        self._remembered: tuple = remembered or (set(), {})   # selección y carpetas abiertas al volver a escanear
         self.preview_open = bool(settings.get("library_preview", True))
         self._layout = ws.load(settings)                 # ventana y paneles como los dejó el usuario
         self._shown = False                              # sin haberse mostrado no hay nada que guardar
@@ -276,7 +283,7 @@ class LibraryWindow(QMainWindow):
         self._build_ui()
         self._build_menu()
         self._update_buttons()
-        self.rescan()
+        self.start_scan()
 
     # ------------------------------------------------------------------ UI #
     def _build_ui(self) -> None:
@@ -292,10 +299,15 @@ class LibraryWindow(QMainWindow):
             "Trae las tomas nuevas (USB del ASIAIR / Stellavita, otro USB o una carpeta) a la librería",
             "Brings the new frames (ASIAIR / Stellavita USB, any other USB or a folder) into the library"))
         self.btn_rescan = QPushButton("⟳ " + tr("Actualizar", "Refresh"))
+        self.btn_rescan.setToolTip(tr("Revisa en segundo plano qué cambió en el disco (rápido: solo lee lo nuevo o modificado)",
+                                      "Checks in the background what changed on disk (fast: only reads what is new or modified)"))
+        self.btn_verify = QPushButton("✔ " + tr("Verificar biblioteca", "Verify library"))
+        self.btn_verify.setToolTip(tr("Lee de nuevo todas las tomas de la librería (completo; puede tardar)",
+                                      "Reads every frame of the library again (complete; may take a while)"))
         self.base_label = M.ElidedLabel("")
         self.base_label.setObjectName("muted")
         self.base_label.setMinimumWidth(120)
-        for w in (self.btn_import, self.btn_rescan):
+        for w in (self.btn_import, self.btn_rescan, self.btn_verify):
             head.addWidget(w)
         head.addWidget(self.base_label, 1)
         self.btn_settings = QPushButton("⚙")
@@ -412,6 +424,14 @@ class LibraryWindow(QMainWindow):
         lay.addWidget(self.splitter, 1)
         self._update_preview_button()
 
+        self.damaged_note = QLabel()                     # aviso de FITS dañados: al hacer clic, lleva a ellos
+        self.damaged_note.setWordWrap(True)
+        self.damaged_note.setTextFormat(Qt.RichText)
+        self.damaged_note.setTextInteractionFlags(Qt.LinksAccessibleByMouse | Qt.LinksAccessibleByKeyboard)
+        self.damaged_note.linkActivated.connect(lambda _href: self.show_next_damaged())
+        self.damaged_note.setVisible(False)
+        lay.addWidget(self.damaged_note)
+
         self.notes = QLabel()
         self.notes.setObjectName("muted")
         self.notes.setWordWrap(True)
@@ -445,7 +465,8 @@ class LibraryWindow(QMainWindow):
         self.statusBar().showMessage(tr("Listo", "Ready"))
 
         self.btn_import.clicked.connect(self.open_import)
-        self.btn_rescan.clicked.connect(self.rescan)
+        self.btn_rescan.clicked.connect(lambda _=False: self.quick_refresh())
+        self.btn_verify.clicked.connect(lambda _=False: self.rescan())
         self.btn_settings.clicked.connect(lambda _=False: self.open_settings())
         self.btn_toggle.clicked.connect(lambda: self.start_action(TOGGLE))
         self.btn_review.clicked.connect(self.review_selected)
@@ -491,7 +512,9 @@ class LibraryWindow(QMainWindow):
                               (tr("Restaurar desde respaldo…", "Restore from backup…"), QKeySequence(),
                                self.restore_backup),
                               (tr("Importar tomas…", "Import frames…"), QKeySequence("Ctrl+I"), self.open_import),
-                              (tr("Actualizar", "Refresh"), QKeySequence(Qt.Key_F5), self.rescan)):
+                              (tr("Actualizar", "Refresh"), QKeySequence(Qt.Key_F5), self.quick_refresh),
+                              (tr("Verificar biblioteca", "Verify library"), QKeySequence("Ctrl+Shift+F5"),
+                               self.rescan)):
             act = QAction(text, self)
             act.setShortcut(key)
             act.triggered.connect(lambda _=False, f=fn: f())
@@ -608,6 +631,7 @@ class LibraryWindow(QMainWindow):
         single = self.single_object()
         self.btn_import.setEnabled(idle)
         self.btn_rescan.setEnabled(idle and self.base is not None)
+        self.btn_verify.setEnabled(idle and self.base is not None)
         self.btn_settings.setEnabled(idle)
         self.btn_review.setEnabled(idle and single is not None)
         prepared = False
@@ -869,6 +893,7 @@ class LibraryWindow(QMainWindow):
         ignored = dict(self.scan.ignored_kinds) if self.scan else {}
         for obj in self._objects().values():
             ignored.update(obj.ignored_kinds)
+        damaged = self._damaged_files()
         rows = lib.list_files(folders, self.base, list(self._objects()), ignored=ignored)             if folders and self.base else []
         hidden = [Path(p) for p in self._objects() if self._hidden(p)]       # lo que la búsqueda no muestra
         if hidden:
@@ -903,6 +928,8 @@ class LibraryWindow(QMainWindow):
                 item.setForeground(FILE_NAME, self._folder_brush("processed"))
             elif row.state == lib.REJECTED:
                 item.setForeground(FILE_NAME, QBrush(QColor(M.BAD_TEXT)))
+            if str(row.path) in damaged:
+                self._mark_damaged(item, damaged[str(row.path)])
             self.files.addTopLevelItem(item)
             self._rows[str(row.path)] = item
             key = (str(row.path), row.mtime, row.size)
@@ -953,6 +980,75 @@ class LibraryWindow(QMainWindow):
             font = item.font(col)
             font.setItalic(True)
             item.setFont(col, font)
+
+    # ------------------------------------------------------- FITS dañados #
+    def _damaged_files(self) -> dict:
+        """``{ruta: motivo}`` de los FITS dañados o ilegibles, en el orden de los objetos del árbol."""
+        return {path: why for obj in self._objects().values() for path, why in obj.unreadable_reasons.items()}
+
+    def _mark_damaged(self, item: QTreeWidgetItem, why: str) -> None:
+        """Icono de aviso, «Dañado» en la columna Filtro, la fila en rojo y el motivo al pasar el ratón."""
+        label = tr("Dañado", "Damaged")
+        item.setData(FILE_FILTER, IGNORED_ROLE, label)    # se conserva al leer los encabezados
+        item.setText(FILE_FILTER, label)
+        item.setIcon(FILE_NAME, self.style().standardIcon(QStyle.SP_MessageBoxWarning))
+        tip = item.toolTip(FILE_NAME) + "\n⚠ " + why
+        brush = QBrush(QColor(M.BAD_TEXT))
+        for col in range(self.files.columnCount()):
+            item.setForeground(col, brush)
+            item.setToolTip(col, tip)
+
+    def _show_damaged_note(self) -> None:
+        damaged = list(self._damaged_files())
+        self.damaged_note.setVisible(bool(damaged))
+        if not damaged:
+            self.damaged_note.setText("")
+            return
+        text = "⚠ " + plural(len(damaged), "{n} archivo dañado o ilegible", "{n} archivos dañados o ilegibles",
+                             "{n} damaged or unreadable file", "{n} damaged or unreadable files")
+        text += ": " + ", ".join(Path(p).name for p in damaged[:3]) + ("…" if len(damaged) > 3 else "")
+        text += " · " + (tr("clic para verlo", "click to see it") if len(damaged) == 1
+                         else tr("clic para recorrerlos", "click to go through them"))
+        self.damaged_note.setText(f'<a href="damaged" style="color:{M.BAD_TEXT}">{html.escape(text)}</a>')
+        self.damaged_note.setToolTip("\n".join(damaged[:30]))
+
+    def show_next_damaged(self) -> None:
+        """El primer FITS dañado; si el que está elegido ya es uno, el siguiente."""
+        damaged = list(self._damaged_files())
+        if not damaged:
+            return
+        current = self.files.currentItem()
+        chosen = current.data(FILE_NAME, PATH_ROLE) if current is not None else None
+        self.show_damaged(damaged[(damaged.index(chosen) + 1) % len(damaged) if chosen in damaged else 0])
+
+    def show_damaged(self, path: str) -> None:
+        """Despliega el árbol hasta la carpeta de ``path`` y lo deja elegido en el listado (para verlo o borrarlo)."""
+        node = next((self._items[str(p)] for p in Path(path).parents
+                     if str(p) in self._items and self._lists_files(self._items[str(p)])), None)
+        if node is None:
+            return
+        if node.isHidden():
+            self.search.clear()                          # la búsqueda lo tenía oculto
+        self.tree.blockSignals(True)
+        self.tree.clearSelection()
+        self.tree.setCurrentItem(node)
+        node.setSelected(True)
+        parent = node.parent()
+        while parent is not None:
+            parent.setExpanded(True)
+            parent = parent.parent()
+        self.tree.scrollToItem(node)
+        self.tree.blockSignals(False)
+        self._on_tree_selection()
+        row = self._rows.get(path)
+        if row is None:
+            return
+        self._auto_path = None
+        self.files.clearSelection()
+        self.files.setCurrentItem(row)
+        self.files.scrollToItem(row)
+        self.files.setFocus()                            # Supr lo envía a la Papelera
+        self.statusBar().showMessage(f"{Path(path).name}: {self._damaged_files().get(path, '')}")
 
     @staticmethod
     def _set_columns(item: QTreeWidgetItem, data: "lib.FrameColumns") -> None:
@@ -1033,21 +1129,60 @@ class LibraryWindow(QMainWindow):
     def set_base(self, base: Path) -> None:
         self.base = Path(base)
         M.save_settings(library_base=str(self.base))
-        self.rescan()
+        self._snapshot = None
+        self.start_scan()
 
-    def rescan(self) -> None:
-        """Escanea la librería entera. Si es la que ya se muestra, el árbol sigue visible hasta tener el resultado."""
+    def _reset_view(self) -> None:
+        """Vacía el árbol y el listado al cambiar de librería."""
+        if self._items:
+            self._remembered = self._tree_state()
+        self.scan = None
+        self._offline = False
+        self.tree.clear()
+        self._items = {}
+        self._release_files()
+        self._fill_files()
+        self.notes.setText("")
+        self.damaged_note.setVisible(False)
+
+    def start_scan(self) -> None:
+        """Al abrir o cambiar de librería: si hay una lectura guardada se muestra al instante, sin tocar el disco, y la
+        verificación sigue en segundo plano; si no, se lee entera (la primera vez)."""
+        if self._busy():
+            return
+        snapshot = self._snapshot if self._snapshot is not None and self._snapshot.base == self.base else \
+            (lib.load_snapshot(self.base) if self.base is not None else None)
+        self._snapshot = None
+        if snapshot is None:
+            self.rescan()
+            return
+        if self.scan is None or self.scan.base != self.base:
+            self._reset_view()
+        self.base_label.setText(str(self.base))
+        self.scan = snapshot
+        self._remember_columns(snapshot.objects)
+        self._fill(snapshot)
+        self._verify()
+
+    def quick_refresh(self) -> None:
+        """«Actualizar» (F5): revisa en segundo plano qué cambió y lee solo lo nuevo o modificado."""
         if self._busy():
             return
         if self.scan is None or self.scan.base != self.base:
-            if self._items:
-                self._remembered = self._tree_state()
-            self.scan = None
-            self.tree.clear()
-            self._items = {}
-            self._release_files()
-            self._fill_files()
-            self.notes.setText("")
+            self.start_scan()
+            return
+        self._verify()
+
+    def _verify(self) -> None:
+        self._start_scan(TaskWorker(lib.verify_scan, self.scan, parent=self), self._on_verified)
+
+    def rescan(self) -> None:
+        """Lee la librería entera (completo). Si es la que ya se muestra, el árbol sigue visible hasta tener el resultado."""
+        if self._busy():
+            return
+        if self.scan is None or self.scan.base != self.base:
+            self._reset_view()
+        self._offline = False
         if self.base is None:
             self.base_label.setText("")
             self.notes.setText(tr("Elige tu librería en Archivo → Seleccionar librería… (Ctrl+O).",
@@ -1152,8 +1287,9 @@ class LibraryWindow(QMainWindow):
         M.save_settings(**sr.remap(M.load_settings(), pairs))
         self._renamed.update({str(old): str(new) for old, new in pairs})
 
-    def _english_names(self) -> None:
-        """Renombra lo que versiones anteriores escribieron en español (``disk_names``) antes de leer la librería."""
+    def _english_names(self) -> bool:
+        """Renombra lo que versiones anteriores escribieron en español (``disk_names``) antes de leer la librería.
+        Devuelve si cambió algo en el disco."""
         report = dn.migrate_library(self.base)
         if report.renamed:
             self.statusBar().showMessage(tr("Carpetas renombradas a inglés: {n}", "Folders renamed to English: {n}",
@@ -1170,6 +1306,7 @@ class LibraryWindow(QMainWindow):
         if lines:
             text = "\n".join(lines)
             QTimer.singleShot(0, lambda: QMessageBox.warning(self, M.APP_NAME, text))
+        return bool(report.renamed)
 
     def refresh_objects(self, paths: list) -> None:
         """Vuelve a leer solo esos objetos (tras revisarlos o moverlos), conservando la selección."""
@@ -1237,6 +1374,48 @@ class LibraryWindow(QMainWindow):
             QTimer.singleShot(0, self._offer_restore)
         self.scan_done.emit()
 
+    def _offline_text(self) -> str:
+        return tr("La librería no está disponible (¿disco desconectado?): se muestra lo último que se leyó. "
+                  "Conéctala y pulsa Actualizar.",
+                  "The library is not available (disk unplugged?): showing what was read last time. "
+                  "Connect it and press Refresh.")
+
+    def _on_verified(self, scan: lib.LibraryScan) -> None:
+        """Resultado de la verificación en segundo plano: solo se repinta si algo cambió."""
+        if scan.cancelled:
+            self._finish_scan()
+            return
+        if scan.offline:                              # disco ausente: se queda lo último leído, sin más
+            self._finish_scan()
+            self._offline = True
+            self.notes.setText(self._offline_text())
+            self.notes.setVisible(True)
+            self.scan_done.emit()
+            return
+        was_offline, self._offline = self._offline, False
+        self._finish_scan()
+        migrated = self._english_names()              # el disco está disponible: nombres antiguos en español
+        resumed = sr.resume(self.base)
+        if resumed:
+            self._after_session_rename(resumed)
+        if migrated or resumed:                       # cambiaron carpetas: lectura completa
+            self.scan = scan
+            self.rescan()
+            return
+        if scan.changed or scan.tree_changed or was_offline or self.scan is None:
+            self._on_scan(scan)
+            self.statusBar().showMessage(plural(
+                scan.changed, "Verificada: {n} objeto actualizado", "Verificada: {n} objetos actualizados",
+                "Verified: {n} object updated", "Verified: {n} objects updated"))
+            return
+        self.scan = scan
+        self._after_scan()
+        self.statusBar().showMessage(tr("Verificada: sin cambios", "Verified: no changes"))
+        if self.offer_restore:
+            self.offer_restore = False
+            QTimer.singleShot(0, self._offer_restore)
+        self.scan_done.emit()
+
     def _on_refreshed(self, results: list) -> None:
         self._finish_scan()
         self._apply_refresh(results)
@@ -1247,6 +1426,7 @@ class LibraryWindow(QMainWindow):
         updated = dict(results)
         self._remember_columns(list(updated.values()))
         self.scan.objects = [obj for obj in (updated.get(o.path, o) for o in self.scan.objects) if obj is not None]
+        self.scan.tree = None                         # el árbol guardado ya no vale: se arma al pintar
         self._fill(self.scan)
         self._after_scan()
 
@@ -1324,7 +1504,7 @@ class LibraryWindow(QMainWindow):
         self.tree.clear()
         self._items = {}
         objects = self._objects()
-        for node in lib.build_tree(scan):
+        for node in (scan.tree if scan.tree is not None else lib.build_tree(scan)):
             self._add_node(self.tree.invisibleRootItem(), node, expanded, objects)
         last = M.load_settings().get("library_last_viewed") if opening else None
         if last in self._items:                          # si ya no existe, todo queda contraído
@@ -1357,16 +1537,13 @@ class LibraryWindow(QMainWindow):
                                 "{n} FITS sueltos en la raíz (no se listan)",
                                 "{n} loose FITS in the root (not listed)",
                                 "{n} loose FITS in the root (not listed)"))
-        damaged = [p for o in scan.objects for p in o.unreadable]
-        if damaged:
-            notes.append("⚠ " + plural(len(damaged), "{n} archivo dañado o ilegible", "{n} archivos dañados o ilegibles",
-                                       "{n} damaged or unreadable file", "{n} damaged or unreadable files")
-                         + ": " + ", ".join(p.name for p in damaged[:3]) + ("…" if len(damaged) > 3 else ""))
-        self.notes.setToolTip("\n".join(str(p) for p in damaged[:30]))
         for name, text in scan.errors:
             notes.append(tr("No se pudo leer {name}: {e}", "Could not read {name}: {e}", name=name, e=text))
+        if self._offline:
+            notes.insert(0, self._offline_text())
         self.notes.setText("  ·  ".join(notes))
         self.notes.setVisible(bool(notes))
+        self._show_damaged_note()
         self._update_buttons()
         self._fill_files()
 
@@ -1903,6 +2080,12 @@ class LibraryWindow(QMainWindow):
     def context_menu_for(self, view: QTreeWidget, item: QTreeWidgetItem) -> QMenu:
         path = item.data(0, PATH_ROLE)
         menu = QMenu(self)
+        is_object = view is self.tree and item.data(COL_NAME, KIND_ROLE) == lib.NODE_OBJECT
+        target = item.data(COL_NAME, OBJ_ROLE)
+        if is_object and target in self._objects() and self._prepared_owner(path) is None:
+            review_act = menu.addAction(tr("Analizar Lights", "Analyze Lights"))
+            review_act.setEnabled(not self._busy() and self.single_object() == target)
+            review_act.triggered.connect(lambda _=False: self.review_selected())
         open_act = menu.addAction(tr("Abrir ubicación", "Open location"))
         open_act.triggered.connect(lambda _=False: self.open_location(path))
         owner = self._prepared_owner(path)
@@ -2075,11 +2258,21 @@ class LibraryWindow(QMainWindow):
             QMessageBox.warning(self, title, "\n".join(errors))
             self._fill_files()
             return
-        self._renamed = {str(old): str(new) for old, new in plan.renames}
         self.statusBar().showMessage(tr("{i} ahora se llama «{n}»", "{i} is now called “{n}”",
                                         i=plan.object_id, n=plan.name))
         self._backup_pending = True
-        self.rescan()
+        self._show_renamed(plan.renames)
+
+    def _show_renamed(self, renames: list) -> None:
+        """Tras renombrar objetos: rutas nuevas en ajustes, árbol y listado, sin volver a leer la librería."""
+        self._after_session_rename(renames)
+        if self.scan is None or self.scan.base != self.base:
+            self.rescan()
+            return
+        self._columns = lib.renamed_columns(self._columns, renames)
+        self.scan = lib.rename_scan(self.scan, renames)
+        self._fill(self.scan)
+        self._after_scan()
 
     def _ask_alias(self, title: str, ident: str, current: str) -> Optional[str]:
         label = tr("Nombre de la carpeta del objeto {i} (escribe {i} para volver al original):",
@@ -2173,7 +2366,23 @@ class LibraryWindow(QMainWindow):
                                                      "Some files could not be processed:")
                                 + "\n\n" + "\n".join(rep.errors[:30]))
         self._backup_pending = True
-        self.rescan()
+        self._show_deleted(rep)
+
+    def _show_deleted(self, rep: "ld.DeleteReport") -> None:
+        """Quita lo borrado del árbol y del listado sin volver a leer la librería. Solo se relee un objeto si se
+        borró su JSON de sesión o falló a medias el borrado de una de sus carpetas."""
+        if self.scan is None or self.scan.base != self.base:
+            self.rescan()
+            return
+        self.scan = lib.delete_from_scan(self.scan, rep.deleted)
+        unsure = [p for p in rep.deleted if p.name in (ac.SESSION_FILENAME, ac.LEGACY_FILENAME)]
+        unsure += [p for p in rep.failed if p.is_dir()]
+        reread = [str(o.path) for o in self.scan.objects
+                  if any(p.is_relative_to(o.path) or o.path.is_relative_to(p) for p in unsure)]
+        self._fill(self.scan)
+        self._after_scan()
+        if reread:
+            self.refresh_objects(reread)
 
     # ------------------------------------------------------ configuración #
     def open_settings(self, section: int = 0) -> None:
@@ -2237,9 +2446,8 @@ def switch_language(old: LibraryWindow, code: str) -> LibraryWindow:
     base = str(old.base) if old.base else ""
     old._save_layout()                                   # la ventana nueva se abre igual que esta
     i18n.set_language(code)
-    new = LibraryWindow(base)
+    new = LibraryWindow(base, remembered=old._tree_state())      # el árbol sigue como estaba
     new.offer_restore = old.offer_restore
-    new._remembered = old._tree_state()                  # el árbol sigue como estaba
     ws.show(new, new._layout)
     _WINDOWS[:] = [new]
     old.close()
@@ -2277,7 +2485,7 @@ def show_library(root_arg: Optional[Path] = None, splash: Optional["Splash"] = N
     win.scan_done.connect(reveal)
     splash.skip.clicked.connect(reveal)           # abrir ya; la lectura sigue en la pantalla principal
     splash.begin("scan")
-    if win._worker is None:                        # sin librería elegida (o inaccesible): no hay nada que leer
+    if win._worker is None or win.scan is not None:   # nada que leer, o ya hay lo último leído: abrir ya
         reveal()
     else:
         win._worker.progress.connect(splash.progress)

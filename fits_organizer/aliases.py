@@ -156,6 +156,7 @@ def _remember(plan: RenamePlan, done: list) -> None:
     # las que ya se llamaban así y son de otro objeto: se anota el suyo para no confundirlas con este
     others = {f: book.id_of(f) for f in object_folders(base) if f not in renamed and f.name.casefold() == low}
     catalog = cat.Catalog(base)
+    catalog.rename_objects([(old.relative_to(base).as_posix(), new.relative_to(base).as_posix()) for old, new in done])
     catalog.set_alias(ident, plan.name if plan.name != ident else None)
     for old, new in done:
         catalog.set_alias_folder(old.relative_to(base).as_posix(), None)

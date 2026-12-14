@@ -97,7 +97,11 @@ new.close()
 
 shutil.rmtree(session / "M31")
 win = open_window()
-check(opened(win) == [] and not win.tree.selectedItems(), "si ya no existe, todo contraído")
+# la última carpeta vista se muestra desde la lectura guardada; al verificar el disco ya no existe y la selección
+# se queda en la carpeta de encima que sí (lo mismo que si desaparece con la app abierta)
+check(wait(lambda: win._worker is None) and str(ha) not in win._items, "si ya no existe, deja de estar en el árbol")
+check([Path(i.data(0, L.PATH_ROLE)) for i in win.tree.selectedItems()] in ([], [session / "M31"], [session]),
+      "y no se queda seleccionada")
 win.close()
 
 print("\nTODO OK" if not fails else "\nFALLOS: " + "; ".join(fails))

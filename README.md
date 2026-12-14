@@ -297,7 +297,7 @@ MyLibrary/
   `_imports`, `_Calibracion` → `_Calibration`, `00_CALIBRACION_MAESTRA` → `00_MASTER_CALIBRATION`) without
   overwriting or deleting any file.
 - **After an import** only the targets and sessions that received files are read, and the tree stays on screen
-  meanwhile. **Refresh** (F5) does reread the whole library, also without emptying the tree.
+  meanwhile. **Refresh** (F5) checks in the background what changed on disk and reads only what is new or modified; **Verify library** (Ctrl+Shift+F5) rereads every frame, also without emptying the tree.
 - **Catalog backups**: after importing, organizing or deleting, and when the app closes, if the catalog changed and at
   least an hour passed since the last copy. They go to `_catalog/backups/` and to `backups/<library name>/` next to the
   app: the 10 most recent plus the last one of each of the last 7 days. If the library drive is not connected, nothing
@@ -333,6 +333,9 @@ MyLibrary/
   - **Preview** (right, collapsible with **Preview**): the selected FITS (auto-stretched), JPG or PNG. It takes the
     spare width.
 - **Flats, darks, bias and dark flats** can be browsed and previewed, but they are never organized or analyzed.
+- **Damaged FITS**: if a file cannot be read, a notice appears below the tree. Click it and the app goes to that file
+  and selects it in the list (with several, each click moves to the next one). It shows a warning icon, “Damaged” and the
+  reason on hover; the preview explains it and you can move it to the Trash with `Del` or right-click.
 - **Delete like in a file explorer**: `Del` (`⌫` or `⌘⌫` on macOS) or right-click sends the selected files or folders to
   the **system Trash**, never permanently, always after a confirmation. If the drive has no Trash (network or removable
   drive, Recycle Bin turned off or too small), nothing is deleted. The session file of the target is updated; a file you
@@ -366,7 +369,7 @@ MyLibrary/
   app says which one.
 - On **processed** folders, the number in the tree is how many files they hold.
 - **🔍 Analyze Lights** opens the **Analyzer** for **one** target (a double-click in the tree only expands or collapses
-  the folder): Blink viewer and analysis. It opens at 80 % of the main window, which stays locked until you close it. `F5` reads the library again.
+  the folder; also in the target's right-click menu): Blink viewer and analysis. It opens at 80 % of the main window, which stays locked until you close it. `F5` checks the library for changes.
 - **Organizing works from the selected folder down**: a camera or session covers all its targets (`Ctrl`/`⌘` or
   `Shift` + click selects several).
 - Reading the library moves no frames (it only updates `library.db`).
@@ -417,6 +420,8 @@ library.
 - **COPY FILES / MOVE FILES**, with *Remember my choice* (saved as soon as you tick it, even if you cancel). On the same drive, MOVE is instant (nothing is copied); from another drive it copies, verifies and only then deletes from the source.
   Nothing is ever overwritten: a frame already in the library is skipped; if the name matches but the content differs, it
   gets a `_1` suffix.
+  When MOVING, before a frame that was already in the library is deleted from the source, both copies are compared byte
+  by byte: with many repeated files this takes a few minutes (the summary says so, progress is shown and you can cancel).
 - **Continue** shows an analysis screen with its progress (reading the library, comparing the files); you can cancel it.
 - A **summary** is always shown before doing anything, and the import is blocked if there is not enough space. It can be
   cancelled without leaving partial files.
@@ -458,7 +463,8 @@ buttons filter the list by status.
 | `Ctrl+R` (`⌘R` on macOS) | Rejection panel |
 | `Ctrl+Shift+A` / `Ctrl+Shift+R` (`⌘⇧A` / `⌘⇧R`) | Accept / Reject manually |
 | `Ctrl+Shift+Z` (`⌘⇧Z`) | Remove the manual mark |
-| `F5` | Reload the folder |
+| `F5` | Check the library for changes (quick) |
+| `Ctrl+Shift+F5` | Verify library: reread every frame |
 | `Ctrl+W` (`⌘W`) | Back to the Library |
 
 Right-clicking the list also offers "Show in Explorer/Finder", "Copy name" and "Copy full path".

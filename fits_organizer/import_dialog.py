@@ -1406,9 +1406,17 @@ class ImportDialog(QDialog):
                   self._finished, on_progress=self._on_import_progress)
 
     def _on_import_progress(self, p: im.ImportProgress) -> None:
-        total = p.total_bytes or 1
-        self.prog_bar.setValue(int(1000 * min(p.done_bytes, total) / total))
+        total = p.total_bytes
+        done = min(p.done_bytes, total) / total if total > 0 else p.done_files / (p.total_files or 1)
+        self.prog_bar.setValue(int(1000 * done))
         self.prog_file.setText(p.current)
+        if not self._stop and self._plan is not None and self._plan.move:
+            self.prog_title.setText(tr("Comprobando repetidos antes de borrarlos del origen…",
+                                       "Checking repeated files before deleting them from the source…")
+                                    if p.verifying else tr("Moviendo…", "Moving…"))
+        if total <= 0:                       # todo se renombra: no hay nada que leer
+            self.prog_stats.setText(tr("{d} de {t} archivos", "{d} of {t} files", d=p.done_files, t=p.total_files))
+            return
         self.prog_stats.setText(tr("{d} de {t} archivos · {b} de {tb} · {v}/s · quedan {e}",
                                    "{d} of {t} files · {b} of {tb} · {v}/s · {e} left",
                                    d=p.done_files, t=p.total_files, b=im.human_size(p.done_bytes),

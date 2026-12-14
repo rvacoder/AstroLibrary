@@ -57,14 +57,20 @@ def _describe(path: Path, info=None) -> str:
 
 
 def _load(path: Path, check) -> tuple:
-    """``(QImage | None, texto)`` del archivo; ``check`` corta la carga si ya se eligió otro."""
+    """``(QImage | None, texto, aviso)`` del archivo; ``check`` corta la carga si ya se eligió otro. ``aviso`` ocupa
+    el sitio de la imagen cuando el archivo está dañado (vacío en los demás)."""
     image: Optional[QImage] = None
+    warning = ""
+    damaged = tr("⚠ Archivo FITS dañado: no se puede mostrar la imagen",
+                 "⚠ Damaged FITS file: the image cannot be shown")
     try:
         if im.is_fits_name(path.name):
             info = read_frame_info(path)
             text = _describe(path, info)
             if info.error:
                 text += "\n" + info.error
+                if not info.no_image:
+                    warning = damaged
             else:
                 image = _to_qimage(prepare_display_image(info, True, check))
         else:
@@ -77,7 +83,9 @@ def _load(path: Path, check) -> tuple:
         raise
     except Exception as exc:  # noqa: BLE001 - un archivo dañado solo se queda sin vista previa
         text = f"{path.name}\n{type(exc).__name__}: {exc}"
-    return image, text
+        if im.is_fits_name(path.name):
+            warning = damaged
+    return image, text, warning
 
 
 class _Picture(QLabel):
@@ -143,10 +151,10 @@ class PreviewPanel(QFrame):
     def _on_loaded(self, path, result) -> None:
         if path != self.path:
             return
-        image, text = (None, f"{path.name}\n{result}") if isinstance(result, Exception) else result
+        image, text, warning = (None, f"{path.name}\n{result}", "") if isinstance(result, Exception) else result
         self.info.setText(text)
         self.picture.show_pixmap(None if image is None else QPixmap.fromImage(image),
-                                 tr("Sin vista previa", "No preview"))
+                                 warning or tr("Sin vista previa", "No preview"))
 
     def release(self) -> None:
         """Termina las lecturas en curso y olvida el archivo (antes de mover archivos o cerrar)."""
