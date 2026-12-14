@@ -234,10 +234,19 @@ class SettingsDialog(QDialog):
         self.focal.valueChanged.connect(lambda v: self._save(import_focal_percent=v))
         form.addRow(tr("Avisar si la focal difiere de la sesión más de",
                        "Warn if the focal length differs from the session by more than"), self.focal)
+        self.recent = QSpinBox()
+        self.recent.setRange(1, 10)
+        self.recent.setValue(cat.RECENT_SESSIONS)
+        self.recent.valueChanged.connect(lambda v: self._save(import_recent_sessions=v))
+        form.addRow(tr("Sesiones recientes de cada cámara que se leen al importar",
+                       "Newest sessions of each camera read when importing"), self.recent)
         lay.addLayout(form)
         lay.addWidget(self._note(tr(
             "Afectan a los avisos al importar a una sesión que ya existe.",
             "They affect the warnings when importing into an existing session.")))
+        lay.addWidget(self._note(tr(
+            "Las sesiones más antiguas solo se leen si sus fechas quedan cerca de las noches que importas; lo ya leído se recuerda.",
+            "Older sessions are only read when their dates are close to the nights you import; what was read is remembered.")))
         lay.addStretch(1)
         return page
 

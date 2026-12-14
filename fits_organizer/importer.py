@@ -1164,6 +1164,18 @@ def _master_months(items: list, gap: int = ss.GAP_DAYS) -> dict:
     return out
 
 
+def session_limits(items: Iterable[ImportItem]) -> dict:
+    """Arguments for ``catalog.find_sessions`` that limit which existing sessions are read: the newest
+    ``RECENT_SESSIONS`` of each camera plus the ones near the imported nights. Stacked / processed results need every
+    session (they go where their object already is), so then nothing is limited."""
+    items = list(items)
+    if any(i.kind in RESULT_KINDS for i in items):
+        return {}
+    from . import catalog
+    nights = sorted({i.night for i in items if i.night and i.kind in (KIND_LIGHT, KIND_FLAT, KIND_DARKFLAT)})
+    return {"recent": catalog.RECENT_SESSIONS, "nights": nights, "gap": WARN_GAP_DAYS}
+
+
 def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Optional[ScanResult] = None,
                source: Optional[SourceInfo] = None, trains: Optional[dict] = None,
                choices: Optional[dict] = None, sessions: Optional[list] = None, target=None,
@@ -1236,7 +1248,8 @@ def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Opt
         plan.target, plan.sessions = target.path, [target]
     else:
         cameras = None if any(i.kind in RESULT_KINDS for i in usable) else {i.camera for i in usable}
-        plan.sessions = sessions if sessions is not None else find_sessions(base, cameras, on_file)
+        plan.sessions = sessions if sessions is not None else find_sessions(
+            base, cameras, on_file, **session_limits(usable))
     indexes: dict = {}                            # cámara → nombres que ya hay
     # Lo que ya está en la librería no cuenta para las noches ni el nombre de la sesión (una tarjeta acumula noches)
     present: dict = {}                            # id(toma) → archivo idéntico que ya hay
@@ -1368,6 +1381,11 @@ def _resolve_session(plan: ImportPlan, seg, choices: dict, names: dict) -> None:
         seg.typed = False
     choice = choices.get(seg.sid)
     mine = {str(s.path): s for s in sessions_for(plan, seg)}
+    if choice and str(choice) in mine and not mine[str(choice)].loaded:
+        from .catalog import read_session        # outside the read limit: now it is the chosen one, read it for real
+        full = read_session(mine[str(choice)].path)
+        plan.sessions[:] = [full if s is mine[str(choice)] else s for s in plan.sessions]
+        mine[str(choice)] = full
     if choice and str(choice) in mine:
         seg.path, seg.ready = mine[str(choice)].path, True
         return

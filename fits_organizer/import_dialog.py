@@ -1005,7 +1005,7 @@ class ImportDialog(QDialog):
                     return im.build_plan(items, base, move, scan=scan, source=src,
                                          target=target or read_session(session, on_file), progress=step)
                 cameras = None if any(i.kind in im.RESULT_KINDS for i in items) else {i.camera for i in items}
-                sessions = known if known is not None else find_sessions(base, cameras, on_file)
+                sessions = known if known is not None else find_sessions(base, cameras, on_file, **im.session_limits(items))
                 return im.build_plan(items, base, move, scan=scan, source=src, trains=trains, choices=choices,
                                      sessions=sessions, names=names, progress=step)
             except _Stopped:

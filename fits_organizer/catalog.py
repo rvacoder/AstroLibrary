@@ -72,6 +72,7 @@ class Session:
     last_night: str = ""
     focal: Optional[float] = None                  # mediana de FOCALLEN de sus tomas
     objects: dict = field(default_factory=dict)    # nombre de carpeta → nº de FITS
+    loaded: bool = True                            # False: no se leyó (fuera del límite): noches y objetos son aproximados
 
     @property
     def name(self) -> str:
@@ -342,11 +343,49 @@ def session_folder(root: Path, path) -> Optional[Path]:
 
 
 def read_session(folder: Path, on_file: Optional[Callable] = None) -> Session:
-    """La sesión de ``folder`` tal como está en disco (lee los encabezados de sus tomas)."""
+    """La sesión de ``folder`` tal como está en disco (lee los encabezados de sus tomas, salvo que la huella de su
+    carpeta no haya cambiado desde la última vez: ``session_cache``)."""
+    from . import session_cache as sc
     folder = Path(folder)
     year = folder.parent.name
-    session = _read_session(folder, folder.parent.parent.name, year, st.parse_session_name(folder.name, year), on_file)
-    _apply_scopes(folder.parents[2], [session])
+    root = folder.parents[2]
+    cache = sc.load(root)
+    kept: dict = {}
+    session = _session_of(folder, folder.parent.parent.name, year, st.parse_session_name(folder.name, year),
+                          on_file, cache, kept)
+    if {**cache, **kept} != cache:
+        sc.save(root, {**cache, **kept})
+    _apply_scopes(root, [session])
+    return session
+
+
+def _session_of(folder: Path, camera: str, year: str, parsed: tuple, on_file, cache: dict, kept: dict) -> Session:
+    """Una sesión leída o recordada; lo que se lee de nuevo queda en ``kept``."""
+    from . import scan_snapshot as snap
+    from . import session_cache as sc
+    key = sc.key_of(camera, year, folder.name)
+    fp = snap.fingerprint(folder)
+    entry = cache.get(key)
+    if sc.fresh(entry, fp):
+        session = Session(folder, camera, year, parsed[0], parsed[1], parsed[2], entry["first"], entry["last"],
+                          entry.get("focal"), dict(entry["objects"]))
+    else:
+        session = _read_session(folder, camera, year, parsed, on_file)
+        entry = sc.entry_of(fp, session) if fp else None
+    if entry:
+        kept[key] = entry
+    return session
+
+
+def _unread_session(folder: Path, camera: str, year: str, parsed: tuple, entry: Optional[dict]) -> Session:
+    """Una sesión que no se lee (fuera del límite): lo recordado la última vez o, si no hay, solo lo que dice su nombre.
+    ``loaded=False``: al elegirla se lee de verdad (``read_session``)."""
+    date, telescope, reducer = parsed
+    session = Session(folder, camera, year, date, telescope, reducer, date, date, loaded=False)
+    if entry and isinstance(entry.get("objects"), dict) and isinstance(entry.get("first"), str) \
+            and isinstance(entry.get("last"), str):
+        session.first_night, session.last_night = entry["first"], entry["last"]
+        session.focal, session.objects = entry.get("focal"), dict(entry["objects"])
     return session
 
 
@@ -397,19 +436,44 @@ def _read_session(path: Path, camera: str, year: str, parsed: tuple, on_file: Op
     return session
 
 
-def find_sessions(root: Path, cameras: Optional[set] = None, on_file: Optional[Callable] = None) -> list[Session]:
-    """Sesiones que hay en disco (lee los encabezados para saber qué noches abarca cada una). No escribe.
-    ``on_file()`` se llama antes de leer cada toma (progreso; si lanza, se interrumpe la lectura)."""
+RECENT_SESSIONS = 3             # Settings → Import: newest sessions per camera that Import reads (1-10)
+
+
+def find_sessions(root: Path, cameras: Optional[set] = None, on_file: Optional[Callable] = None,
+                  recent: Optional[int] = None, nights: Optional[list] = None, gap: int = 7) -> list[Session]:
+    """Sesiones que hay en disco (lee los encabezados para saber qué noches abarca cada una). No escribe en la
+    librería. ``on_file()`` se llama antes de leer cada toma (progreso; si lanza, se interrumpe la lectura).
+
+    Lo leído se recuerda por sesión (``session_cache``) mientras la huella de su carpeta no cambie.
+    ``recent`` (``None`` = todas se leen): solo se leen las ``recent`` últimas de cada cámara más las que quedan a menos
+    de ``gap`` días de las ``nights`` que se importan. Las demás se devuelven igual (``loaded=False``, con lo recordado
+    o lo que dice su nombre) para poder elegirlas; al elegirlas se leen."""
+    from . import session_cache as sc
+    root = Path(root)
+    cache = sc.load(root)
+    kept: dict = {}
     out = []
     for camera in camera_dirs(root):
         if cameras is not None and camera.name not in cameras:
             continue
+        found = []
         for year in _subdirs(camera):
             if not st.is_year(year.name):
                 continue
             for folder in _subdirs(year):
                 parsed = st.parse_session_name(folder.name, year.name)
                 if parsed:
-                    out.append(_read_session(folder, camera.name, year.name, parsed, on_file))
-    _apply_scopes(Path(root), out)
+                    found.append((parsed[0], (folder, year.name, parsed)))
+        read = {id(i) for i in sc.select([(d, i) for d, i in found], recent, nights, gap)}
+        for _date, item in found:
+            folder, year, parsed = item
+            if id(item) in read:
+                out.append(_session_of(folder, camera.name, year, parsed, on_file, cache, kept))
+            else:
+                out.append(_unread_session(folder, camera.name, year, parsed,
+                                           cache.get(sc.key_of(camera.name, year, folder.name))))
+    merged = {**cache, **kept}               # what was not read this time stays remembered
+    if merged != cache:
+        sc.save(root, merged)
+    _apply_scopes(root, out)
     return out

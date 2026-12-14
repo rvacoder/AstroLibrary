@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QC
 
 from . import RESOURCE_DIR, SETTINGS_FILE, USER_DIR, adopt_old_settings
 from . import analysis_cache as ac
+from . import catalog
 from . import catalog_backup
 from . import equipment as eq
 from . import error_log
@@ -3058,6 +3059,7 @@ def apply_preferences(settings: dict) -> None:
         return value if ok else default
 
     importer.WARN_GAP_DAYS = int(number("import_gap_days", sessions.GAP_DAYS, 1, 365))
+    catalog.RECENT_SESSIONS = int(number("import_recent_sessions", 3, 1, 10))
     importer.WARN_FOCAL = number("import_focal_percent", 3, 1, 50) / 100
     rj.user_level = int(number("rejection_level", rj.DEFAULT_LEVEL, 0, 4))
     catalog_backup.KEEP_RECENT = int(number("backup_keep", 10, 1, 200))

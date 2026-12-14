@@ -110,7 +110,8 @@ real_progress = d._on_plan_progress
 d._on_plan_progress = lambda p: (phases.append(p[0]), real_progress(p))
 d.go_summary()
 check(wait(lambda: d.pages.currentIndex() == PAGE_SUMMARY), "sin cancelar llega al resumen")
-check({"library", "compare", "plan"} <= set(phases), f"fases informadas: {sorted(set(phases))}")
+# «library» only appears when frames of the library are really read (not when the session cache is valid)
+check({"compare", "plan"} <= set(phases), f"fases informadas: {sorted(set(phases))}")
 check(d.prog_bar.maximum() == 1000, "la barra queda lista para copiar")
 d.reject()
 
