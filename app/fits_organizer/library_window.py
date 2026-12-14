@@ -253,6 +253,7 @@ class LibraryWindow(QMainWindow):
         self.offer_restore = True                        # preguntar una vez si hay tomas en all/
         self._backup_pending = False                     # tras importar, organizar o borrar
         self.drives_used: set = set()                    # unidades leídas en Importar (``drive_watch``)
+        self._reveal: list = []                          # importado que se pidió ver al terminar de leerlo
         self._items: dict = {}                           # carpeta → fila del árbol
         self._before_search: Optional[dict] = None       # carpetas abiertas antes de empezar a buscar
         self._remembered: tuple = remembered or (set(), {})   # selección y carpetas abiertas al volver a escanear
@@ -1369,6 +1370,7 @@ class LibraryWindow(QMainWindow):
         self._remember_columns(scan.objects)
         self._finish_scan()
         self._fill(scan)
+        self._show_imported()
         self._after_scan()
         if self.offer_restore:
             self.offer_restore = False
@@ -1718,6 +1720,11 @@ class LibraryWindow(QMainWindow):
             self.drives_used.add(dlg.source_drive)
         self._backup_pending = True
         report = dlg.report
+        self._reveal = []
+        if dlg.ran and report is not None and dlg.plan_base == self.base:
+            session, files = self._imported_session(report.new_paths + report.skipped_paths)
+            if session is not None and self._ask_see_imported(session):
+                self._reveal = files
         if dlg.ran and report is None:                      # falló a medias: no se sabe qué quedó
             self.rescan()
         elif dlg.ran and dlg.plan_base == self.base and (report.new_paths or report.removed_paths):
@@ -1725,11 +1732,66 @@ class LibraryWindow(QMainWindow):
         elif self.scan is None:
             self.rescan()
         if self._worker is None:                            # nada que leer: la copia del catálogo, ya
+            self._show_imported()
             self._backup_catalog()
         if dropped and session is not None and report is not None and not report.errors and not report.cancelled:
             self.statusBar().showMessage(tr("Importado en {s}: {t}", "Imported into {s}: {t}",
                                             s=st.session_title(session),
                                             t=" · ".join(report.lines()[:3])), 15000)
+
+    # ------------------------------------------------------- ver lo importado #
+    def _imported_session(self, paths: list) -> tuple:
+        """``(sesión, sus archivos entre ``paths``)``; con varias, la de fecha más reciente. ``(None, [])`` si nada fue
+        a una sesión (solo calibración maestra)."""
+        sessions: dict = {}
+        for path in paths:
+            folder = cat.session_folder(self.base, path)
+            if folder is not None:
+                sessions.setdefault(folder, []).append(Path(path))
+        if not sessions:
+            return None, []
+
+        def when(folder: Path) -> tuple:
+            date = st.parse_session_name(folder.name, folder.parent.name)[0]
+            return date, folder.name.casefold(), folder.parent.parent.name.casefold()
+
+        last = max(sessions, key=when)
+        return last, sessions[last]
+
+    def _ask_see_imported(self, session: Path) -> bool:
+        return QMessageBox.question(
+            self, M.APP_NAME, tr("¿Quieres ver lo importado en {s}?", "Do you want to see what was imported into {s}?",
+                                 s=st.session_title(session)),
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes) == QMessageBox.Yes
+
+    def _show_imported(self) -> None:
+        """Elige en el árbol los objetos (o Flats) de la sesión que recibieron archivos, desplegando hasta ellos: así
+        se listan sus archivos (una sesión entera no se lista)."""
+        paths, self._reveal = self._reveal, []
+        nodes: dict = {}
+        for path in paths:
+            for folder in path.parents:
+                item = self._items.get(str(folder))
+                if item is not None and item.data(COL_NAME, KIND_ROLE) in (lib.NODE_OBJECT, lib.NODE_FLATS):
+                    nodes[str(folder)] = item
+                    break
+        if not nodes:
+            return
+        if any(node.isHidden() for node in nodes.values()):
+            self.search.clear()                          # la búsqueda los tenía ocultos
+        self.tree.blockSignals(True)
+        self.tree.clearSelection()
+        first = next(iter(nodes.values()))
+        self.tree.setCurrentItem(first)
+        for node in nodes.values():
+            node.setSelected(True)
+            parent = node.parent()
+            while parent is not None:
+                parent.setExpanded(True)
+                parent = parent.parent()
+        self.tree.scrollToItem(first)
+        self.tree.blockSignals(False)
+        self._on_tree_selection()
 
     # ---------------------------------------------------------------- all/ #
     def _offer_restore(self) -> None:

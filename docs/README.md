@@ -417,6 +417,8 @@ library.
 - A **summary** is always shown before doing anything, and the import is blocked if there is not enough space. It can be
   cancelled without leaving partial files.
 - Importing does not analyze or ask what to analyze: do it afterwards, one target at a time, with **Analyze Lights**.
+- When it finishes it asks whether you want to **see what was imported**: on **Yes** the targets of the session that got
+  files are selected in the tree and their frames are listed (with several sessions, the most recent one).
 
 ![Import: choose what to import](screenshots/en/import_select.png)
 ![Import: summary](screenshots/en/import_summary.png)

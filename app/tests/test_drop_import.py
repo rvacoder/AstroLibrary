@@ -1,5 +1,6 @@
 """Arrastrar desde el Explorador / Finder sobre una sesión del árbol: siempre hay una pantalla de confirmación
-(copiar o mover, lo detectado y los avisos). Offscreen, FITS sintéticos.
+(copiar o mover, lo detectado y los avisos). Al terminar se pregunta si se quiere ver lo importado. Offscreen, FITS
+sintéticos.
 
 Uso: python tests/test_drop_import.py <carpeta_app>
 """
@@ -37,6 +38,21 @@ QMessageBox.exec = lambda self: 0
 QMessageBox.warning = staticmethod(lambda *a: print("aviso", a[2]))
 QMessageBox.critical = staticmethod(lambda *a: print("error", a[2]))
 i18n.set_language("es")
+# «¿Quieres ver lo importado?»: se anota la pregunta y se contesta según ``see``
+asked: list = []
+see = {"yes": False}
+
+
+def question(_parent, _title, text, _buttons, default):
+    asked.append((text, default))
+    return QMessageBox.Yes if see["yes"] else QMessageBox.No
+
+
+QMessageBox.question = staticmethod(question)
+
+
+def chosen():
+    return {i.data(L.COL_NAME, L.PATH_ROLE) for i in win.tree.selectedItems()}
 
 
 def wait(cond, secs=60):
@@ -140,6 +156,8 @@ win._highlight_drop(None)
 
 # ------------------------------------------------------------- compatible #
 M.save_settings(import_remember=False, import_action=None)
+see["yes"] = True
+win.tree.collapseAll()
 event, _ = drag([good_dir], pos_of(session))
 check(event.isAccepted() and event.dropAction() == Qt.CopyAction, "soltar: Qt no mueve nada por su cuenta")
 finish()
@@ -150,21 +168,49 @@ for word in ("Session_2026-12-01_T854", "M42", "ATR2600C", "Ha", "Lo que se va a
 check((session / "M42" / "light" / "Ha" / good.name).is_file() and good.is_file(), "copiado, el origen sigue")
 check(wait(lambda: win.item_for(session / "M42") is not None), "el árbol lo muestra")
 check("Importado en" in win.statusBar().currentMessage(), win.statusBar().currentMessage())
+finish()
+check(len(asked) == 1 and "Session_2026-12-01_T854" in asked[0][0] and asked[0][1] == QMessageBox.Yes,
+      f"pregunta si se quiere ver lo importado, «Sí» por defecto {asked}")
+check(chosen() == {str(session / "M42")} and win.item_for(session).isExpanded()
+      and win.item_for(session.parent).isExpanded() and win.item_for(base / "ATR2600C").isExpanded(),
+      f"sí: elegido el objeto de la sesión, desplegado hasta él {chosen()}")
+check(str(session / "M42" / "light" / "Ha" / good.name) in win._rows and win.files.currentItem() is not None,
+      "sí: se listan sus archivos")
+
+# repetido y en modo mover (todo se salta, se borra del origen): también se ofrece verlo, y la búsqueda no lo esconde
+again, again_dir = source("repetido", "M42", "2026-12-02")
+(again_dir / "sequence" / "M42" / "Light" / again.name).rename(again.with_name(good.name))
+(again.with_name(good.name)).write_bytes(good.read_bytes())
+win.tree.clearSelection()
+win.search.setText("M31")
+answer.update(move=True)
+pos = pos_of(session)
+drag([again_dir], pos)
+finish()
+answer.update(move=False)
+check(len(asked) == 2 and chosen() == {str(session / "M42")} and not win.search.text(),
+      f"todo saltado: también se muestra {len(asked)} {chosen()}")
 
 # cancelar no toca nada
+see["yes"] = False
+asked.clear()
 shown.clear()
 answer.update(confirm=False)
 single, single_dir = source("suelto", "M31", "2026-12-01")
 drag([single], pos_of(m31))
 finish()
 check(shown and single.is_file() and not (m31 / "light" / "Ha" / single.name).exists(), "cancelar no importa")
+check(not asked, "cancelar no pregunta nada")
 answer.update(confirm=True)
 
 # precarga «mover» de Configuración, y mover borra del origen tras verificar
 shown.clear()
 M.save_settings(import_remember=True, import_action="move")
-drag([single], pos_of(session / "M42"))
+pos = pos_of(session / "M42")
+win.tree.clearSelection()
+drag([single], pos)
 finish()
+check(len(asked) == 1 and not chosen(), f"no: la selección no cambia {chosen()}")
 check(shown[-1]["move"] and "Mover" in shown[-1]["button"], f"mover por defecto {shown[-1]['button']}")
 check((m31 / "light" / "Ha" / single.name).is_file() and not single.exists(),
       "va al objeto que dice el archivo (no a M42) y se mueve")
@@ -241,6 +287,21 @@ for where, pos, widget in (("la cámara", pos_of(base / "ATR2600C"), None), ("el
     check(opened == [{"session": None, "page": D.PAGE_SELECT, "manual": True, "keys": 1,
                       "next": D.PAGE_SUMMARY, "drives_ready": True}], f"{where}: importa como en el diálogo {opened}")
 check(far.is_file() and not win.search.text(), "cancelar no toca nada; el buscador no se queda la ruta")
+
+# ------------------------------------------------------- varias sesiones #
+newer = base / "ATR2600C" / "2026" / "Session_2026-12-20_T854"
+new = make_fits(newer / "NGC1" / "light" / "Ha" / "Light_NGC1.fits", filt="Ha", date_obs="2026-12-20T22:00:00", **CAM)
+win.rescan()
+finish()
+got = win._imported_session([new, m31 / "light" / "Ha" / "Light_M31_1.fits"])
+check(got == (newer, [new]), f"con varias sesiones, la de fecha más reciente {got}")
+check(win._imported_session([base / "00_MASTER_CALIBRATION" / "x.fits"]) == (None, []), "solo calibración: ninguna")
+win.tree.clearSelection()
+win.search.setText("M31")
+win._reveal = [new]
+win._show_imported()
+check(chosen() == {str(newer / "NGC1")} and not win.search.text() and str(new) in win._rows,
+      f"la búsqueda no esconde lo importado {chosen()}")
 
 win.close()
 print("\nTODO OK" if not fails else "\nFALLOS: " + "; ".join(fails))

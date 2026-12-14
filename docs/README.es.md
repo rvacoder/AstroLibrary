@@ -419,6 +419,8 @@ elegida.
 - Siempre se muestra un **resumen** antes de hacer nada y se bloquea si no hay espacio. Se puede cancelar sin dejar
   archivos a medias.
 - Importar no analiza ni pregunta qué analizar: se hace después, un objeto cada vez, con **Analizar Lights**.
+- Al terminar pregunta si quieres **ver lo importado**: con **Sí** se eligen en el árbol los objetos de la sesión que
+  recibieron archivos y se listan sus tomas (si fueron varias sesiones, la más reciente).
 
 ![Importar: qué importar](screenshots/en/import_select.png)
 ![Importar: resumen](screenshots/en/import_summary.png)

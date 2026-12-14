@@ -100,6 +100,7 @@ def drive(dlg):
 
 
 D.ImportDialog.exec = drive
+L.LibraryWindow._ask_see_imported = lambda self, session: False      # «¿ver lo importado?»: no
 D.im.detect_drives = lambda: list(source)
 
 

@@ -1608,6 +1608,7 @@ class ImportReport:
     objects: dict = field(default_factory=dict)    # objeto → carpeta del objeto (solo con archivos nuevos)
     new_paths: list = field(default_factory=list)
     removed_paths: list = field(default_factory=list)  # orígenes borrados (mover); pueden estar en la librería
+    skipped_paths: list = field(default_factory=list)  # destinos de los saltados: ya estaban en la librería
 
     def lines(self) -> list[str]:
         out = []
@@ -1799,6 +1800,7 @@ def execute_plan(plan: ImportPlan, progress: ProgressCb = _noop, cancelled: Canc
                     verified = entry.dest.is_file() and entry.dest.stat().st_size == src.stat().st_size == it.size \
                         and (not plan.move or _same_content(src, entry.dest, cancelled, on_bytes))
                     rep.skipped += 1
+                    rep.skipped_paths.append(entry.dest)
                 else:
                     if not _inside(entry.dest.parent, base_real) or ".." in entry.dest.parts:
                         raise OSError(tr("destino fuera de la librería", "destination outside the library"))
