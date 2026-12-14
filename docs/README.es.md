@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/astro_library.png" alt="Icono de Astro Library" width="128">
+  <img src="../app/assets/astro_library.png" alt="Icono de Astro Library" width="128">
 </p>
 
 <h1 align="center">Astro Library</h1>
@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img alt="Licencia: PolyForm Noncommercial 1.0.0" src="https://img.shields.io/badge/licencia-PolyForm%20Noncommercial%201.0.0-orange"></a>
+  <a href="../app/LICENSE"><img alt="Licencia: PolyForm Noncommercial 1.0.0" src="https://img.shields.io/badge/licencia-PolyForm%20Noncommercial%201.0.0-orange"></a>
   <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-blue">
   <img alt="Windows" src="https://img.shields.io/badge/Windows-probado-success">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-probado-success">
@@ -40,7 +40,6 @@ sistema, que es recuperable.
 - [Idioma](#idioma)
 - [Capturas](#capturas)
 - [Características](#características)
-- [Descargar (Windows)](#descargar-windows)
 - [Requisitos](#requisitos)
 - [Instalación](#instalación)
 - [Guía de uso](#guía-de-uso)
@@ -62,7 +61,7 @@ sistema (español si el sistema está en español; inglés en cualquier otro cas
 Los motivos de rechazo se guardan en `fits_organizer_session.json` como **códigos** (p. ej. `@ecc|v=0.73|lim=0.65`) y se
 traducen al mostrarlos, así que una carpeta analizada en un idioma se lee bien en el otro. Los JSON antiguos, con los
 motivos escritos en español, se convierten al abrirlos. Las notas de referencia de la tabla de filtros
-(`data/filters.json`) solo están en español.
+(`app/data/filters.json`) solo están en español.
 
 ## Capturas
 
@@ -125,22 +124,6 @@ motivos escritos en español, se convierten al abrirlos. Las notas de referencia
   carpeta de la app o la de los datos a otro PC.
 - **Sin internet**: las tablas de filtros (53) y cámaras (67) viajan con la app en `data/`.
 
-## Descargar (Windows)
-
-No hace falta Python: descarga **`AstroLibrary-<versión>-windows.zip`** desde la página de
-[Releases](../../releases), descomprímelo donde quieras y haz doble clic en **`Astro Library.exe`**.
-
-- **Windows SmartScreen** puede mostrar «Windows protegió su PC», porque el programa no está firmado. Pulsa
-  **Más información → Ejecutar de todos modos**. Solo hace falta la primera vez.
-- Es portable: tus preferencias (`astro_library_settings.json`) y tus filtros propios (`data/user_filters.json`) se
-  guardan junto al `.exe`. Si esa carpeta es de solo lectura (por ejemplo `Archivos de programa`), van a
-  `%APPDATA%\Astro Library`. Para actualizar, descomprime la versión nueva sobre la carpeta anterior o copia esos archivos.
-  La app antes se llamaba Fits Organizer: los ajustes guardados con ese nombre (`fits_organizer_settings.json` o la carpeta
-  `%APPDATA%\Fits Organizer`) se copian al nombre nuevo la primera vez que arranca, sin borrar los antiguos. Los archivos
-  de las carpetas de tus objetos conservan su nombre (`fits_organizer_session.json`).
-- El `.exe` es **solo para Windows**. En **macOS** usa `run.command`, con Python 3.10–3.13 instalado (ver
-  [Instalación](#instalación)).
-
 ## Requisitos
 
 - **Python 3.10 a 3.13** (recomendado 3.12). `sep` todavía no publica paquetes para Python 3.14.
@@ -153,26 +136,39 @@ No hace falta Python: descarga **`AstroLibrary-<versión>-windows.zip`** desde l
 
 > **macOS: probado en un Mac real** con el lanzador `run.command`, que requiere Python 3.10–3.13 instalado.
 > Cualquier aviso de error es bienvenido.
-- Dependencias (las instala `run.bat` o `pip`), en [`requirements.txt`](requirements.txt): PySide6, pyqtgraph, numpy,
+- Dependencias (las instala `run.bat` o `pip`), en [`app/requirements.txt`](../app/requirements.txt): PySide6, pyqtgraph, numpy,
   astropy, sep y Send2Trash (más pywin32 en Windows).
 
 ## Instalación
 
-### Windows: con `run.bat` (recomendado)
+En la raíz de la descarga solo hay cuatro archivos; todo lo demás está dentro de `app/` y `docs/`:
 
-1. Descarga el repositorio (**Code → Download ZIP**) y descomprímelo donde quieras, o clónalo:
+| Archivo | Qué hace |
+|---|---|
+| `run.bat` | Abre la app en Windows |
+| `run.command` | Abre la app en macOS |
+| `create_desktop_shortcut.bat` | Pone el icono «Astro Library» en el Escritorio de Windows |
+| `create_desktop_shortcut.command` | Pone «Astro Library.app» en el Escritorio del Mac |
+
+No hay ningún `.exe` que descargar: la app se ejecuta desde su código con el Python instalado en tu equipo.
+
+### Windows: `run.bat`
+
+1. En la página de GitHub pulsa **Code → Download ZIP** y **extrae el ZIP entero** (clic derecho → *Extraer todo…*)
+   donde quieras. No ejecutes los archivos desde dentro del ZIP. También puedes clonarlo:
    ```bash
    git clone <url-del-repositorio> AstroLibrary
    ```
 2. Instala Python 3.10+ si no lo tienes (ver [Requisitos](#requisitos)).
-3. Haz **doble clic en `run.bat`**.
+3. Haz **doble clic en `run.bat`**. Si Windows avisa de que el archivo viene de internet, elige **Más información →
+   Ejecutar de todos modos** (es un archivo de texto: puedes abrirlo en el Bloc de notas y leer lo que hace).
    - **La primera vez** busca Python (prefiere 3.12, 3.13, 3.11 y 3.10 a través de `py`, y si no, `python`), crea el
-     entorno `.venv\` dentro de la carpeta e instala `requirements.txt` ahí, con la caché de pip en `.cache\pip\`.
-     Tarda unos minutos y muestra el progreso en una consola.
+     entorno `app\.venv\` e instala ahí las dependencias, con la caché de pip en `app\.cache\pip\`. Tarda unos
+     minutos y muestra el progreso en una consola.
    - **Las siguientes veces** comprueba que el entorno funciona y abre la app directamente, sin consola.
-   - Si cambia `requirements.txt`, instala solo lo necesario. Si `.venv` está roto (por ejemplo, copiaste la carpeta
+   - Si cambian las dependencias, instala solo lo necesario. Si `.venv` está roto (por ejemplo, copiaste la carpeta
      a otro PC), lo borra y lo vuelve a crear.
-4. Opcional: haz **doble clic en `crear_acceso_directo.bat`** para crear «Astro Library» en el Escritorio, con su
+4. Opcional: haz **doble clic en `create_desktop_shortcut.bat`** para crear «Astro Library» en el Escritorio, con su
    icono. Desde ahí puedes anclarlo a Inicio o a la barra de tareas. Si mueves la carpeta de la app, vuelve a
    ejecutarlo.
 
@@ -186,9 +182,15 @@ run.bat --reinstall          :: borra .venv y reinstala todo
 ```
 
 `run.bat` usa rutas relativas a sí mismo, así que puedes mover o copiar la carpeta. Para llevarla a otro PC, cópiala
-sin `.venv` y `.cache` (pesan cientos de MB) y se reinstalará sola la primera vez.
+sin `app\.venv` ni `app\.cache` (pesan cientos de MB) y se reinstalará sola la primera vez.
 
-### macOS: con `run.command` (recomendado)
+**Tus datos** (preferencias `astro_library_settings.json`, filtros propios `app/data/user_filters.json`, respaldos del
+catálogo) se guardan dentro de `app/`. Para actualizar, extrae la versión nueva sobre la carpeta anterior. Si vienes de
+una versión que los guardaba en la raíz, se copian a `app/` la primera vez que arranca y los antiguos no se borran;
+vuelve a ejecutar el script del acceso directo, porque el icono cambió de sitio. También se copian los ajustes guardados
+cuando la app se llamaba Fits Organizer (`fits_organizer_settings.json`).
+
+### macOS: `run.command`
 
 1. Descarga el repositorio (**Code → Download ZIP**) y descomprímelo donde quieras (por ejemplo, en Documentos), o
    clónalo con `git clone <url-del-repositorio> AstroLibrary`.
@@ -196,13 +198,13 @@ sin `.venv` y `.cache` (pesan cientos de MB) y se reinstalará sola la primera v
    `python3.13`, `python3.11` y `python3.10` en el PATH, en `/Library/Frameworks/Python.framework` (python.org) y en
    Homebrew (`/opt/homebrew`, `/usr/local`). No usa el `python3` de Apple (es 3.9).
 3. Haz **doble clic en `run.command`**. Se abre la Terminal:
-   - **La primera vez** crea el entorno `.venv/` dentro de la carpeta e instala `requirements.txt` ahí, con la caché
-     de pip en `.cache/pip/`. Tarda unos minutos.
+   - **La primera vez** crea el entorno `app/.venv/` e instala ahí las dependencias, con la caché de pip en
+     `app/.cache/pip/`. Tarda unos minutos.
    - **Las siguientes veces** abre la app directamente y puedes cerrar la ventana de la Terminal (la app sigue
-     abierta). Igual que `run.bat`, reinstala solo si cambia `requirements.txt`, falta un paquete o `.venv` está roto.
+     abierta). Igual que `run.bat`, reinstala solo si cambian las dependencias, falta un paquete o `.venv` está roto.
    - Quita la marca de cuarentena de internet (`com.apple.quarantine`) de la carpeta de la app, para que macOS no
      vuelva a preguntar por los demás archivos.
-4. Opcional: haz **doble clic en `crear_acceso_directo.command`** para crear **«Astro Library.app»** en el
+4. Opcional: haz **doble clic en `create_desktop_shortcut.command`** para crear **«Astro Library.app»** en el
    Escritorio, con su icono. Ábrela sin Terminal y arrástrala al Dock o a Aplicaciones si quieres. Si falta instalar
    dependencias, abre `run.command` en la Terminal para que veas el progreso. Si mueves la carpeta de la app, vuelve a
    ejecutarlo.
@@ -215,7 +217,7 @@ sin `.venv` y `.cache` (pesan cientos de MB) y se reinstalará sola la primera v
 - Si dice que **no tienes permiso** o no hace nada, el archivo perdió el permiso de ejecución al descomprimir.
   Abre la Terminal en la carpeta y ejecuta:
   ```bash
-  chmod +x run.command crear_acceso_directo.command
+  chmod +x run.command create_desktop_shortcut.command
   ```
   (o, sin cambiar permisos, `bash run.command`).
 
@@ -228,30 +230,19 @@ Variantes de `run.command` (desde la Terminal, en la carpeta de la app):
 ./run.command --reinstall           # borra .venv y reinstala todo
 ```
 
-El registro de la app abierta sin `--console` queda en `.cache/astro_library.log`. En el Mac, `Ctrl` de los atajos
+El registro de la app abierta sin `--console` queda en `app/.cache/astro_library.log`. En el Mac, `Ctrl` de los atajos
 es `⌘`, y **Salir** está en el menú de la app (`⌘Q`).
 
 ### Manual (Windows, macOS o Linux)
 
 ```bash
+cd app
 python -m venv .venv            # en macOS: python3.12 -m venv .venv
 # Windows:  .venv\Scripts\activate
 # macOS:    source .venv/bin/activate
 pip install -r requirements.txt
 python -m fits_organizer       # o: python -m fits_organizer "/ruta/a/la/sesion"
 ```
-
-### Construir tú mismo el ejecutable de Windows (opcional)
-
-```bat
-pip install -r requirements.txt -r requirements-build.txt
-packaging\build_windows.bat 1.0.0    :: dist\Astro Library\ y AstroLibrary-1.0.0-windows.zip
-```
-
-Usa [`packaging/astro_library.spec`](packaging/astro_library.spec) (PyInstaller, una carpeta). Con `FO_CONSOLE=1`
-antes de construir sale una consola con los errores. El workflow de GitHub Actions
-[`release.yml`](.github/workflows/release.yml) hace lo mismo al publicar un Release y le adjunta el `.zip`
-(también se puede lanzar a mano desde la pestaña **Actions**: entonces solo deja el `.zip` como artefacto descargable).
 
 ## Guía de uso
 
@@ -300,8 +291,8 @@ MiLibreria/
 - **Después de importar** solo se leen los objetos y sesiones que han recibido archivos, y el árbol sigue a la vista
   mientras tanto. **Actualizar** (F5) revisa en segundo plano qué cambió en el disco y lee solo lo nuevo o modificado; **Verificar biblioteca** (Ctrl+Mayús+F5) relee todas las tomas, también sin vaciar el árbol.
 - **Respaldos del catálogo**: tras importar, organizar o borrar, y al cerrar la app, si el catálogo cambió y pasó al
-  menos una hora desde la última copia. Se guardan en `_catalog/backups/` y en `backups/<nombre de la librería>/` junto
-  a la app: las 10 más recientes y, además, la última de cada uno de los últimos 7 días. Si el disco de la librería no
+  menos una hora desde la última copia. Se guardan en `_catalog/backups/` y en `app/backups/<nombre de la librería>/`, en
+  la carpeta de la app: las 10 más recientes y, además, la última de cada uno de los últimos 7 días. Si el disco de la librería no
   está conectado, no se hace nada.
 - **Recuperación**: si `library.db` falta o no abre, la app avisa y restaura la copia más reciente que sí abra; si no
   hay ninguna, lo reconstruye reescaneando. **Archivo → Restaurar desde respaldo…** permite elegir una copia a mano.
@@ -532,7 +523,7 @@ respuesta.
 ### Perfil del filtro (opcional)
 La casilla **Usar perfil del filtro** (desactivada por defecto) hace que los límites usen la longitud de onda, el
 ancho de banda y el tipo de cada filtro. Si un nombre de `FILTER` no se reconoce, un diálogo sugiere el filtro
-probable y permite confirmarlo, elegir otro, crear uno nuevo (se guarda en `data/user_filters.json`) u omitirlo.
+probable y permite confirmarlo, elegir otro, crear uno nuevo (se guarda en `app/data/user_filters.json`) u omitirlo.
 
 ## Cómo decide qué rechazar
 
@@ -621,7 +612,7 @@ Formato (resumido):
 **Migración**: las versiones anteriores al 2026-12-08 usaban `fits_analysis.json`. Al abrir una carpeta con ese
 archivo, se renombra a `fits_organizer_session.json` y se recuperan sus métricas y estados; no se borra nada.
 
-La app solo guarda en su propia carpeta `astro_library_settings.json`, con la librería, la última carpeta
+La app solo guarda en su propia carpeta (`app/`) `astro_library_settings.json`, con la librería, la última carpeta
 revisada y el idioma de la interfaz. Nada de objetos.
 
 ## Archivos que la app ignora
@@ -654,8 +645,7 @@ columna **Filtro**, y no cuentan como tomas.
 
 ## Estructura del código
 
-Todo el código está en el paquete `fits_organizer/` (se arranca con `python -m fits_organizer`); las carpetas del final
-de la tabla están en la raíz. El núcleo no depende de Qt; la interfaz está en `main.py` y los diálogos.
+Todo el código está en el paquete `app/fits_organizer/` (se arranca con `python -m fits_organizer` desde `app/`). El núcleo no depende de Qt; la interfaz está en `main.py` y los diálogos.
 
 | Archivo | Contenido |
 |---|---|
@@ -681,15 +671,15 @@ de la tabla están en la raíz. El núcleo no depende de Qt; la interfaz está e
 | `analysis_cache.py` | JSON de sesión por carpeta (guardar, restaurar, migrar) |
 | `stack_detect.py` · `ignored_dialog.py` | Detección de apilados, masters y no-FITS, y su diálogo |
 | `workers.py` | Hilos, multiproceso del análisis y precarga del Blink |
-| `data/` | `filters.json`, `cameras.json`, `telescopes.json` y su documentación (`README_data.md`) |
-| `assets/` | Icono de la app (`.ico` Windows, `.png` ventana en macOS/Linux, `.icns` para la `.app` del Escritorio) |
-| `packaging/` | Spec de PyInstaller, punto de entrada y `build_windows.bat` del ejecutable de Windows |
-| `tools/` | Scripts auxiliares: `make_icns.py` (regenera el `.icns`), `scan_doubles.py` (diagnóstico de solo lectura) |
-| `tests/` | Pruebas y datos mínimos de sesiones reales (solo métricas, sin imágenes) |
+| `app/data/` | `filters.json`, `cameras.json`, `telescopes.json` y su documentación (`README_data.md`) |
+| `app/assets/` | Icono de la app (`.ico` Windows, `.png` ventana en macOS/Linux, `.icns` para la `.app` del Escritorio) |
+| `app/tools/` | Scripts auxiliares: `make_icns.py` (regenera el `.icns`), `scan_doubles.py` (diagnóstico de solo lectura) |
+| `app/tests/` | Pruebas y datos mínimos de sesiones reales (solo métricas, sin imágenes) |
 
 ## Pruebas
 
 ```bash
+cd app
 python -m pytest tests/test_libreria.py   # librería, sesiones, library.db y all/ (requiere pytest)
 python -m pytest tests/test_catalog_backup.py   # respaldos, rotación, migración y recuperación del catálogo
 python tests/test_session_import.py .     # «Importar a esta sesión», árbol con un solo filtro y restaurar (offscreen)
@@ -708,10 +698,10 @@ Las demás pruebas de `tests/` usan Qt en modo offscreen (`QT_QPA_PLATFORM=offsc
 
 Copyright (c) 2026 AstroVandrac.
 
-Astro Library se distribuye bajo la licencia **[PolyForm Noncommercial 1.0.0](LICENSE)**. Puedes usarlo, estudiarlo,
+Astro Library se distribuye bajo la licencia **[PolyForm Noncommercial 1.0.0](../app/LICENSE)**. Puedes usarlo, estudiarlo,
 modificarlo y compartirlo **para cualquier fin no comercial**: uso personal, afición, investigación, educación u
 organizaciones sin ánimo de lucro. **No se permite el uso comercial** (venderlo, incluirlo en un producto o servicio
-de pago, etc.) sin un permiso aparte del autor. Si lo redistribuyes, incluye el archivo `LICENSE` con su línea
+de pago, etc.) sin un permiso aparte del autor. Si lo redistribuyes, incluye el archivo `app/LICENSE` con su línea
 `Required Notice`.
 
 Ten en cuenta que, por esa restricción, esta licencia **no es «open source» según la definición de la OSI**: el código
@@ -719,4 +709,4 @@ es visible y se puede modificar, pero no para fines comerciales.
 
 La app usa bibliotecas de terceros con sus propias licencias: PySide6 / Qt (LGPL v3), `sep` (LGPL v3 o posterior),
 numpy y astropy (BSD), pyqtgraph (MIT), Send2Trash (BSD) y pywin32 (PSF). Sus textos y avisos están en
-[`third_party_licenses/`](third_party_licenses/README.md), que también va en el `.zip` de Windows.
+[`app/third_party_licenses/`](../app/third_party_licenses/README.md).

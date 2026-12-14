@@ -1,23 +1,24 @@
 #!/bin/bash
 # ============================================================
-#  Astro Library - lanzador portable (macOS, Intel y Apple Silicon)
-#  Doble clic en el Finder para abrir la app. La primera vez crea .venv/
-#  dentro de esta carpeta e instala las dependencias ahí (equivalente a run.bat).
-#  Uso:  ./run.command [carpeta]            abre la app (la Terminal se puede cerrar)
-#        ./run.command --console [carpeta]  la deja en primer plano para ver errores
-#        ./run.command --reinstall          borra .venv y lo vuelve a crear
-#  Si macOS no deja abrirlo: chmod +x run.command  (o: bash run.command)
+#  Astro Library - portable launcher (macOS, Intel and Apple Silicon)
+#  Double-click it in Finder to open the app. The first time it creates app/.venv/
+#  and installs the dependencies there (same as run.bat on Windows).
+#  Usage:  ./run.command [folder]            opens the app (Terminal can be closed)
+#          ./run.command --console [folder]  keeps it in the foreground to see errors
+#          ./run.command --reinstall         deletes .venv and creates it again
+#  If macOS does not let you open it: chmod +x run.command  (or: bash run.command)
 # ============================================================
 set -u
 
-APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-cd "$APP_DIR" || exit 1
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+APP_DIR="$ROOT_DIR/app"
+START_DIR="$PWD"
 
 VENV="$APP_DIR/.venv"
 VPY="$VENV/bin/python"
 STAMP="$VENV/requirements.installed.txt"
 LOG="$APP_DIR/.cache/astro_library.log"
-# Todo queda dentro de la carpeta de la app: caché de pip incluida.
+# Everything stays inside the app folder, pip cache included.
 export PIP_CACHE_DIR="$APP_DIR/.cache/pip"
 export PIP_DISABLE_PIP_VERSION_CHECK=1
 export PYTHONNOUSERSITE=1
@@ -30,7 +31,8 @@ for a in "$@"; do
     case "$a" in
         --console)   CONSOLE=1 ;;
         --reinstall) REINSTALL=1 ;;
-        *)           ARGS+=("$a") ;;
+        /*)          ARGS+=("$a") ;;
+        *)           ARGS+=("$START_DIR/$a") ;;     # relative to where it was launched from
     esac
 done
 
@@ -38,22 +40,23 @@ fail() {
     echo
     echo "[ERROR] $*"
     echo
-    read -r -p "Pulsa Enter para cerrar..." _ || true
+    read -r -p "Press Enter to close..." _ || true
     exit 1
 }
 
-[ -f "fits_organizer/__main__.py" ] || fail "No se encuentra la carpeta fits_organizer junto a run.command."
+[ -f "$APP_DIR/fits_organizer/__main__.py" ] || fail "The 'app' folder is missing next to run.command. Extract the whole .zip first."
+cd "$APP_DIR" || exit 1
 
-# Archivos descargados de internet: quita la marca de cuarentena de la carpeta de la app para que
-# macOS no vuelva a bloquear crear_acceso_directo.command ni el entorno. No toca nada fuera de ella.
+# Files downloaded from the internet: remove the quarantine flag from this folder so macOS does not
+# block create_desktop_shortcut.command or the environment again. Nothing outside it is touched.
 if command -v xattr >/dev/null 2>&1 && \
-   xattr "$APP_DIR/run.command" "$APP_DIR/crear_acceso_directo.command" 2>/dev/null | grep -q com.apple.quarantine; then
-    xattr -dr com.apple.quarantine "$APP_DIR" 2>/dev/null || true
+   xattr "$ROOT_DIR/run.command" "$ROOT_DIR/create_desktop_shortcut.command" 2>/dev/null | grep -q com.apple.quarantine; then
+    xattr -dr com.apple.quarantine "$ROOT_DIR" 2>/dev/null || true
 fi
 
-# Busca un Python 3.10+ con wheels de todas las dependencias (sep aún no tiene para 3.14).
-# No usa /usr/bin/python3: es 3.9 y, sin las Command Line Tools, abre el diálogo de instalarlas.
-version_ok() {   # $1 = ejecutable; 0 si es 3.10 a 3.13
+# Look for a Python 3.10+ with prebuilt packages for every dependency (sep has none for 3.14 yet).
+# /usr/bin/python3 is not used: it is 3.9 and, without the Command Line Tools, it asks to install them.
+version_ok() {   # $1 = executable; 0 if it is 3.10 to 3.13
     "$1" -c 'import sys; sys.exit(0 if (3, 10) <= sys.version_info[:2] <= (3, 13) else 1)' >/dev/null 2>&1
 }
 find_python() {
@@ -76,27 +79,27 @@ find_python() {
 
 no_python() {
     echo
-    echo "[ERROR] No se encontró Python 3.10 a 3.13 en este Mac."
-    echo "  Opción 1 (recomendada): instala Python 3.12 desde"
+    echo "[ERROR] Python 3.10 to 3.13 was not found on this Mac."
+    echo "  Option 1 (recommended): install Python 3.12 from"
     echo "      https://www.python.org/downloads/macos/"
-    echo "    (instalador «macOS 64-bit universal2»: vale para Intel y Apple Silicon)."
-    echo "  Opción 2, con Homebrew (https://brew.sh):"
+    echo "    (the 'macOS 64-bit universal2' installer works on Intel and Apple Silicon)."
+    echo "  Option 2, with Homebrew (https://brew.sh):"
     echo "      brew install python@3.12"
-    echo "  Luego vuelve a abrir run.command."
+    echo "  Then open run.command again."
     if command -v python3.14 >/dev/null 2>&1; then
-        echo "  (Tienes Python 3.14, pero «sep» aún no publica paquetes para 3.14.)"
+        echo "  (You have Python 3.14, but 'sep' does not publish packages for 3.14 yet.)"
     fi
-    fail "Falta Python."
+    fail "Python is missing."
 }
 
 if [ "$REINSTALL" = 1 ] && [ -d "$VENV" ]; then
-    echo "Borrando .venv para reinstalar..."
+    echo "Deleting .venv to reinstall..."
     rm -rf "$VENV"
 fi
 
 if [ -x "$VPY" ] && ! "$VPY" -c "import sys" >/dev/null 2>&1; then
-    echo "[!] El entorno .venv no funciona (la carpeta viene de otro equipo o se desinstaló"
-    echo "    el Python con el que se creó). Se va a recrear."
+    echo "[!] The .venv environment does not work (the folder comes from another computer or"
+    echo "    its Python was uninstalled). It will be created again."
     rm -rf "$VENV"
 fi
 
@@ -104,39 +107,39 @@ NEED_INSTALL=0
 if [ ! -x "$VPY" ]; then
     find_python || no_python
     echo
-    echo "=== Primera ejecución: creando entorno en .venv con $BASEPY ($("$BASEPY" -V 2>&1)) ==="
-    "$BASEPY" -m venv "$VENV" || fail "No se pudo crear el entorno virtual."
+    echo "=== First run: creating the environment in app/.venv with $BASEPY ($("$BASEPY" -V 2>&1)) ==="
+    "$BASEPY" -m venv "$VENV" || fail "Could not create the virtual environment."
     "$VPY" -m pip install --upgrade pip
     NEED_INSTALL=1
 elif [ ! -f "$STAMP" ] || ! cmp -s "requirements.txt" "$STAMP"; then
-    NEED_INSTALL=1                          # requirements.txt cambió
+    NEED_INSTALL=1                          # requirements.txt changed
 elif ! "$VPY" -c "$CHECK" >/dev/null 2>&1; then
-    NEED_INSTALL=1                          # falta algún paquete
+    NEED_INSTALL=1                          # a package is missing
 fi
 
 if [ "$NEED_INSTALL" = 1 ]; then
     echo
-    echo "=== Instalando dependencias en .venv (solo la primera vez, puede tardar unos minutos) ==="
-    "$VPY" -m pip install -r requirements.txt || fail "Falló la instalación de dependencias. Revisa tu conexión a internet."
-    "$VPY" -c "$CHECK" || fail "Las dependencias se instalaron pero no se pueden importar."
+    echo "=== Installing dependencies (only the first time, it may take a few minutes) ==="
+    "$VPY" -m pip install -r requirements.txt || fail "The dependencies could not be installed. Check your internet connection."
+    "$VPY" -c "$CHECK" || fail "The dependencies were installed but cannot be imported."
     cp "requirements.txt" "$STAMP"
-    echo "Dependencias listas."
+    echo "Dependencies ready."
 fi
 
 if [ "$CONSOLE" = 1 ]; then
     "$VPY" -m fits_organizer ${ARGS[@]+"${ARGS[@]}"}
     rc=$?
     if [ $rc -ne 0 ]; then
-        fail "La app terminó con un error (código $rc), ver el mensaje de arriba."
+        fail "The app ended with an error (code $rc), see the message above."
     fi
     exit 0
 fi
 
-# Modo normal: la app sigue abierta aunque se cierre esta ventana de la Terminal.
+# Normal mode: the app stays open even if this Terminal window is closed.
 mkdir -p "$APP_DIR/.cache"
 nohup "$VPY" -m fits_organizer ${ARGS[@]+"${ARGS[@]}"} >"$LOG" 2>&1 </dev/null &
 disown 2>/dev/null || true
 echo
-echo "Astro Library se está abriendo. Ya puedes cerrar esta ventana."
-echo "(Si no aparece, ábrelo con:  ./run.command --console  para ver el error; registro en .cache/astro_library.log)"
+echo "Astro Library is opening. You can close this window."
+echo "(If it does not show up, run  ./run.command --console  to see the error; log in app/.cache/astro_library.log)"
 exit 0

@@ -11,7 +11,6 @@ Ejecutar (desde la carpeta de la app):
 
 from __future__ import annotations
 
-import multiprocessing
 from datetime import datetime
 import html
 import json
@@ -3069,7 +3068,6 @@ def apply_preferences(settings: dict) -> None:
 
 
 def main() -> int:
-    multiprocessing.freeze_support()          # necesario si se empaqueta (PyInstaller)
     _set_windows_app_id()                     # antes de crear ventanas
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)

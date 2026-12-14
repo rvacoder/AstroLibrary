@@ -1,26 +1,28 @@
-# Entorno y cachés generados por run.bat / Python
+# Environment and caches created by run.bat / run.command / Python
 .venv/
 venv/
 .cache/
+.pytest_cache/
 __pycache__/
 *.py[cod]
 
-# Preferencias locales de la app (guardan la última carpeta abierta)
+# Local app preferences (they remember the last opened folder)
 astro_library_settings.json
 fits_organizer_settings.json
 *.tmp
 
-# Datos del usuario: nunca subir sesiones, FITS ni filtros propios
+# User data: never upload sessions, FITS files or custom filters
 fits_organizer_session.json
 fits_organizer_all.json
 library.db
 _catalog/
 _catalogo/
 /backups/
+/app/backups/
 fits_organizer_session.*.json
 fits_analysis.json
 fits_analysis.json.migrated
-data/user_filters.json
+user_filters.json
 *.fits
 *.fit
 *.fts
@@ -29,18 +31,14 @@ data/user_filters.json
 *.FTS
 *.xisf
 
-# Salidas de diagnóstico y capturas sueltas
-tools/out/
+# Diagnostic output and loose screenshots
+app/tools/out/
 /captura.png
 
-# Empaquetado (PyInstaller) y archivos comprimidos
-build/
-dist/
-*.spec
-!packaging/*.spec
+# Archives
 *.zip
 
-# Sistema / editores
+# System / editors
 *.log
 .DS_Store
 Thumbs.db
@@ -48,5 +46,5 @@ desktop.ini
 .vscode/
 .idea/
 
-# Caché de la última lectura de la librería (se rehace sola)
+# Cache of the last library scan (rebuilt on its own)
 scan_cache/
