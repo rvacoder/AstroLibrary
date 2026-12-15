@@ -42,6 +42,7 @@ from . import filter_dialog as fd
 from . import filter_match as fm
 from . import frame_score
 from . import importer
+from . import object_names
 from . import rejection_panel as rp
 from . import sessions
 from . import themes
@@ -3145,6 +3146,7 @@ def apply_preferences(settings: dict) -> None:
     catalog.RECENT_SESSIONS = int(number("import_recent_sessions", 3, 1, 10))
     importer.WARN_FOCAL = number("import_focal_percent", 3, 1, 50) / 100
     rj.user_level = int(number("rejection_level", rj.DEFAULT_LEVEL, 0, 4))
+    object_names.ENABLED = object_names.enabled(settings)     # nombre de catálogo en las carpetas de objeto
     catalog_backup.KEEP_RECENT = int(number("backup_keep", 10, 1, 200))
     mirror = settings.get("backup_mirror")                    # 2.ª copia del catálogo
     catalog_backup.MIRROR_ROOT = Path(mirror) if isinstance(mirror, str) and mirror \

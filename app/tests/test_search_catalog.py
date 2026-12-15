@@ -17,6 +17,7 @@ from make_fits import make_fits                                  # noqa: E402
 from PySide6.QtWidgets import QApplication, QHeaderView          # noqa: E402
 
 from astro_library import equipment as eq                        # noqa: E402
+from astro_library import object_names as _on; _on.ENABLED = False   # estas pruebas fijan nombres de carpeta  # noqa: E402,E702
 from astro_library import i18n, main as M, structure as st       # noqa: E402
 from astro_library import library_window as lw                   # noqa: E402
 from astro_library.import_dialog import EquipmentDialog          # noqa: E402

@@ -1,0 +1,2468 @@
+{
+ "schema_version": "1.0",
+ "source": "Astro Gallery deep-sky catalog (names es, en)",
+ "objects": [
+  {
+   "code": "M1",
+   "es": "Nebulosa del Cangrejo",
+   "en": "Crab Nebula",
+   "type": "remnant"
+  },
+  {
+   "code": "M2",
+   "es": "Cúmulo globular en Acuario",
+   "en": "Globular cluster in Aquarius",
+   "type": "cluster"
+  },
+  {
+   "code": "M3",
+   "es": "Cúmulo globular en Canes Venatici",
+   "en": "Globular cluster in Canes Venatici",
+   "type": "cluster"
+  },
+  {
+   "code": "M4",
+   "es": "Cúmulo globular en Escorpio",
+   "en": "Globular cluster in Scorpius",
+   "type": "cluster"
+  },
+  {
+   "code": "M5",
+   "es": "Cúmulo globular en Serpens",
+   "en": "Globular cluster in Serpens",
+   "type": "cluster"
+  },
+  {
+   "code": "M6",
+   "es": "Cúmulo de la Mariposa",
+   "en": "Butterfly Cluster",
+   "type": "cluster"
+  },
+  {
+   "code": "M7",
+   "es": "Cúmulo de Ptolomeo",
+   "en": "Ptolemy Cluster",
+   "type": "cluster"
+  },
+  {
+   "code": "M8",
+   "es": "Nebulosa de la Laguna",
+   "en": "Lagoon Nebula",
+   "type": "nebula",
+   "aliases": [
+    "Sh2-25"
+   ]
+  },
+  {
+   "code": "M9",
+   "es": "Cúmulo globular en Ofiuco",
+   "en": "Globular cluster in Ophiuchus",
+   "type": "cluster"
+  },
+  {
+   "code": "M10",
+   "es": "Cúmulo globular en Ofiuco",
+   "en": "Globular cluster in Ophiuchus",
+   "type": "cluster"
+  },
+  {
+   "code": "M11",
+   "es": "Cúmulo del Pato Salvaje",
+   "en": "Wild Duck Cluster",
+   "type": "cluster"
+  },
+  {
+   "code": "M12",
+   "es": "Cúmulo globular en Ofiuco",
+   "en": "Globular cluster in Ophiuchus",
+   "type": "cluster"
+  },
+  {
+   "code": "M13",
+   "es": "Gran Cúmulo de Hércules",
+   "en": "Great Hercules Cluster",
+   "type": "cluster"
+  },
+  {
+   "code": "M14",
+   "es": "Cúmulo globular en Ofiuco",
+   "en": "Globular cluster in Ophiuchus",
+   "type": "cluster"
+  },
+  {
+   "code": "M15",
+   "es": "Cúmulo globular en Pegaso",
+   "en": "Globular cluster in Pegasus",
+   "type": "cluster"
+  },
+  {
+   "code": "M16",
+   "es": "Nebulosa del Águila",
+   "en": "Eagle Nebula",
+   "type": "nebula",
+   "aliases": [
+    "Sh2-49"
+   ]
+  },
+  {
+   "code": "M17",
+   "es": "Nebulosa Omega",
+   "en": "Omega Nebula",
+   "type": "nebula",
+   "aliases": [
+    "Sh2-45"
+   ]
+  },
+  {
+   "code": "M18",
+   "es": "Cúmulo abierto en Sagitario",
+   "en": "Open cluster in Sagittarius",
+   "type": "cluster"
+  },
+  {
+   "code": "M19",
+   "es": "Cúmulo globular en Ofiuco",
+   "en": "Globular cluster in Ophiuchus",
+   "type": "cluster"
+  },
+  {
+   "code": "M20",
+   "es": "Nebulosa Trífida",
+   "en": "Trifid Nebula",
+   "type": "nebula",
+   "aliases": [
+    "Sh2-30"
+   ]
+  },
+  {
+   "code": "M21",
+   "es": "Cúmulo abierto en Sagitario",
+   "en": "Open cluster in Sagittarius",
+   "type": "cluster"
+  },
+  {
+   "code": "M22",
+   "es": "Cúmulo globular en Sagitario",
+   "en": "Globular cluster in Sagittarius",
+   "type": "cluster"
+  },
+  {
+   "code": "M23",
+   "es": "Cúmulo abierto en Sagitario",
+   "en": "Open cluster in Sagittarius",
+   "type": "cluster"
+  },
+  {
+   "code": "M24",
+   "es": "Nube Estelar de Sagitario",
+   "en": "Sagittarius Star Cloud",
+   "type": "cluster"
+  },
+  {
+   "code": "M25",
+   "es": "Cúmulo abierto en Sagitario",
+   "en": "Open cluster in Sagittarius",
+   "type": "cluster"
+  },
+  {
+   "code": "M26",
+   "es": "Cúmulo abierto en Escudo",
+   "en": "Open cluster in Scutum",
+   "type": "cluster"
+  },
+  {
+   "code": "M27",
+   "es": "Nebulosa Dumbbell",
+   "en": "Dumbbell Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "M28",
+   "es": "Cúmulo globular en Sagitario",
+   "en": "Globular cluster in Sagittarius",
+   "type": "cluster"
+  },
+  {
+   "code": "M29",
+   "es": "Cúmulo abierto en Cisne",
+   "en": "Open cluster in Cygnus",
+   "type": "cluster"
+  },
+  {
+   "code": "M30",
+   "es": "Cúmulo globular en Capricornio",
+   "en": "Globular cluster in Capricornus",
+   "type": "cluster"
+  },
+  {
+   "code": "M31",
+   "es": "Galaxia de Andrómeda",
+   "en": "Andromeda Galaxy",
+   "type": "galaxy"
+  },
+  {
+   "code": "M32",
+   "es": "Galaxia satélite de Andrómeda",
+   "en": "Andromeda Satellite Galaxy",
+   "type": "galaxy"
+  },
+  {
+   "code": "M33",
+   "es": "Galaxia del Triángulo",
+   "en": "Triangulum Galaxy",
+   "type": "galaxy"
+  },
+  {
+   "code": "M34",
+   "es": "Cúmulo abierto en Perseo",
+   "en": "Open cluster in Perseus",
+   "type": "cluster"
+  },
+  {
+   "code": "M35",
+   "es": "Cúmulo abierto en Géminis",
+   "en": "Open cluster in Gemini",
+   "type": "cluster"
+  },
+  {
+   "code": "M36",
+   "es": "Cúmulo abierto en Auriga",
+   "en": "Open cluster in Auriga",
+   "type": "cluster"
+  },
+  {
+   "code": "M37",
+   "es": "Cúmulo abierto en Auriga",
+   "en": "Open cluster in Auriga",
+   "type": "cluster"
+  },
+  {
+   "code": "M38",
+   "es": "Cúmulo abierto en Auriga",
+   "en": "Open cluster in Auriga",
+   "type": "cluster"
+  },
+  {
+   "code": "M39",
+   "es": "Cúmulo abierto en Cisne",
+   "en": "Open cluster in Cygnus",
+   "type": "cluster"
+  },
+  {
+   "code": "M40",
+   "es": "Estrella doble Winnecke 4",
+   "en": "Winnecke 4 Double Star",
+   "type": "cluster"
+  },
+  {
+   "code": "M41",
+   "es": "Cúmulo abierto en Can Mayor",
+   "en": "Open cluster in Canis Major",
+   "type": "cluster"
+  },
+  {
+   "code": "M42",
+   "es": "Gran Nebulosa de Orión",
+   "en": "Orion Nebula",
+   "type": "nebula",
+   "aliases": [
+    "Sh2-281"
+   ]
+  },
+  {
+   "code": "M43",
+   "es": "Nebulosa de De Mairan",
+   "en": "De Mairan's Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "M44",
+   "es": "Cúmulo del Pesebre",
+   "en": "Beehive Cluster",
+   "type": "cluster"
+  },
+  {
+   "code": "M45",
+   "es": "Las Pléyades",
+   "en": "Pleiades",
+   "type": "cluster"
+  },
+  {
+   "code": "M46",
+   "es": "Cúmulo abierto en Popa",
+   "en": "Open cluster in Puppis",
+   "type": "cluster"
+  },
+  {
+   "code": "M47",
+   "es": "Cúmulo abierto en Popa",
+   "en": "Open cluster in Puppis",
+   "type": "cluster"
+  },
+  {
+   "code": "M48",
+   "es": "Cúmulo abierto en Hidra",
+   "en": "Open cluster in Hydra",
+   "type": "cluster"
+  },
+  {
+   "code": "M49",
+   "es": "Galaxia elíptica en Virgo",
+   "en": "Elliptical galaxy in Virgo",
+   "type": "galaxy"
+  },
+  {
+   "code": "M50",
+   "es": "Cúmulo abierto en Monoceros",
+   "en": "Open cluster in Monoceros",
+   "type": "cluster"
+  },
+  {
+   "code": "M51",
+   "es": "Galaxia del Remolino",
+   "en": "Whirlpool Galaxy",
+   "type": "galaxy"
+  },
+  {
+   "code": "M52",
+   "es": "Cúmulo abierto en Casiopea",
+   "en": "Open cluster in Cassiopeia",
+   "type": "cluster"
+  },
+  {
+   "code": "M53",
+   "es": "Cúmulo globular en Coma Berenices",
+   "en": "Globular cluster in Coma Berenices",
+   "type": "cluster"
+  },
+  {
+   "code": "M54",
+   "es": "Cúmulo globular en Sagitario",
+   "en": "Globular cluster in Sagittarius",
+   "type": "cluster"
+  },
+  {
+   "code": "M55",
+   "es": "Cúmulo globular en Sagitario",
+   "en": "Globular cluster in Sagittarius",
+   "type": "cluster"
+  },
+  {
+   "code": "M56",
+   "es": "Cúmulo globular en Lira",
+   "en": "Globular cluster in Lyra",
+   "type": "cluster"
+  },
+  {
+   "code": "M57",
+   "es": "Nebulosa del Anillo",
+   "en": "Ring Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "M58",
+   "es": "Galaxia espiral en Virgo",
+   "en": "Spiral galaxy in Virgo",
+   "type": "galaxy"
+  },
+  {
+   "code": "M59",
+   "es": "Galaxia elíptica en Virgo",
+   "en": "Elliptical galaxy in Virgo",
+   "type": "galaxy"
+  },
+  {
+   "code": "M60",
+   "es": "Galaxia elíptica en Virgo",
+   "en": "Elliptical galaxy in Virgo",
+   "type": "galaxy"
+  },
+  {
+   "code": "M61",
+   "es": "Galaxia espiral en Virgo",
+   "en": "Spiral galaxy in Virgo",
+   "type": "galaxy"
+  },
+  {
+   "code": "M62",
+   "es": "Cúmulo globular en Ofiuco",
+   "en": "Globular cluster in Ophiuchus",
+   "type": "cluster"
+  },
+  {
+   "code": "M63",
+   "es": "Galaxia del Girasol",
+   "en": "Sunflower Galaxy",
+   "type": "galaxy"
+  },
+  {
+   "code": "M64",
+   "es": "Galaxia del Ojo Negro",
+   "en": "Black Eye Galaxy",
+   "type": "galaxy"
+  },
+  {
+   "code": "M65",
+   "es": "Galaxia en Leo (Triplete de Leo)",
+   "en": "Galaxy in Leo (Leo Triplet)",
+   "type": "galaxy"
+  },
+  {
+   "code": "M66",
+   "es": "Galaxia en Leo (Triplete de Leo)",
+   "en": "Galaxy in Leo (Leo Triplet)",
+   "type": "galaxy"
+  },
+  {
+   "code": "M67",
+   "es": "Cúmulo abierto en Cáncer",
+   "en": "Open cluster in Cancer",
+   "type": "cluster"
+  },
+  {
+   "code": "M68",
+   "es": "Cúmulo globular en Hidra",
+   "en": "Globular cluster in Hydra",
+   "type": "cluster"
+  },
+  {
+   "code": "M69",
+   "es": "Cúmulo globular en Sagitario",
+   "en": "Globular cluster in Sagittarius",
+   "type": "cluster"
+  },
+  {
+   "code": "M70",
+   "es": "Cúmulo globular en Sagitario",
+   "en": "Globular cluster in Sagittarius",
+   "type": "cluster"
+  },
+  {
+   "code": "M71",
+   "es": "Cúmulo globular en Sagitta",
+   "en": "Globular cluster in Sagitta",
+   "type": "cluster"
+  },
+  {
+   "code": "M72",
+   "es": "Cúmulo globular en Acuario",
+   "en": "Globular cluster in Aquarius",
+   "type": "cluster"
+  },
+  {
+   "code": "M73",
+   "es": "Asterismo en Acuario",
+   "en": "Four-Star Asterism",
+   "type": "cluster"
+  },
+  {
+   "code": "M74",
+   "es": "Galaxia Fantasma",
+   "en": "Phantom Galaxy",
+   "type": "galaxy"
+  },
+  {
+   "code": "M75",
+   "es": "Cúmulo globular en Sagitario",
+   "en": "Globular cluster in Sagittarius",
+   "type": "cluster"
+  },
+  {
+   "code": "M76",
+   "es": "Nebulosa Dumbbell Pequeña",
+   "en": "Little Dumbbell Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "M77",
+   "es": "Galaxia Cetus A",
+   "en": "Cetus A Galaxy",
+   "type": "galaxy"
+  },
+  {
+   "code": "M78",
+   "es": "Nebulosa de reflexión en Orión",
+   "en": "Reflection nebula in Orion",
+   "type": "nebula"
+  },
+  {
+   "code": "M79",
+   "es": "Cúmulo globular en Lepus",
+   "en": "Globular cluster in Lepus",
+   "type": "cluster"
+  },
+  {
+   "code": "M80",
+   "es": "Cúmulo globular en Escorpio",
+   "en": "Globular cluster in Scorpius",
+   "type": "cluster"
+  },
+  {
+   "code": "M81",
+   "es": "Galaxia de Bode",
+   "en": "Bode's Galaxy",
+   "type": "galaxy"
+  },
+  {
+   "code": "M82",
+   "es": "Galaxia del Cigarro",
+   "en": "Cigar Galaxy",
+   "type": "galaxy"
+  },
+  {
+   "code": "M83",
+   "es": "Galaxia del Molinete Austral",
+   "en": "Southern Pinwheel Galaxy",
+   "type": "galaxy"
+  },
+  {
+   "code": "M84",
+   "es": "Galaxia lenticular en Virgo",
+   "en": "Lenticular galaxy in Virgo",
+   "type": "galaxy"
+  },
+  {
+   "code": "M85",
+   "es": "Galaxia lenticular en Coma Berenices",
+   "en": "Lenticular galaxy in Coma Berenices",
+   "type": "galaxy"
+  },
+  {
+   "code": "M86",
+   "es": "Galaxia lenticular en Virgo",
+   "en": "Lenticular galaxy in Virgo",
+   "type": "galaxy"
+  },
+  {
+   "code": "M87",
+   "es": "Galaxia Virgo A",
+   "en": "Virgo A Galaxy",
+   "type": "galaxy"
+  },
+  {
+   "code": "M88",
+   "es": "Galaxia espiral en Coma Berenices",
+   "en": "Spiral galaxy in Coma Berenices",
+   "type": "galaxy"
+  },
+  {
+   "code": "M89",
+   "es": "Galaxia elíptica en Virgo",
+   "en": "Elliptical galaxy in Virgo",
+   "type": "galaxy"
+  },
+  {
+   "code": "M90",
+   "es": "Galaxia espiral en Virgo",
+   "en": "Spiral galaxy in Virgo",
+   "type": "galaxy"
+  },
+  {
+   "code": "M91",
+   "es": "Galaxia espiral en Coma Berenices",
+   "en": "Spiral galaxy in Coma Berenices",
+   "type": "galaxy"
+  },
+  {
+   "code": "M92",
+   "es": "Cúmulo globular en Hércules",
+   "en": "Globular cluster in Hercules",
+   "type": "cluster"
+  },
+  {
+   "code": "M93",
+   "es": "Cúmulo abierto en Popa",
+   "en": "Open cluster in Puppis",
+   "type": "cluster"
+  },
+  {
+   "code": "M94",
+   "es": "Galaxia espiral en Canes Venatici",
+   "en": "Spiral galaxy in Canes Venatici",
+   "type": "galaxy"
+  },
+  {
+   "code": "M95",
+   "es": "Galaxia espiral en Leo",
+   "en": "Spiral galaxy in Leo",
+   "type": "galaxy"
+  },
+  {
+   "code": "M96",
+   "es": "Galaxia espiral en Leo",
+   "en": "Spiral galaxy in Leo",
+   "type": "galaxy"
+  },
+  {
+   "code": "M97",
+   "es": "Nebulosa del Búho",
+   "en": "Owl Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "M98",
+   "es": "Galaxia espiral en Coma Berenices",
+   "en": "Spiral galaxy in Coma Berenices",
+   "type": "galaxy"
+  },
+  {
+   "code": "M99",
+   "es": "Galaxia espiral en Coma Berenices",
+   "en": "Spiral galaxy in Coma Berenices",
+   "type": "galaxy"
+  },
+  {
+   "code": "M100",
+   "es": "Galaxia espiral en Coma Berenices",
+   "en": "Spiral galaxy in Coma Berenices",
+   "type": "galaxy"
+  },
+  {
+   "code": "M101",
+   "es": "Galaxia del Molinete",
+   "en": "Pinwheel Galaxy",
+   "type": "galaxy"
+  },
+  {
+   "code": "M102",
+   "es": "Galaxia del Huso",
+   "en": "Spindle Galaxy",
+   "type": "galaxy"
+  },
+  {
+   "code": "M103",
+   "es": "Cúmulo abierto en Casiopea",
+   "en": "Open cluster in Cassiopeia",
+   "type": "cluster"
+  },
+  {
+   "code": "M104",
+   "es": "Galaxia del Sombrero",
+   "en": "Sombrero Galaxy",
+   "type": "galaxy"
+  },
+  {
+   "code": "M105",
+   "es": "Galaxia elíptica en Leo",
+   "en": "Elliptical galaxy in Leo",
+   "type": "galaxy"
+  },
+  {
+   "code": "M106",
+   "es": "Galaxia espiral en Canes Venatici",
+   "en": "Spiral galaxy in Canes Venatici",
+   "type": "galaxy"
+  },
+  {
+   "code": "M107",
+   "es": "Cúmulo globular en Ofiuco",
+   "en": "Globular cluster in Ophiuchus",
+   "type": "cluster"
+  },
+  {
+   "code": "M108",
+   "es": "Galaxia de la Tabla de Surf",
+   "en": "Surfboard Galaxy",
+   "type": "galaxy"
+  },
+  {
+   "code": "M109",
+   "es": "Galaxia espiral en Osa Mayor",
+   "en": "Spiral galaxy in Ursa Major",
+   "type": "galaxy"
+  },
+  {
+   "code": "M110",
+   "es": "Galaxia satélite de Andrómeda",
+   "en": "Andromeda Satellite Galaxy",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 40",
+   "es": "Nebulosa de la Pajarita",
+   "en": "Bow Tie Nebula",
+   "type": "nebula",
+   "aliases": [
+    "C2"
+   ]
+  },
+  {
+   "code": "NGC 55",
+   "es": "Galaxia Collar de Perlas",
+   "en": "String of Pearls Galaxy",
+   "type": "galaxy",
+   "aliases": [
+    "C72"
+   ]
+  },
+  {
+   "code": "NGC 104",
+   "es": "47 Tucanae",
+   "en": "47 Tucanae",
+   "type": "cluster",
+   "aliases": [
+    "C106"
+   ]
+  },
+  {
+   "code": "NGC 147",
+   "es": "Galaxia enana en Casiopea",
+   "en": "Dwarf galaxy in Cassiopeia",
+   "type": "galaxy",
+   "aliases": [
+    "C17"
+   ]
+  },
+  {
+   "code": "NGC 185",
+   "es": "Galaxia enana en Casiopea",
+   "en": "Dwarf galaxy in Cassiopeia",
+   "type": "galaxy",
+   "aliases": [
+    "C18"
+   ]
+  },
+  {
+   "code": "NGC 188",
+   "es": "Cúmulo abierto en Cefeo",
+   "en": "Open cluster in Cepheus",
+   "type": "cluster",
+   "aliases": [
+    "C1"
+   ]
+  },
+  {
+   "code": "NGC 246",
+   "es": "Nebulosa de la Calavera",
+   "en": "Skull Nebula",
+   "type": "nebula",
+   "aliases": [
+    "C56"
+   ]
+  },
+  {
+   "code": "NGC 247",
+   "es": "Galaxia Ojo de la Aguja",
+   "en": "Needle's Eye Galaxy",
+   "type": "galaxy",
+   "aliases": [
+    "C62"
+   ]
+  },
+  {
+   "code": "NGC 253",
+   "es": "Galaxia del Escultor",
+   "en": "Sculptor Galaxy",
+   "type": "galaxy",
+   "aliases": [
+    "C65"
+   ]
+  },
+  {
+   "code": "NGC 281",
+   "es": "Nebulosa Pacman",
+   "en": "Pacman Nebula",
+   "type": "nebula",
+   "aliases": [
+    "Sh2-184"
+   ]
+  },
+  {
+   "code": "NGC 300",
+   "es": "Galaxia espiral en Escultor",
+   "en": "Spiral galaxy in Sculptor",
+   "type": "galaxy",
+   "aliases": [
+    "C70"
+   ]
+  },
+  {
+   "code": "NGC 362",
+   "es": "Cúmulo globular en Tucana",
+   "en": "Globular cluster in Tucana",
+   "type": "cluster",
+   "aliases": [
+    "C104"
+   ]
+  },
+  {
+   "code": "NGC 457",
+   "es": "Cúmulo del Búho (E.T.)",
+   "en": "Owl Cluster (E.T.)",
+   "type": "cluster",
+   "aliases": [
+    "C13"
+   ]
+  },
+  {
+   "code": "NGC 559",
+   "es": "Cúmulo abierto en Casiopea",
+   "en": "Open cluster in Cassiopeia",
+   "type": "cluster",
+   "aliases": [
+    "C8"
+   ]
+  },
+  {
+   "code": "NGC 663",
+   "es": "Cúmulo abierto en Casiopea",
+   "en": "Open cluster in Cassiopeia",
+   "type": "cluster",
+   "aliases": [
+    "C10"
+   ]
+  },
+  {
+   "code": "NGC 752",
+   "es": "Cúmulo abierto en Andrómeda",
+   "en": "Open cluster in Andromeda",
+   "type": "cluster",
+   "aliases": [
+    "C28"
+   ]
+  },
+  {
+   "code": "NGC 869",
+   "es": "Doble Cúmulo de Perseo (h)",
+   "en": "Double Cluster in Perseus (h)",
+   "type": "cluster",
+   "aliases": [
+    "C14"
+   ]
+  },
+  {
+   "code": "NGC 884",
+   "es": "Doble Cúmulo de Perseo (χ)",
+   "en": "Double Cluster in Perseus (χ)",
+   "type": "cluster",
+   "aliases": [
+    "C14"
+   ]
+  },
+  {
+   "code": "NGC 891",
+   "es": "Galaxia de canto en Andrómeda",
+   "en": "Edge-on galaxy in Andromeda",
+   "type": "galaxy",
+   "aliases": [
+    "C23"
+   ]
+  },
+  {
+   "code": "NGC 1097",
+   "es": "Galaxia espiral en Fornax",
+   "en": "Spiral galaxy in Fornax",
+   "type": "galaxy",
+   "aliases": [
+    "C67"
+   ]
+  },
+  {
+   "code": "NGC 1261",
+   "es": "Cúmulo globular en Horologium",
+   "en": "Globular cluster in Horologium",
+   "type": "cluster",
+   "aliases": [
+    "C87"
+   ]
+  },
+  {
+   "code": "NGC 1275",
+   "es": "Galaxia Perseo A",
+   "en": "Perseus A Galaxy",
+   "type": "galaxy",
+   "aliases": [
+    "C24"
+   ]
+  },
+  {
+   "code": "NGC 1333",
+   "es": "Nebulosa de reflexión en Perseo",
+   "en": "Reflection nebula in Perseus",
+   "type": "nebula"
+  },
+  {
+   "code": "NGC 1499",
+   "es": "Nebulosa California",
+   "en": "California Nebula",
+   "type": "nebula",
+   "aliases": [
+    "Sh2-220"
+   ]
+  },
+  {
+   "code": "NGC 1555",
+   "es": "Nebulosa Variable de Hind",
+   "en": "Hind's Variable Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "NGC 1788",
+   "es": "Nebulosa del Murciélago Cósmico",
+   "en": "Cosmic Bat Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "NGC 1851",
+   "es": "Cúmulo globular en Columba",
+   "en": "Globular cluster in Columba",
+   "type": "cluster",
+   "aliases": [
+    "C73"
+   ]
+  },
+  {
+   "code": "NGC 1931",
+   "es": "Nebulosa de la Mosca",
+   "en": "Fly Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "NGC 1977",
+   "es": "Nebulosa del Hombre Corriendo",
+   "en": "Running Man Nebula",
+   "type": "nebula",
+   "aliases": [
+    "Sh2-279"
+   ]
+  },
+  {
+   "code": "NGC 2024",
+   "es": "Nebulosa de la Llama",
+   "en": "Flame Nebula",
+   "type": "nebula",
+   "aliases": [
+    "Sh2-277"
+   ]
+  },
+  {
+   "code": "NGC 2070",
+   "es": "Nebulosa de la Tarántula",
+   "en": "Tarantula Nebula",
+   "type": "nebula",
+   "aliases": [
+    "C103"
+   ]
+  },
+  {
+   "code": "NGC 2174",
+   "es": "Nebulosa Cabeza de Mono",
+   "en": "Monkey Head Nebula",
+   "type": "nebula",
+   "aliases": [
+    "Sh2-252"
+   ]
+  },
+  {
+   "code": "NGC 2237",
+   "es": "Nebulosa Roseta",
+   "en": "Rosette Nebula",
+   "type": "nebula",
+   "aliases": [
+    "C49",
+    "Sh2-275"
+   ]
+  },
+  {
+   "code": "NGC 2244",
+   "es": "Cúmulo de la Roseta",
+   "en": "Rosette Cluster",
+   "type": "cluster",
+   "aliases": [
+    "C50"
+   ]
+  },
+  {
+   "code": "NGC 2261",
+   "es": "Nebulosa Variable de Hubble",
+   "en": "Hubble's Variable Nebula",
+   "type": "nebula",
+   "aliases": [
+    "C46"
+   ]
+  },
+  {
+   "code": "NGC 2264",
+   "es": "Nebulosa del Cono y Árbol de Navidad",
+   "en": "Cone Nebula and Christmas Tree Cluster",
+   "type": "nebula",
+   "aliases": [
+    "Sh2-273"
+   ]
+  },
+  {
+   "code": "NGC 2359",
+   "es": "Nebulosa Casco de Thor",
+   "en": "Thor's Helmet Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "NGC 2360",
+   "es": "Cúmulo de Caroline",
+   "en": "Caroline's Cluster",
+   "type": "cluster",
+   "aliases": [
+    "C58"
+   ]
+  },
+  {
+   "code": "NGC 2362",
+   "es": "Cúmulo de Tau Canis Majoris",
+   "en": "Tau Canis Majoris Cluster",
+   "type": "cluster",
+   "aliases": [
+    "C64"
+   ]
+  },
+  {
+   "code": "NGC 2392",
+   "es": "Nebulosa del Esquimal",
+   "en": "Eskimo Nebula",
+   "type": "nebula",
+   "aliases": [
+    "C39"
+   ]
+  },
+  {
+   "code": "NGC 2403",
+   "es": "Galaxia espiral en Camelopardalis",
+   "en": "Spiral galaxy in Camelopardalis",
+   "type": "galaxy",
+   "aliases": [
+    "C7"
+   ]
+  },
+  {
+   "code": "NGC 2419",
+   "es": "Cúmulo Vagabundo Intergaláctico",
+   "en": "Intergalactic Wanderer",
+   "type": "cluster",
+   "aliases": [
+    "C25"
+   ]
+  },
+  {
+   "code": "NGC 2477",
+   "es": "Cúmulo abierto en Popa",
+   "en": "Open cluster in Puppis",
+   "type": "cluster",
+   "aliases": [
+    "C71"
+   ]
+  },
+  {
+   "code": "NGC 2506",
+   "es": "Cúmulo abierto en Monoceros",
+   "en": "Open cluster in Monoceros",
+   "type": "cluster",
+   "aliases": [
+    "C54"
+   ]
+  },
+  {
+   "code": "NGC 2516",
+   "es": "Cúmulo abierto en Carina",
+   "en": "Open cluster in Carina",
+   "type": "cluster",
+   "aliases": [
+    "C96"
+   ]
+  },
+  {
+   "code": "NGC 2683",
+   "es": "Galaxia OVNI",
+   "en": "UFO Galaxy",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 2775",
+   "es": "Galaxia espiral en Cáncer",
+   "en": "Spiral galaxy in Cancer",
+   "type": "galaxy",
+   "aliases": [
+    "C48"
+   ]
+  },
+  {
+   "code": "NGC 2867",
+   "es": "Nebulosa planetaria en Carina",
+   "en": "Planetary nebula in Carina",
+   "type": "nebula",
+   "aliases": [
+    "C90"
+   ]
+  },
+  {
+   "code": "NGC 3115",
+   "es": "Galaxia del Huso (Sextante)",
+   "en": "Spindle Galaxy (Sextans)",
+   "type": "galaxy",
+   "aliases": [
+    "C53"
+   ]
+  },
+  {
+   "code": "NGC 3132",
+   "es": "Nebulosa del Anillo Austral",
+   "en": "Southern Ring Nebula",
+   "type": "nebula",
+   "aliases": [
+    "C74"
+   ]
+  },
+  {
+   "code": "NGC 3195",
+   "es": "Nebulosa planetaria en Camaleón",
+   "en": "Planetary nebula in Chamaeleon",
+   "type": "nebula",
+   "aliases": [
+    "C109"
+   ]
+  },
+  {
+   "code": "NGC 3201",
+   "es": "Cúmulo globular en Vela",
+   "en": "Globular cluster in Vela",
+   "type": "cluster",
+   "aliases": [
+    "C79"
+   ]
+  },
+  {
+   "code": "NGC 3242",
+   "es": "Nebulosa Fantasma de Júpiter",
+   "en": "Ghost of Jupiter Nebula",
+   "type": "nebula",
+   "aliases": [
+    "C59"
+   ]
+  },
+  {
+   "code": "NGC 3372",
+   "es": "Nebulosa de Carina",
+   "en": "Carina Nebula",
+   "type": "nebula",
+   "aliases": [
+    "C92"
+   ]
+  },
+  {
+   "code": "NGC 3532",
+   "es": "Cúmulo del Pozo de los Deseos",
+   "en": "Wishing Well Cluster",
+   "type": "cluster",
+   "aliases": [
+    "C91"
+   ]
+  },
+  {
+   "code": "NGC 3626",
+   "es": "Galaxia lenticular en Leo",
+   "en": "Lenticular galaxy in Leo",
+   "type": "galaxy",
+   "aliases": [
+    "C40"
+   ]
+  },
+  {
+   "code": "NGC 3628",
+   "es": "Galaxia Hamburguesa (Triplete de Leo)",
+   "en": "Hamburger Galaxy (Leo Triplet)",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 3766",
+   "es": "Cúmulo de la Perla",
+   "en": "Pearl Cluster",
+   "type": "cluster",
+   "aliases": [
+    "C97"
+   ]
+  },
+  {
+   "code": "NGC 4038",
+   "es": "Galaxias Antena",
+   "en": "Antennae Galaxies",
+   "type": "galaxy",
+   "aliases": [
+    "C60"
+   ]
+  },
+  {
+   "code": "NGC 4039",
+   "es": "Galaxias Antena",
+   "en": "Antennae Galaxies",
+   "type": "galaxy",
+   "aliases": [
+    "C61"
+   ]
+  },
+  {
+   "code": "NGC 4236",
+   "es": "Galaxia espiral en Draco",
+   "en": "Spiral galaxy in Draco",
+   "type": "galaxy",
+   "aliases": [
+    "C3"
+   ]
+  },
+  {
+   "code": "NGC 4244",
+   "es": "Galaxia Aguja Plateada",
+   "en": "Silver Needle Galaxy",
+   "type": "galaxy",
+   "aliases": [
+    "C26"
+   ]
+  },
+  {
+   "code": "NGC 4372",
+   "es": "Cúmulo globular en Musca",
+   "en": "Globular cluster in Musca",
+   "type": "cluster",
+   "aliases": [
+    "C108"
+   ]
+  },
+  {
+   "code": "NGC 4449",
+   "es": "Galaxia irregular en Canes Venatici",
+   "en": "Irregular galaxy in Canes Venatici",
+   "type": "galaxy",
+   "aliases": [
+    "C21"
+   ]
+  },
+  {
+   "code": "NGC 4490",
+   "es": "Galaxia del Capullo",
+   "en": "Cocoon Galaxy",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 4559",
+   "es": "Galaxia espiral en Coma Berenices",
+   "en": "Spiral galaxy in Coma Berenices",
+   "type": "galaxy",
+   "aliases": [
+    "C36"
+   ]
+  },
+  {
+   "code": "NGC 4565",
+   "es": "Galaxia de la Aguja",
+   "en": "Needle Galaxy",
+   "type": "galaxy",
+   "aliases": [
+    "C38"
+   ]
+  },
+  {
+   "code": "NGC 4609",
+   "es": "Cúmulo abierto en la Cruz del Sur",
+   "en": "Open cluster in Crux",
+   "type": "cluster",
+   "aliases": [
+    "C98"
+   ]
+  },
+  {
+   "code": "NGC 4631",
+   "es": "Galaxia de la Ballena",
+   "en": "Whale Galaxy",
+   "type": "galaxy",
+   "aliases": [
+    "C32"
+   ]
+  },
+  {
+   "code": "NGC 4697",
+   "es": "Galaxia elíptica en Virgo",
+   "en": "Elliptical galaxy in Virgo",
+   "type": "galaxy",
+   "aliases": [
+    "C52"
+   ]
+  },
+  {
+   "code": "NGC 4755",
+   "es": "Cúmulo del Joyero",
+   "en": "Jewel Box Cluster",
+   "type": "cluster",
+   "aliases": [
+    "C94"
+   ]
+  },
+  {
+   "code": "NGC 4833",
+   "es": "Cúmulo globular en Musca",
+   "en": "Globular cluster in Musca",
+   "type": "cluster",
+   "aliases": [
+    "C105"
+   ]
+  },
+  {
+   "code": "NGC 4889",
+   "es": "Galaxia elíptica en Coma Berenices",
+   "en": "Elliptical galaxy in Coma Berenices",
+   "type": "galaxy",
+   "aliases": [
+    "C35"
+   ]
+  },
+  {
+   "code": "NGC 4945",
+   "es": "Galaxia espiral en Centauro",
+   "en": "Spiral galaxy in Centaurus",
+   "type": "galaxy",
+   "aliases": [
+    "C83"
+   ]
+  },
+  {
+   "code": "NGC 5005",
+   "es": "Galaxia espiral en Canes Venatici",
+   "en": "Spiral galaxy in Canes Venatici",
+   "type": "galaxy",
+   "aliases": [
+    "C29"
+   ]
+  },
+  {
+   "code": "NGC 5128",
+   "es": "Galaxia Centauro A",
+   "en": "Centaurus A Galaxy",
+   "type": "galaxy",
+   "aliases": [
+    "C77"
+   ]
+  },
+  {
+   "code": "NGC 5139",
+   "es": "Omega Centauri",
+   "en": "Omega Centauri",
+   "type": "cluster",
+   "aliases": [
+    "C80"
+   ]
+  },
+  {
+   "code": "NGC 5248",
+   "es": "Galaxia espiral en Boyero",
+   "en": "Spiral galaxy in Boötes",
+   "type": "galaxy",
+   "aliases": [
+    "C45"
+   ]
+  },
+  {
+   "code": "NGC 5286",
+   "es": "Cúmulo globular en Centauro",
+   "en": "Globular cluster in Centaurus",
+   "type": "cluster",
+   "aliases": [
+    "C84"
+   ]
+  },
+  {
+   "code": "NGC 5694",
+   "es": "Cúmulo globular en Hidra",
+   "en": "Globular cluster in Hydra",
+   "type": "cluster",
+   "aliases": [
+    "C66"
+   ]
+  },
+  {
+   "code": "NGC 5823",
+   "es": "Cúmulo abierto en Circinus",
+   "en": "Open cluster in Circinus",
+   "type": "cluster",
+   "aliases": [
+    "C88"
+   ]
+  },
+  {
+   "code": "NGC 5907",
+   "es": "Galaxia Astilla",
+   "en": "Splinter Galaxy",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 6025",
+   "es": "Cúmulo abierto en Triángulo Austral",
+   "en": "Open cluster in Triangulum Australe",
+   "type": "cluster",
+   "aliases": [
+    "C95"
+   ]
+  },
+  {
+   "code": "NGC 6087",
+   "es": "Cúmulo abierto en Norma",
+   "en": "Open cluster in Norma",
+   "type": "cluster",
+   "aliases": [
+    "C89"
+   ]
+  },
+  {
+   "code": "NGC 6101",
+   "es": "Cúmulo globular en Apus",
+   "en": "Globular cluster in Apus",
+   "type": "cluster",
+   "aliases": [
+    "C107"
+   ]
+  },
+  {
+   "code": "NGC 6124",
+   "es": "Cúmulo abierto en Escorpio",
+   "en": "Open cluster in Scorpius",
+   "type": "cluster",
+   "aliases": [
+    "C75"
+   ]
+  },
+  {
+   "code": "NGC 6188",
+   "es": "Nebulosa de los Dragones de Ara",
+   "en": "Dragons of Ara Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "NGC 6193",
+   "es": "Cúmulo abierto en Ara",
+   "en": "Open cluster in Ara",
+   "type": "cluster",
+   "aliases": [
+    "C82"
+   ]
+  },
+  {
+   "code": "NGC 6231",
+   "es": "Cúmulo abierto en Escorpio",
+   "en": "Open cluster in Scorpius",
+   "type": "cluster",
+   "aliases": [
+    "C76"
+   ]
+  },
+  {
+   "code": "NGC 6302",
+   "es": "Nebulosa del Insecto",
+   "en": "Bug Nebula",
+   "type": "nebula",
+   "aliases": [
+    "C69"
+   ]
+  },
+  {
+   "code": "NGC 6334",
+   "es": "Nebulosa Pata de Gato",
+   "en": "Cat's Paw Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "NGC 6352",
+   "es": "Cúmulo globular en Ara",
+   "en": "Globular cluster in Ara",
+   "type": "cluster",
+   "aliases": [
+    "C81"
+   ]
+  },
+  {
+   "code": "NGC 6357",
+   "es": "Nebulosa de la Langosta",
+   "en": "Lobster Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "NGC 6397",
+   "es": "Cúmulo globular en Ara",
+   "en": "Globular cluster in Ara",
+   "type": "cluster",
+   "aliases": [
+    "C86"
+   ]
+  },
+  {
+   "code": "NGC 6541",
+   "es": "Cúmulo globular en Corona Austral",
+   "en": "Globular cluster in Corona Australis",
+   "type": "cluster",
+   "aliases": [
+    "C78"
+   ]
+  },
+  {
+   "code": "NGC 6543",
+   "es": "Nebulosa Ojo de Gato",
+   "en": "Cat's Eye Nebula",
+   "type": "nebula",
+   "aliases": [
+    "C6"
+   ]
+  },
+  {
+   "code": "NGC 6729",
+   "es": "Nebulosa de R Coronae Australis",
+   "en": "R Coronae Australis Nebula",
+   "type": "nebula",
+   "aliases": [
+    "C68"
+   ]
+  },
+  {
+   "code": "NGC 6744",
+   "es": "Galaxia espiral en Pavo",
+   "en": "Spiral galaxy in Pavo",
+   "type": "galaxy",
+   "aliases": [
+    "C101"
+   ]
+  },
+  {
+   "code": "NGC 6752",
+   "es": "Cúmulo globular en Pavo",
+   "en": "Globular cluster in Pavo",
+   "type": "cluster",
+   "aliases": [
+    "C93"
+   ]
+  },
+  {
+   "code": "NGC 6822",
+   "es": "Galaxia de Barnard",
+   "en": "Barnard's Galaxy",
+   "type": "galaxy",
+   "aliases": [
+    "C57"
+   ]
+  },
+  {
+   "code": "NGC 6826",
+   "es": "Nebulosa Parpadeante",
+   "en": "Blinking Planetary Nebula",
+   "type": "nebula",
+   "aliases": [
+    "C15"
+   ]
+  },
+  {
+   "code": "NGC 6885",
+   "es": "Cúmulo abierto en Vulpecula",
+   "en": "Open cluster in Vulpecula",
+   "type": "cluster",
+   "aliases": [
+    "C37"
+   ]
+  },
+  {
+   "code": "NGC 6888",
+   "es": "Nebulosa Creciente",
+   "en": "Crescent Nebula",
+   "type": "nebula",
+   "aliases": [
+    "C27"
+   ]
+  },
+  {
+   "code": "NGC 6934",
+   "es": "Cúmulo globular en Delfín",
+   "en": "Globular cluster in Delphinus",
+   "type": "cluster",
+   "aliases": [
+    "C47"
+   ]
+  },
+  {
+   "code": "NGC 6946",
+   "es": "Galaxia de los Fuegos Artificiales",
+   "en": "Fireworks Galaxy",
+   "type": "galaxy",
+   "aliases": [
+    "C12"
+   ]
+  },
+  {
+   "code": "NGC 6960",
+   "es": "Velo Occidental (Escoba de Bruja)",
+   "en": "Western Veil (Witch's Broom)",
+   "type": "remnant",
+   "aliases": [
+    "C34"
+   ]
+  },
+  {
+   "code": "NGC 6992",
+   "es": "Velo Oriental",
+   "en": "Eastern Veil",
+   "type": "remnant",
+   "aliases": [
+    "C33"
+   ]
+  },
+  {
+   "code": "NGC 7000",
+   "es": "Nebulosa Norteamérica",
+   "en": "North America Nebula",
+   "type": "nebula",
+   "aliases": [
+    "C20",
+    "Sh2-117"
+   ]
+  },
+  {
+   "code": "NGC 7006",
+   "es": "Cúmulo globular en Delfín",
+   "en": "Globular cluster in Delphinus",
+   "type": "cluster",
+   "aliases": [
+    "C42"
+   ]
+  },
+  {
+   "code": "NGC 7009",
+   "es": "Nebulosa de Saturno",
+   "en": "Saturn Nebula",
+   "type": "nebula",
+   "aliases": [
+    "C55"
+   ]
+  },
+  {
+   "code": "NGC 7023",
+   "es": "Nebulosa del Iris",
+   "en": "Iris Nebula",
+   "type": "nebula",
+   "aliases": [
+    "C4"
+   ]
+  },
+  {
+   "code": "NGC 7243",
+   "es": "Cúmulo abierto en Lacerta",
+   "en": "Open cluster in Lacerta",
+   "type": "cluster",
+   "aliases": [
+    "C16"
+   ]
+  },
+  {
+   "code": "NGC 7293",
+   "es": "Nebulosa de la Hélice",
+   "en": "Helix Nebula",
+   "type": "nebula",
+   "aliases": [
+    "C63"
+   ]
+  },
+  {
+   "code": "NGC 7320",
+   "es": "Quinteto de Stephan",
+   "en": "Stephan's Quintet",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 7331",
+   "es": "Galaxia espiral en Pegaso",
+   "en": "Spiral galaxy in Pegasus",
+   "type": "galaxy",
+   "aliases": [
+    "C30"
+   ]
+  },
+  {
+   "code": "NGC 7380",
+   "es": "Nebulosa del Mago",
+   "en": "Wizard Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "NGC 7479",
+   "es": "Galaxia espiral barrada en Pegaso",
+   "en": "Barred spiral galaxy in Pegasus",
+   "type": "galaxy",
+   "aliases": [
+    "C44"
+   ]
+  },
+  {
+   "code": "NGC 7635",
+   "es": "Nebulosa de la Burbuja",
+   "en": "Bubble Nebula",
+   "type": "nebula",
+   "aliases": [
+    "C11",
+    "Sh2-162"
+   ]
+  },
+  {
+   "code": "NGC 7662",
+   "es": "Nebulosa Bola de Nieve Azul",
+   "en": "Blue Snowball Nebula",
+   "type": "nebula",
+   "aliases": [
+    "C22"
+   ]
+  },
+  {
+   "code": "NGC 7814",
+   "es": "Galaxia Sombrero Pequeño",
+   "en": "Little Sombrero Galaxy",
+   "type": "galaxy",
+   "aliases": [
+    "C43"
+   ]
+  },
+  {
+   "code": "IC 63",
+   "es": "Nebulosa Fantasma de Casiopea",
+   "en": "Ghost of Cassiopeia Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "IC 342",
+   "es": "Galaxia Oculta",
+   "en": "Hidden Galaxy",
+   "type": "galaxy",
+   "aliases": [
+    "C5"
+   ]
+  },
+  {
+   "code": "IC 405",
+   "es": "Nebulosa de la Estrella Llameante",
+   "en": "Flaming Star Nebula",
+   "type": "nebula",
+   "aliases": [
+    "C31",
+    "Sh2-229"
+   ]
+  },
+  {
+   "code": "IC 410",
+   "es": "Nebulosa de los Renacuajos",
+   "en": "Tadpoles Nebula",
+   "type": "nebula",
+   "aliases": [
+    "Sh2-236"
+   ]
+  },
+  {
+   "code": "IC 417",
+   "es": "Nebulosa de la Araña",
+   "en": "Spider Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "IC 434",
+   "es": "Nebulosa Cabeza de Caballo",
+   "en": "Horsehead Nebula",
+   "type": "nebula",
+   "aliases": [
+    "B33"
+   ]
+  },
+  {
+   "code": "IC 443",
+   "es": "Nebulosa de la Medusa",
+   "en": "Jellyfish Nebula",
+   "type": "remnant"
+  },
+  {
+   "code": "IC 1318",
+   "es": "Nebulosa de la Mariposa (Gamma Cygni)",
+   "en": "Butterfly Nebula (Gamma Cygni)",
+   "type": "nebula",
+   "aliases": [
+    "Sh2-108"
+   ]
+  },
+  {
+   "code": "IC 1396",
+   "es": "Nebulosa Trompa de Elefante",
+   "en": "Elephant's Trunk Nebula",
+   "type": "nebula",
+   "aliases": [
+    "Sh2-131"
+   ]
+  },
+  {
+   "code": "IC 1613",
+   "es": "Galaxia enana en Cetus",
+   "en": "Dwarf galaxy in Cetus",
+   "type": "galaxy",
+   "aliases": [
+    "C51"
+   ]
+  },
+  {
+   "code": "IC 1795",
+   "es": "Nebulosa Cabeza de Pez",
+   "en": "Fish Head Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "IC 1805",
+   "es": "Nebulosa del Corazón",
+   "en": "Heart Nebula",
+   "type": "nebula",
+   "aliases": [
+    "Sh2-190"
+   ]
+  },
+  {
+   "code": "IC 1848",
+   "es": "Nebulosa del Alma",
+   "en": "Soul Nebula",
+   "type": "nebula",
+   "aliases": [
+    "Sh2-199"
+   ]
+  },
+  {
+   "code": "IC 2118",
+   "es": "Nebulosa Cabeza de Bruja",
+   "en": "Witch Head Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "IC 2177",
+   "es": "Nebulosa de la Gaviota",
+   "en": "Seagull Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "IC 2391",
+   "es": "Cúmulo de Omicron Velorum",
+   "en": "Omicron Velorum Cluster",
+   "type": "cluster",
+   "aliases": [
+    "C85"
+   ]
+  },
+  {
+   "code": "IC 2602",
+   "es": "Pléyades del Sur",
+   "en": "Southern Pleiades",
+   "type": "cluster",
+   "aliases": [
+    "C102"
+   ]
+  },
+  {
+   "code": "IC 2944",
+   "es": "Nebulosa del Pollo Corredor",
+   "en": "Running Chicken Nebula",
+   "type": "nebula",
+   "aliases": [
+    "C100"
+   ]
+  },
+  {
+   "code": "IC 4592",
+   "es": "Nebulosa Cabeza de Caballo Azul",
+   "en": "Blue Horsehead Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "IC 4604",
+   "es": "Complejo de Rho Ophiuchi",
+   "en": "Rho Ophiuchi Complex",
+   "type": "nebula"
+  },
+  {
+   "code": "IC 4628",
+   "es": "Nebulosa de la Gamba",
+   "en": "Prawn Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "IC 5070",
+   "es": "Nebulosa del Pelícano",
+   "en": "Pelican Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "IC 5146",
+   "es": "Nebulosa del Capullo",
+   "en": "Cocoon Nebula",
+   "type": "nebula",
+   "aliases": [
+    "C19",
+    "Sh2-125"
+   ]
+  },
+  {
+   "code": "Sh2-101",
+   "es": "Nebulosa del Tulipán",
+   "en": "Tulip Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "Sh2-106",
+   "es": "Nebulosa Ángel de Nieve",
+   "en": "Snow Angel Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "Sh2-129",
+   "es": "Nebulosa del Murciélago (con el Calamar Ou4)",
+   "en": "Bat Nebula (with the Squid Ou4)",
+   "type": "nebula",
+   "aliases": [
+    "Ou4"
+   ]
+  },
+  {
+   "code": "Sh2-132",
+   "es": "Nebulosa del León",
+   "en": "Lion Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "Sh2-136",
+   "es": "Nebulosa del Fantasma",
+   "en": "Ghost Nebula",
+   "type": "nebula",
+   "aliases": [
+    "vdB 141"
+   ]
+  },
+  {
+   "code": "Sh2-155",
+   "es": "Nebulosa de la Cueva",
+   "en": "Cave Nebula",
+   "type": "nebula",
+   "aliases": [
+    "C9"
+   ]
+  },
+  {
+   "code": "Sh2-157",
+   "es": "Nebulosa Pinza de Langosta",
+   "en": "Lobster Claw Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "Sh2-240",
+   "es": "Simeis 147 (Nebulosa Espagueti)",
+   "en": "Simeis 147 (Spaghetti Nebula)",
+   "type": "remnant"
+  },
+  {
+   "code": "Sh2-261",
+   "es": "Nebulosa de Lower",
+   "en": "Lower's Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "Sh2-264",
+   "es": "Anillo de Lambda Orionis",
+   "en": "Lambda Orionis Ring",
+   "type": "nebula"
+  },
+  {
+   "code": "Sh2-274",
+   "es": "Nebulosa Medusa (Abell 21)",
+   "en": "Medusa Nebula (Abell 21)",
+   "type": "nebula",
+   "aliases": [
+    "Abell 21"
+   ]
+  },
+  {
+   "code": "Sh2-276",
+   "es": "Bucle de Barnard",
+   "en": "Barnard's Loop",
+   "type": "nebula"
+  },
+  {
+   "code": "Sh2-308",
+   "es": "Nebulosa Cabeza de Delfín",
+   "en": "Dolphin Head Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "NGC 925",
+   "es": "Galaxia espiral en Triángulo",
+   "en": "Spiral galaxy in Triangulum",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 1300",
+   "es": "Galaxia espiral barrada en Erídano",
+   "en": "Barred spiral galaxy in Eridanus",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 1316",
+   "es": "Galaxia Fornax A",
+   "en": "Fornax A Galaxy",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 1365",
+   "es": "Gran Galaxia Barrada de Fornax",
+   "en": "Great Barred Spiral Galaxy",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 1501",
+   "es": "Nebulosa de la Ostra",
+   "en": "Oyster Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "NGC 1502",
+   "es": "Cúmulo abierto en Camelopardalis",
+   "en": "Open cluster in Camelopardalis",
+   "type": "cluster"
+  },
+  {
+   "code": "NGC 1514",
+   "es": "Nebulosa de la Bola de Cristal",
+   "en": "Crystal Ball Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "NGC 1535",
+   "es": "Nebulosa Ojo de Cleopatra",
+   "en": "Cleopatra's Eye Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "NGC 1999",
+   "es": "Nebulosa de reflexión en Orión",
+   "en": "Reflection nebula in Orion",
+   "type": "nebula"
+  },
+  {
+   "code": "NGC 2022",
+   "es": "Nebulosa planetaria en Orión",
+   "en": "Planetary nebula in Orion",
+   "type": "nebula"
+  },
+  {
+   "code": "NGC 2023",
+   "es": "Nebulosa de reflexión junto a la Cabeza de Caballo",
+   "en": "Reflection nebula next to the Horsehead",
+   "type": "nebula"
+  },
+  {
+   "code": "NGC 2146",
+   "es": "Galaxia espiral en Camelopardalis",
+   "en": "Spiral galaxy in Camelopardalis",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 2158",
+   "es": "Cúmulo abierto en Géminis",
+   "en": "Open cluster in Gemini",
+   "type": "cluster"
+  },
+  {
+   "code": "NGC 2169",
+   "es": "Cúmulo \"37\" en Orión",
+   "en": "\"37\" Cluster in Orion",
+   "type": "cluster"
+  },
+  {
+   "code": "NGC 2170",
+   "es": "Nebulosa de reflexión en Monoceros",
+   "en": "Reflection nebula in Monoceros",
+   "type": "nebula"
+  },
+  {
+   "code": "NGC 2371",
+   "es": "Nebulosa planetaria en Géminis",
+   "en": "Planetary nebula in Gemini",
+   "type": "nebula"
+  },
+  {
+   "code": "NGC 2438",
+   "es": "Nebulosa planetaria en M46",
+   "en": "Planetary nebula in M46",
+   "type": "nebula"
+  },
+  {
+   "code": "NGC 2442",
+   "es": "Galaxia del Garfio",
+   "en": "Grapnel Galaxy",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 2736",
+   "es": "Nebulosa del Lápiz",
+   "en": "Pencil Nebula",
+   "type": "remnant"
+  },
+  {
+   "code": "NGC 2841",
+   "es": "Galaxia espiral en Osa Mayor",
+   "en": "Spiral galaxy in Ursa Major",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 2903",
+   "es": "Galaxia espiral en Leo",
+   "en": "Spiral galaxy in Leo",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 2976",
+   "es": "Galaxia en Osa Mayor (grupo de M81)",
+   "en": "Galaxy in Ursa Major (M81 group)",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 3077",
+   "es": "Galaxia en Osa Mayor (grupo de M81)",
+   "en": "Galaxy in Ursa Major (M81 group)",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 3184",
+   "es": "Galaxia Molinete Pequeño",
+   "en": "Little Pinwheel Galaxy",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 3344",
+   "es": "Galaxia espiral en León Menor",
+   "en": "Spiral galaxy in Leo Minor",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 3521",
+   "es": "Galaxia espiral en Leo",
+   "en": "Spiral galaxy in Leo",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 3718",
+   "es": "Galaxia espiral deformada en Osa Mayor",
+   "en": "Distorted spiral galaxy in Ursa Major",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 4088",
+   "es": "Galaxia espiral en Osa Mayor",
+   "en": "Spiral galaxy in Ursa Major",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 4216",
+   "es": "Galaxia de canto en Virgo",
+   "en": "Edge-on galaxy in Virgo",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 4414",
+   "es": "Galaxia espiral en Coma Berenices",
+   "en": "Spiral galaxy in Coma Berenices",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 4535",
+   "es": "Galaxia espiral en Virgo",
+   "en": "Spiral galaxy in Virgo",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 4656",
+   "es": "Galaxia del Palo de Hockey",
+   "en": "Hockey Stick Galaxy",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 4725",
+   "es": "Galaxia espiral en Coma Berenices",
+   "en": "Spiral galaxy in Coma Berenices",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 5033",
+   "es": "Galaxia espiral en Canes Venatici",
+   "en": "Spiral galaxy in Canes Venatici",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 5474",
+   "es": "Galaxia enana en Osa Mayor (junto a M101)",
+   "en": "Dwarf galaxy in Ursa Major (next to M101)",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 5746",
+   "es": "Galaxia de canto en Virgo",
+   "en": "Edge-on galaxy in Virgo",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 6210",
+   "es": "Nebulosa de la Tortuga",
+   "en": "Turtle Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "NGC 6503",
+   "es": "Galaxia espiral en Draco",
+   "en": "Spiral galaxy in Draco",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 6559",
+   "es": "Nebulosa en Sagitario",
+   "en": "Nebula in Sagittarius",
+   "type": "nebula"
+  },
+  {
+   "code": "NGC 6572",
+   "es": "Nebulosa Ojo Esmeralda",
+   "en": "Emerald Eye Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "NGC 6633",
+   "es": "Cúmulo abierto en Ofiuco",
+   "en": "Open cluster in Ophiuchus",
+   "type": "cluster"
+  },
+  {
+   "code": "NGC 6781",
+   "es": "Nebulosa planetaria en Águila",
+   "en": "Planetary nebula in Aquila",
+   "type": "nebula"
+  },
+  {
+   "code": "NGC 6820",
+   "es": "Nebulosa en Vulpecula",
+   "en": "Nebula in Vulpecula",
+   "type": "nebula",
+   "aliases": [
+    "Sh2-86"
+   ]
+  },
+  {
+   "code": "NGC 6914",
+   "es": "Nebulosa de reflexión en Cisne",
+   "en": "Reflection nebula in Cygnus",
+   "type": "nebula"
+  },
+  {
+   "code": "NGC 6951",
+   "es": "Galaxia espiral en Cefeo",
+   "en": "Spiral galaxy in Cepheus",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 6995",
+   "es": "Nebulosa Red (Velo)",
+   "en": "Network Nebula (Veil)",
+   "type": "remnant"
+  },
+  {
+   "code": "NGC 7008",
+   "es": "Nebulosa del Feto",
+   "en": "Fetus Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "NGC 7027",
+   "es": "Nebulosa planetaria en Cisne",
+   "en": "Planetary nebula in Cygnus",
+   "type": "nebula"
+  },
+  {
+   "code": "NGC 7129",
+   "es": "Nebulosa de reflexión en Cefeo",
+   "en": "Reflection nebula in Cepheus",
+   "type": "nebula"
+  },
+  {
+   "code": "NGC 7538",
+   "es": "Nebulosa en Cefeo",
+   "en": "Nebula in Cepheus",
+   "type": "nebula"
+  },
+  {
+   "code": "NGC 7789",
+   "es": "Cúmulo Rosa de Caroline",
+   "en": "Caroline's Rose Cluster",
+   "type": "cluster"
+  },
+  {
+   "code": "NGC 7793",
+   "es": "Galaxia espiral en Escultor",
+   "en": "Spiral galaxy in Sculptor",
+   "type": "galaxy"
+  },
+  {
+   "code": "NGC 7822",
+   "es": "Nebulosa en Cefeo",
+   "en": "Nebula in Cepheus",
+   "type": "nebula",
+   "aliases": [
+    "Sh2-171"
+   ]
+  },
+  {
+   "code": "IC 10",
+   "es": "Galaxia enana en Casiopea",
+   "en": "Dwarf galaxy in Cassiopeia",
+   "type": "galaxy"
+  },
+  {
+   "code": "IC 59",
+   "es": "Nebulosa en Casiopea (junto a IC 63)",
+   "en": "Nebula in Cassiopeia (next to IC 63)",
+   "type": "nebula"
+  },
+  {
+   "code": "IC 348",
+   "es": "Cúmulo y nebulosa en Perseo",
+   "en": "Cluster and nebula in Perseus",
+   "type": "nebula"
+  },
+  {
+   "code": "IC 2574",
+   "es": "Galaxia de Coddington",
+   "en": "Coddington's Galaxy",
+   "type": "galaxy"
+  },
+  {
+   "code": "IC 4601",
+   "es": "Nebulosa de reflexión en Escorpio",
+   "en": "Reflection nebula in Scorpius",
+   "type": "nebula"
+  },
+  {
+   "code": "IC 4665",
+   "es": "Cúmulo abierto en Ofiuco",
+   "en": "Open cluster in Ophiuchus",
+   "type": "cluster"
+  },
+  {
+   "code": "B72",
+   "es": "Nebulosa de la Serpiente",
+   "en": "Snake Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "B78",
+   "es": "Nebulosa de la Pipa",
+   "en": "Pipe Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "B143",
+   "es": "La E de Barnard",
+   "en": "Barnard's E",
+   "type": "nebula"
+  },
+  {
+   "code": "B150",
+   "es": "Nebulosa del Caballito de Mar",
+   "en": "Sea Horse Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "LDN 1235",
+   "es": "Nebulosa del Tiburón",
+   "en": "Shark Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "vdB 152",
+   "es": "Nebulosa de reflexión en Cefeo",
+   "en": "Reflection nebula in Cepheus",
+   "type": "nebula"
+  },
+  {
+   "code": "Abell 7",
+   "es": "Nebulosa planetaria en Lepus",
+   "en": "Planetary nebula in Lepus",
+   "type": "nebula"
+  },
+  {
+   "code": "Abell 31",
+   "es": "Nebulosa planetaria en Cáncer",
+   "en": "Planetary nebula in Cancer",
+   "type": "nebula"
+  },
+  {
+   "code": "Abell 39",
+   "es": "Nebulosa planetaria en Hércules",
+   "en": "Planetary nebula in Hercules",
+   "type": "nebula"
+  },
+  {
+   "code": "Cr 399",
+   "es": "Cúmulo de la Percha",
+   "en": "Coathanger Cluster",
+   "type": "cluster"
+  },
+  {
+   "code": "Mel 20",
+   "es": "Cúmulo de Alfa Persei",
+   "en": "Alpha Persei Cluster",
+   "type": "cluster"
+  },
+  {
+   "code": "Mel 111",
+   "es": "Cúmulo de Coma Berenices",
+   "en": "Coma Star Cluster",
+   "type": "cluster"
+  },
+  {
+   "code": "Kemble 1",
+   "es": "Cascada de Kemble",
+   "en": "Kemble's Cascade",
+   "type": "cluster"
+  },
+  {
+   "code": "Abell 1656",
+   "es": "Cúmulo de galaxias de Coma",
+   "en": "Coma Cluster",
+   "type": "galaxy"
+  },
+  {
+   "code": "Abell 2151",
+   "es": "Cúmulo de galaxias de Hércules",
+   "en": "Hercules Cluster",
+   "type": "galaxy"
+  },
+  {
+   "code": "HCG 44",
+   "es": "Grupo compacto de Hickson 44 (Leo)",
+   "en": "Hickson Compact Group 44 (Leo)",
+   "type": "galaxy"
+  },
+  {
+   "code": "Sh2-27",
+   "es": "Nebulosa de Zeta Ophiuchi",
+   "en": "Zeta Ophiuchi Nebula",
+   "type": "nebula"
+  },
+  {
+   "code": "Mel 25",
+   "es": "Las Híades",
+   "en": "Hyades",
+   "type": "cluster",
+   "aliases": [
+    "C41"
+   ]
+  },
+  {
+   "code": "C99",
+   "es": "Saco de Carbón",
+   "en": "Coalsack Nebula",
+   "type": "nebula"
+  }
+ ]
+}

@@ -25,6 +25,7 @@ from . import error_log
 from . import file_organizer as fo
 from . import i18n
 from . import importer as im
+from . import object_names
 from . import main as M
 from . import rejection as rj
 from . import structure as st
@@ -135,6 +136,17 @@ class SettingsDialog(QDialog):
         lay.addLayout(self._row(self._button(tr("Abrir su carpeta", "Open its folder"),
                                              lambda: self._open_folder(self.base)),
                                 self._button(tr("Cambiar de librería…", "Change library…"), self.change_library)))
+        lay.addSpacing(12)
+        self.object_names = QCheckBox(tr("Poner el nombre del objeto en su carpeta (M33 [Galaxia del Triángulo])",
+                                         "Add the object's name to its folder (M33 [Triangulum Galaxy])"))
+        self.object_names.setChecked(object_names.enabled(_settings))
+        self.object_names.toggled.connect(lambda on: self._save(**{object_names.SETTING: on}))
+        lay.addWidget(self.object_names)
+        lay.addWidget(self._note(tr(
+            "Al importar y al Actualizar, según el idioma elegido (catálogo de Astro Gallery: Messier, Caldwell, NGC, IC…). "
+            "Al Actualizar se pide confirmación antes de renombrar. Los nombres que escribas tú no se tocan.",
+            "When importing and refreshing, in the chosen language (Astro Gallery catalog: Messier, Caldwell, NGC, IC…). "
+            "Refreshing asks before renaming. Names you type yourself are never touched.")))
         lay.addStretch(1)
         return page
 

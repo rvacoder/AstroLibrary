@@ -45,6 +45,7 @@ from typing import Callable, Iterable, Optional, Sequence
 from . import sessions as ss
 from . import stack_detect as sd
 from . import disk_names as dn
+from . import object_names
 from . import structure as st
 from .drive_types import external_drives
 from .fits_processor import FITS_EXTENSIONS
@@ -258,7 +259,7 @@ def resolve_object_dir(base: Path, obj: str, book=None) -> Optional[Path]:
     nombre que le toca ya lo tiene en esa sesión la carpeta de otro objeto."""
     base = Path(base)
     owner = book.id_of if book is not None else (lambda p: normalize_object(p.name))
-    alias = book.names.get(obj) if book is not None else None
+    alias = (book.names.get(obj) or object_names.auto_name(obj)) if book is not None else None
     existing: dict = {}                      # nombre sin mayúsculas → ¿es de este objeto?
     mine: list = []
     try:
@@ -1294,7 +1295,7 @@ def build_plan(items: Iterable[ImportItem], base: Path, move: bool, *, scan: Opt
                 if objdir is None:
                     continue
                 dest_dir = objdir / LIGHT_DIR / filter_folder(it.filter)
-                labels[objdir] = objdir.name if it.obj in book.names else it.obj
+                labels[objdir] = objdir.name if it.obj in book.names or objdir.name != it.obj else it.obj
             else:
                 dest_dir = session / (st.FLATS_DIR if it.kind == KIND_FLAT else st.DARKFLATS_DIR)
         if camera not in indexes:
@@ -1883,6 +1884,9 @@ def _update_catalog(plan: ImportPlan, rep: ImportReport) -> None:
             if not folder.is_dir():
                 continue
             rel = folder.relative_to(plan.base).as_posix()
+            if ident not in names and object_names.is_auto(ident, folder.name):
+                catalog.set_alias(ident, folder.name)          # nombre de catálogo: se recuerda como alias
+                names[ident] = folder.name
             aliased = names.get(ident, "").casefold() == folder.name.casefold()
             if aliased or rel.casefold() in noted:
                 catalog.set_alias_folder(rel, ident if aliased else None)

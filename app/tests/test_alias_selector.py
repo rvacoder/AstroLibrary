@@ -18,6 +18,7 @@ sys.path.insert(0, str(APP / "tests"))
 from make_fits import make_fits                                                      # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox                              # noqa: E402
 from astro_library import aliases as al, catalog as cat, catalog_backup as bk, i18n  # noqa: E402
+from astro_library import object_names as _on; _on.ENABLED = False   # estas pruebas fijan nombres de carpeta  # noqa: E402,E702
 from astro_library import importer as im, library_window as L, main as M            # noqa: E402
 from astro_library.import_dialog import ImportDialog                                # noqa: E402
 

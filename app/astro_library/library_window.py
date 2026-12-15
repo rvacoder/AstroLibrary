@@ -248,6 +248,7 @@ class LibraryWindow(QMainWindow):
         self.scan: Optional[lib.LibraryScan] = None
         self._offline = False                            # la carpeta base no se pudo leer (disco desconectado)
         self.review: Optional["M.MainWindow"] = None     # ventana de revisión abierta
+        self._offer_names = False                        # Actualizar pedido por el usuario: ofrecer nombres de catálogo
         self._aliases: Optional["al.Book"] = None        # alias de la librería que se muestra
         self._renamed: dict = {}                         # carpeta anterior → nueva, para conservar la selección
         self.offer_restore = True                        # preguntar una vez si hay tomas en all/
@@ -1170,6 +1171,7 @@ class LibraryWindow(QMainWindow):
         """«Actualizar» (F5): revisa en segundo plano qué cambió y lee solo lo nuevo o modificado."""
         if self._busy():
             return
+        self._offer_names = True
         if self.scan is None or self.scan.base != self.base:
             self.start_scan()
             return
@@ -1182,6 +1184,7 @@ class LibraryWindow(QMainWindow):
         """Lee la librería entera (completo). Si es la que ya se muestra, el árbol sigue visible hasta tener el resultado."""
         if self._busy():
             return
+        self._offer_names = True
         if self.scan is None or self.scan.base != self.base:
             self._reset_view()
         self._offline = False
@@ -1372,6 +1375,7 @@ class LibraryWindow(QMainWindow):
         self._fill(scan)
         self._show_imported()
         self._after_scan()
+        self._maybe_offer_names()
         if self.offer_restore:
             self.offer_restore = False
             QTimer.singleShot(0, self._offer_restore)
@@ -1413,6 +1417,7 @@ class LibraryWindow(QMainWindow):
             return
         self.scan = scan
         self._after_scan()
+        self._maybe_offer_names()
         self.statusBar().showMessage(tr("Verificada: sin cambios", "Verified: no changes"))
         if self.offer_restore:
             self.offer_restore = False
@@ -2328,6 +2333,60 @@ class LibraryWindow(QMainWindow):
                                         i=plan.object_id, n=plan.name))
         self._backup_pending = True
         self._show_renamed(plan.renames)
+
+    def _maybe_offer_names(self) -> None:
+        """Tras Actualizar / Verificar: ofrece poner el nombre de catálogo a las carpetas de objeto (una vez)."""
+        if self._offer_names:
+            self._offer_names = False
+            QTimer.singleShot(0, self.offer_catalog_names)
+
+    def offer_catalog_names(self) -> None:
+        """``M33`` → ``M33 [Galaxia del Triángulo]`` con la lista delante y confirmación (``aliases.plan_catalog_names``)."""
+        if self.base is None or self._busy() or QApplication.activeModalWidget() is not None:
+            return
+        plans, _skipped = al.plan_catalog_names(self.base)
+        plans = [p for p in plans if not any(self._prepared_owner(old) is not None for old, _new in p.renames)]
+        if not plans:
+            return
+        title = tr("Nombres de los objetos", "Object names")
+        renames = [r for plan in plans for r in plan.renames]
+        box = QMessageBox(QMessageBox.Question, title,
+                          plural(len(plans), "¿Poner el nombre a {n} objeto?", "¿Poner el nombre a {n} objetos?",
+                                 "Add the name to {n} object?", "Add the name to {n} objects?"), parent=self)
+        lines = [f"· {old.relative_to(self.base).as_posix()} → {new.name}" for old, new in renames]
+        box.setDetailedText("\n".join(lines))
+        shown = [f"· {p.object_id} → {p.name}" for p in plans[:SUMMARY_MAX_OBJECTS]]
+        if len(plans) > SUMMARY_MAX_OBJECTS:
+            shown.append(tr("… y {n} más", "… and {n} more", n=len(plans) - SUMMARY_MAX_OBJECTS))
+        shown.append("")
+        shown.append(plural(len(renames), "Se renombra {n} carpeta.", "Se renombran {n} carpetas.",
+                            "{n} folder will be renamed.", "{n} folders will be renamed."))
+        shown.append(tr("Se desactiva en Configuración → Librería.", "Turn it off in Settings → Library."))
+        box.setInformativeText("\n".join(shown))
+        ok = box.addButton(tr("Renombrar", "Rename"), QMessageBox.AcceptRole)
+        cancel = box.addButton(tr("Ahora no", "Not now"), QMessageBox.RejectRole)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec()
+        if box.clickedButton() is not ok:
+            return
+        self._stop_live()
+        self._release_files()
+        done: list = []
+        errors: list = []
+        for plan in plans:
+            failed = al.apply_rename(plan)
+            if failed:
+                errors += failed
+            else:
+                done += plan.renames
+        if errors:
+            QMessageBox.warning(self, title, "\n".join(errors[:8]))
+        if done:
+            self._backup_pending = True
+            self._show_renamed(done)
+        else:
+            self._fill_files()
 
     def _show_renamed(self, renames: list) -> None:
         """Tras renombrar objetos: rutas nuevas en ajustes, árbol y listado, sin volver a leer la librería."""

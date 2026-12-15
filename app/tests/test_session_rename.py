@@ -17,6 +17,7 @@ if os.path.isdir("C:/Windows/Fonts"):
 from make_fits import make_fits  # noqa: E402
 
 from astro_library import catalog as cat  # noqa: E402
+from astro_library import object_names as _on; _on.ENABLED = False   # estas pruebas fijan nombres de carpeta  # noqa: E402,E702
 from astro_library import catalog_backup as bk  # noqa: E402
 from astro_library import folder_move as fm  # noqa: E402
 from astro_library import session_rename as sr  # noqa: E402

@@ -31,6 +31,7 @@ def main():
     from PySide6.QtGui import QPalette
     from PySide6.QtWidgets import QApplication
     from astro_library import about_dialog as ab
+    from astro_library import object_names as _on; _on.ENABLED = False   # estas pruebas fijan nombres de carpeta
     from astro_library import library_window as L
     from astro_library import main as M
     from astro_library import splash as sp

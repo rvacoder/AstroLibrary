@@ -26,6 +26,7 @@ from pathlib import Path
 from . import catalog as cat
 from . import folder_move as fm
 from . import importer as im
+from . import object_names as on
 from . import structure as st
 from .i18n import tr
 
@@ -61,6 +62,9 @@ class Book:
         owners = [i for i, a in self.names.items() if a.casefold() == low]
         if len(owners) == 1 and not im._CATALOG_RE.match(folder.name):
             return owners[0]
+        head = folder.name.split(" [", 1)[0]
+        if head != folder.name and on.is_auto(head, folder.name):        # «M33 [Triangulum Galaxy]»
+            return head
         return im.normalize_object(folder.name) or folder.name
 
 
@@ -203,3 +207,40 @@ def apply_rename(plan: RenamePlan) -> list[str]:
     except (OSError, sqlite3.Error) as exc:
         return [tr("No se pudo guardar el alias: {e}", "Could not save the alias: {e}", e=exc)] + undo()
     return []
+
+
+def plan_catalog_names(base: Path) -> tuple[list, int]:
+    """Renombrados a «M33 [Nombre]» (idioma actual) de los objetos de catálogo. No modifica nada.
+
+    Solo carpetas que se llaman como el ID (``M33``, ``M 33``) o con el nombre de catálogo en el otro idioma; un alias
+    del usuario (o una carpeta con otro nombre) deja ese objeto en paz. Devuelve (planes sin errores, objetos que no
+    se pudieron planear: ya existe la carpeta, etc.). Vacío con el ajuste apagado."""
+    if not on.ENABLED:
+        return [], 0
+    base = Path(base)
+    book = load(base)
+    by_id: dict = {}
+    for folder in object_folders(base):
+        if im.strip_angle(folder.name) != folder.name:
+            continue
+        by_id.setdefault(book.id_of(folder), []).append(folder)
+    plans: list = []
+    skipped = 0
+    for ident, folders in sorted(by_id.items()):
+        target = on.display_name(ident)
+        if target is None:
+            continue
+        alias = book.names.get(ident)
+        if alias and not on.is_auto(ident, alias):
+            continue
+        if any(im.normalize_object(f.name) != ident and not on.is_auto(ident, f.name) for f in folders):
+            continue
+        todo = [f for f in folders if f.name != target]
+        if not todo:
+            continue
+        plan = plan_rename(base, todo[0], target)
+        if plan.ok and plan.renames:
+            plans.append(plan)
+        elif not plan.ok:
+            skipped += 1
+    return plans, skipped

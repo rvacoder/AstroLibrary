@@ -33,6 +33,7 @@ def files(base):
 def main():
     from PySide6.QtWidgets import QApplication, QMessageBox
     from astro_library import i18n
+    from astro_library import object_names as _on; _on.ENABLED = False   # estas pruebas fijan nombres de carpeta
     from astro_library import library_ops as ops
     from astro_library import library_window as L
     from astro_library import main as M

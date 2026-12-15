@@ -19,6 +19,7 @@ from make_fits import make_fits as _make_fits                   # noqa: E402
 from PySide6.QtCore import Qt                               # noqa: E402
 from PySide6.QtWidgets import QApplication                      # noqa: E402
 from astro_library import catalog as cat, i18n, importer as im   # noqa: E402
+from astro_library import object_names as _on; _on.ENABLED = False   # estas pruebas fijan nombres de carpeta  # noqa: E402,E702
 from astro_library.import_dialog import ImportDialog, PAGE_REPORT, PAGE_SUMMARY  # noqa: E402
 
 make_fits = partial(_make_fits, FOCALLEN=854)

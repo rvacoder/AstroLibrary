@@ -361,6 +361,12 @@ MiLibreria/
   repetirse en sesiones distintas; solo no se renombra si no vale o si ya existe esa carpeta dentro de la sesión.
   En Windows también funciona con el Explorador mirando dentro de la carpeta; si un programa tiene abierto alguno de
   sus archivos, la app dice cuál es.
+- **Nombre del objeto** (Configuración → Librería, activado por defecto): un objeto de catálogo lleva su nombre en la
+  carpeta, en el idioma elegido: `M33 [Galaxia del Triángulo]` / `M33 [Triangulum Galaxy]`. Las carpetas nuevas lo
+  reciben al importar; al **Actualizar** (`F5`) o **Verificar biblioteca** la app lista las que aún se llaman solo `M33`
+  (o con el nombre en el otro idioma) y las renombra tras una confirmación. Los nombres que escribas tú no se tocan.
+  El catálogo (344 objetos: Messier y Caldwell completos, más NGC, IC, Sharpless, Barnard… populares) viene de
+  Astro Gallery y va dentro de la app.
 - En las carpetas **processed**, la cifra del árbol es el número de archivos que contienen.
 - **🔍 Analizar Lights** abre el **Analizador** de **un** objeto (el doble clic en el árbol solo despliega o pliega la
   carpeta; también en el clic derecho sobre el objeto): visor Blink y análisis. Se abre al 80 % de la ventana principal, que queda bloqueada hasta cerrarlo. `F5` revisa si hay cambios en la librería.

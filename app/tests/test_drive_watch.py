@@ -25,6 +25,7 @@ def check(ok, what):
 def main():
     from PySide6.QtWidgets import QApplication, QDialog
     from astro_library import drive_watch as dw
+    from astro_library import object_names as _on; _on.ENABLED = False   # estas pruebas fijan nombres de carpeta
     from astro_library import import_dialog as idg
     from astro_library import i18n
     from astro_library import importer as im

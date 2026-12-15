@@ -358,6 +358,11 @@ MyLibrary/
   different sessions; nothing is renamed only if the name is not valid or that folder already exists in the session.
   On Windows it also works while Explorer is looking inside the folder; if a program has one of its files open, the
   app says which one.
+- **Object names** (Settings → Library, on by default): a catalog target gets its name in its folder, in the chosen
+  language: `M33 [Triangulum Galaxy]` / `M33 [Galaxia del Triángulo]`. New folders get it when importing; on **Refresh**
+  (`F5`) or **Verify library** the app lists the folders still called just `M33` (or named in the other language) and
+  renames them after a confirmation. Names you typed yourself are never touched. The catalog (344 targets: all Messier
+  and Caldwell, plus popular NGC, IC, Sharpless, Barnard…) comes from Astro Gallery and is built in.
 - On **processed** folders, the number in the tree is how many files they hold.
 - **🔍 Analyze Lights** opens the **Analyzer** for **one** target (a double-click in the tree only expands or collapses
   the folder; also in the target's right-click menu): Blink viewer and analysis. It opens at 80 % of the main window, which stays locked until you close it. `F5` checks the library for changes.

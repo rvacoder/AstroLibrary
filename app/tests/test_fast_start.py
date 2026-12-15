@@ -20,6 +20,7 @@ sys.path.insert(0, str(APP / "tests"))
 
 from make_fits import make_fits                         # noqa: E402
 from astro_library import file_organizer as fo         # noqa: E402
+from astro_library import object_names as _on; _on.ENABLED = False   # estas pruebas fijan nombres de carpeta  # noqa: E402,E702
 from astro_library import i18n                         # noqa: E402
 from astro_library import importer as im               # noqa: E402
 from astro_library import library as lib               # noqa: E402
