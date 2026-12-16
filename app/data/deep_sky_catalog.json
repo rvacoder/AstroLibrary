@@ -1,6 +1,6 @@
 {
  "schema_version": "1.0",
- "source": "Astro Gallery deep-sky catalog (names es, en)",
+ "source": "Astro Gallery deep-sky catalog (Spanish names, codes, aliases); English names checked against Wikipedia (Messier object, Caldwell catalogue and each object's article), 2026-12-16",
  "objects": [
   {
    "code": "M1",
@@ -41,7 +41,7 @@
   {
    "code": "M7",
    "es": "Cúmulo de Ptolomeo",
-   "en": "Ptolemy Cluster",
+   "en": "Ptolemy's Cluster",
    "type": "cluster"
   },
   {
@@ -155,7 +155,7 @@
   {
    "code": "M24",
    "es": "Nube Estelar de Sagitario",
-   "en": "Sagittarius Star Cloud",
+   "en": "Small Sagittarius Star Cloud",
    "type": "cluster"
   },
   {
@@ -203,7 +203,7 @@
   {
    "code": "M32",
    "es": "Galaxia satélite de Andrómeda",
-   "en": "Andromeda Satellite Galaxy",
+   "en": "Andromeda Satellite #1",
    "type": "galaxy"
   },
   {
@@ -251,7 +251,7 @@
   {
    "code": "M40",
    "es": "Estrella doble Winnecke 4",
-   "en": "Winnecke 4 Double Star",
+   "en": "Winnecke 4",
    "type": "cluster"
   },
   {
@@ -452,7 +452,7 @@
   {
    "code": "M73",
    "es": "Asterismo en Acuario",
-   "en": "Four-Star Asterism",
+   "en": "Asterism in Aquarius",
    "type": "cluster"
   },
   {
@@ -476,7 +476,7 @@
   {
    "code": "M77",
    "es": "Galaxia Cetus A",
-   "en": "Cetus A Galaxy",
+   "en": "Cetus A",
    "type": "galaxy"
   },
   {
@@ -536,7 +536,7 @@
   {
    "code": "M87",
    "es": "Galaxia Virgo A",
-   "en": "Virgo A Galaxy",
+   "en": "Virgo A",
    "type": "galaxy"
   },
   {
@@ -674,7 +674,7 @@
   {
    "code": "M110",
    "es": "Galaxia satélite de Andrómeda",
-   "en": "Andromeda Satellite Galaxy",
+   "en": "Andromeda Satellite #2",
    "type": "galaxy"
   },
   {
@@ -743,7 +743,7 @@
   {
    "code": "NGC 247",
    "es": "Galaxia Ojo de la Aguja",
-   "en": "Needle's Eye Galaxy",
+   "en": "Claw Galaxy",
    "type": "galaxy",
    "aliases": [
     "C62"
@@ -869,7 +869,7 @@
   {
    "code": "NGC 1275",
    "es": "Galaxia Perseo A",
-   "en": "Perseus A Galaxy",
+   "en": "Perseus A",
    "type": "galaxy",
    "aliases": [
     "C24"
@@ -1332,7 +1332,7 @@
   {
    "code": "NGC 5128",
    "es": "Galaxia Centauro A",
-   "en": "Centaurus A Galaxy",
+   "en": "Centaurus A",
    "type": "galaxy",
    "aliases": [
     "C77"
@@ -1428,7 +1428,7 @@
   {
    "code": "NGC 6188",
    "es": "Nebulosa de los Dragones de Ara",
-   "en": "Dragons of Ara Nebula",
+   "en": "Firebird Nebula (Dragons of Ara)",
    "type": "nebula"
   },
   {
@@ -1590,7 +1590,7 @@
   {
    "code": "NGC 6960",
    "es": "Velo Occidental (Escoba de Bruja)",
-   "en": "Western Veil (Witch's Broom)",
+   "en": "Western Veil Nebula (Witch's Broom)",
    "type": "remnant",
    "aliases": [
     "C34"
@@ -1599,7 +1599,7 @@
   {
    "code": "NGC 6992",
    "es": "Velo Oriental",
-   "en": "Eastern Veil",
+   "en": "Eastern Veil Nebula",
    "type": "remnant",
    "aliases": [
     "C33"
@@ -1912,7 +1912,7 @@
   {
    "code": "Sh2-129",
    "es": "Nebulosa del Murciélago (con el Calamar Ou4)",
-   "en": "Bat Nebula (with the Squid Ou4)",
+   "en": "Flying Bat Nebula (with the Squid Nebula)",
    "type": "nebula",
    "aliases": [
     "Ou4"
@@ -2002,7 +2002,7 @@
   {
    "code": "NGC 1316",
    "es": "Galaxia Fornax A",
-   "en": "Fornax A Galaxy",
+   "en": "Fornax A",
    "type": "galaxy"
   },
   {
@@ -2068,7 +2068,7 @@
   {
    "code": "NGC 2169",
    "es": "Cúmulo \"37\" en Orión",
-   "en": "\"37\" Cluster in Orion",
+   "en": "\"37\" Cluster (Shopping Cart Cluster)",
    "type": "cluster"
   },
   {
@@ -2092,7 +2092,7 @@
   {
    "code": "NGC 2442",
    "es": "Galaxia del Garfio",
-   "en": "Grapnel Galaxy",
+   "en": "Meathook Galaxy",
    "type": "galaxy"
   },
   {
@@ -2263,7 +2263,7 @@
   {
    "code": "NGC 6995",
    "es": "Nebulosa Red (Velo)",
-   "en": "Network Nebula (Veil)",
+   "en": "Network Nebula (Veil Nebula)",
    "type": "remnant"
   },
   {
@@ -2404,7 +2404,7 @@
   {
    "code": "Cr 399",
    "es": "Cúmulo de la Percha",
-   "en": "Coathanger Cluster",
+   "en": "Coathanger Cluster (Brocchi's Cluster)",
    "type": "cluster"
   },
   {

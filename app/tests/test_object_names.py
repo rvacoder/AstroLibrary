@@ -36,7 +36,7 @@ def main():
     check(on.display_name("Sh2-101", "en") == "Sh2-101 [Tulip Nebula]", "Sharpless")
     check(on.display_name("IC342", "en") == "IC342 [Hidden Galaxy]", "IC")
     check(on.display_name("Mi nebulosa") is None and on.display_name("NGC9999") is None, "lo que no es de catálogo, nada")
-    check(on.display_name("NGC2169", "en") == "NGC2169 ['37' Cluster in Orion]", "sin comillas en el nombre de carpeta")
+    check(on.display_name("NGC2169", "en") == "NGC2169 ['37' Cluster (Shopping Cart Cluster)]", "sin comillas en el nombre de carpeta")
     check(on.is_auto("M33", "M33 [Galaxia del Triángulo]") and on.is_auto("M33", "m33 [triangulum galaxy]"),
           "reconoce el nombre puesto por la app en los dos idiomas")
     check(not on.is_auto("M33", "Triángulo") and not on.is_auto("M33", "M33"), "un alias del usuario no es automático")
