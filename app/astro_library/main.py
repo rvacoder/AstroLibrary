@@ -45,6 +45,7 @@ from . import importer
 from . import object_names
 from . import rejection_panel as rp
 from . import sessions
+from .single_instance import SingleInstance
 from . import themes
 from . import reanalysis as ra
 from . import rejection as rj
@@ -304,6 +305,18 @@ def compare_text() -> str:
 
 def status_button_labels() -> tuple[str, str, str]:
     return (tr("Todas", "All"), tr("Aceptadas", "Accepted"), tr("Rechazadas", "Rejected"))
+
+
+def rejected_notice_text() -> str:
+    """Aviso de la vista «Rechazadas»: el rechazo automático es una sugerencia y la decisión es del usuario."""
+    return tr("Aviso: las tomas marcadas como rechazadas son una sugerencia basada en algoritmos automáticos de análisis "
+              "(FWHM, elipticidad, SNR, etc.), que pueden equivocarse. La decisión final de aceptar o rechazar cada toma "
+              "es tuya: revisa las imágenes antes de moverlas o borrarlas. Puedes aceptar una toma rechazada manualmente "
+              "con clic secundario (clic derecho) → «Aceptar manualmente».",
+              "Notice: frames marked as rejected are a suggestion based on automated analysis algorithms "
+              "(FWHM, eccentricity, SNR, etc.), which can be wrong. The final decision to accept or reject each frame "
+              "is yours: review the images before moving or deleting them. You can manually accept a rejected frame "
+              "with a secondary click (right-click) → \u201cAccept manually\u201d.")
 
 
 def state_word(useful: bool) -> str:
@@ -1502,6 +1515,17 @@ class MainWindow(QMainWindow):
             button.setStyleSheet("QPushButton { padding-left: 6px; padding-right: 6px; }")
         left_lay.addLayout(filt)
 
+        # Solo en la vista «Rechazadas»: la decisión final es del usuario (el rechazo automático es una sugerencia)
+        self.reject_notice = QLabel(rejected_notice_text())
+        self.reject_notice.setObjectName("muted")
+        self.reject_notice.setWordWrap(True)
+        notice_font = self.reject_notice.font()
+        notice_font.setBold(True)                  # aviso destacado: todo el texto en negrita
+        self.reject_notice.setFont(notice_font)
+        self.reject_notice.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Minimum)   # no dicta el ancho (ver layout-jump)
+        self.reject_notice.setVisible(False)
+        left_lay.addWidget(self.reject_notice)
+
         self.table = FramesTable()
         self.table.setModel(self.proxy)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -1707,6 +1731,7 @@ class MainWindow(QMainWindow):
         self.model.manual_changed.connect(self._schedule_cache_save)
         self.status_group.idClicked.connect(self.proxy.set_status)
         self.status_group.idClicked.connect(lambda i: self.trash_row.setVisible(i == 2))
+        self.status_group.idClicked.connect(lambda i: self.reject_notice.setVisible(i == 2))
         self.btn_trash_rejected.clicked.connect(self.trash_rejected)
         self.btn_reanalyze_round.clicked.connect(lambda: self.run_analysis())
         self.btn_compare.clicked.connect(self.compare_current)
@@ -3159,6 +3184,10 @@ def main() -> int:
     app.setApplicationName(APP_NAME)
     app.setWindowIcon(app_icon())             # ventana principal, diálogos y barra de tareas / Dock
     error_log.install(USER_DIR)
+    guard = SingleInstance(USER_DIR)          # una sola instancia: la segunda avisa a la primera y sale
+    if not guard.acquire():
+        return 0
+    app.aboutToQuit.connect(guard.release)
     adopt_old_settings(SETTINGS_PATH)         # los guardados cuando la app se llamaba de otra forma
     settings = load_settings()
     apply_preferences(settings)
@@ -3178,9 +3207,23 @@ def main() -> int:
         QMessageBox.critical(None, APP_NAME, tr("No se pudo abrir la app: {e}", "The app could not be opened: {e}",
                                                 e=exc))
         return 1
+    guard.on_activate = _bring_to_front          # la ventana se busca al avisar: el cambio de idioma la sustituye
     watch_drives()
     QTimer.singleShot(0, window.offer_session_rename)       # sesiones con el nombre largo: se pregunta
     return app.exec()
+
+
+def _bring_to_front() -> None:
+    """Otra instancia pidió mostrarse: trae al frente el diálogo modal abierto (p. ej. el Analizador) o la Biblioteca."""
+    from .library_window import _WINDOWS      # aquí: library_window importa este módulo
+    target = QApplication.activeModalWidget() or (_WINDOWS[0] if _WINDOWS else None)
+    if target is None:                        # aún arrancando: no hay ventana que traer
+        return
+    if target.isMinimized():
+        target.showNormal()
+    target.show()
+    target.raise_()
+    target.activateWindow()
 
 
 def _load_catalogs() -> None:

@@ -163,6 +163,27 @@ def main():
     print("3 motivos: JSON antiguos en español → código; se muestran igual en español y en inglés:")
     for t in en[:4]:
         print("   ", t)
+    # 4 aviso de la vista «Rechazadas» (main.rejected_notice_text): completo en los dos idiomas y nombra la acción
+    # real del menú contextual (se extrae del código fuente para no importar Qt)
+    src = (APP / "astro_library" / "main.py").read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "rejected_notice_text")
+    ns = {"tr": i18n.tr}
+    exec(compile(ast.Module([fn], []), "main.py", "exec"), ns)
+    i18n.set_language("es")
+    es_txt = ns["rejected_notice_text"]()
+    i18n.set_language("en")
+    en_txt = ns["rejected_notice_text"]()
+    for key in ("FWHM", "SNR", "sugerencia", "tuya", "clic secundario", "Aceptar manualmente"):
+        assert key in es_txt, key
+    for key in ("FWHM", "SNR", "suggestion", "yours", "secondary click", "Accept manually"):
+        assert key in en_txt, key
+    assert es_txt != en_txt
+    # la acción nombrada existe en el menú contextual con ese mismo texto
+    assert 'tr("Aceptar manualmente", "Accept manually")' in src
+    assert "notice_font.setBold(True)" in src and "self.reject_notice.setFont(notice_font)" in src   # en negrita
+    assert "self.reject_notice.setVisible(i == 2)" in src      # solo visible en la vista «Rechazadas»
+    print("4 aviso de rechazadas completo en es/en y nombra «Aceptar manualmente» / «Accept manually»")
     i18n.set_language("es")
     print("OK")
 
