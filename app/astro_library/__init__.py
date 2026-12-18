@@ -50,7 +50,7 @@ def adopt_root_layout(app_dir: Path) -> None:
             pass                               # lo que no se pueda copiar sigue en la raíz
 
 
-__version__ = "1.1.0-beta"
+__version__ = "1.2.0-beta"
 
 APP_DIR = Path(__file__).resolve().parent.parent
 RESOURCE_DIR = APP_DIR

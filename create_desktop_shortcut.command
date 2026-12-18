@@ -38,8 +38,8 @@ cat > "$DEST/Contents/Info.plist" <<'PLIST'
     <key>CFBundleExecutable</key>      <string>AstroLibrary</string>
     <key>CFBundleIconFile</key>        <string>astro_library</string>
     <key>CFBundlePackageType</key>     <string>APPL</string>
-    <key>CFBundleVersion</key>         <string>1.1.0</string>
-    <key>CFBundleShortVersionString</key> <string>1.1.0-beta</string>
+    <key>CFBundleVersion</key>         <string>1.2.0</string>
+    <key>CFBundleShortVersionString</key> <string>1.2.0-beta</string>
     <key>LSMinimumSystemVersion</key>  <string>11.0</string>
     <key>NSHighResolutionCapable</key> <true/>
 </dict>
